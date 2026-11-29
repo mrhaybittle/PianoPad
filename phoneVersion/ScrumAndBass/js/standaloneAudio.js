@@ -15,10 +15,10 @@ const SEMITONE_MAP = {
 };
 
 export const MIDI_BG_NOTES = [
-  'A1', 'A1', 'C#2', 'D2', 'C#2', 'D2', 'C#2',
-  'A1', 'A1', 'C#2', 'D2', 'C#2', 'D2', 'C#2',
-  'A1', 'A1', 'C#2', 'D2', 'C#2', 'A1', 'F#2',
-  'D2', 'C#2', 'D2', 'C#2'
+  'A3', 'A3', 'C#4', 'D4', 'C#4', 'D4', 'C#4',
+  'A3', 'A3', 'C#4', 'D4', 'C#4', 'D4', 'C#4',
+  'A3', 'A3', 'C#4', 'D4', 'C#4', 'A3', 'F#4',
+  'D4', 'C#4', 'D4', 'C#4'
 ];
 
 export const MIDI_BG_DURATIONS_MS = [
