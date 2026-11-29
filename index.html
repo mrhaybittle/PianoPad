@@ -108,6 +108,12 @@
             font-size: 0.92rem;
             margin: 4px 0 0 0;
         }
+        .stats-datestamp {
+            color: #94a3b8;
+            font-size: 0.78rem;
+            font-weight: 600;
+            margin: 6px 0 0 0;
+        }
         .percentile-pill {
             background: linear-gradient(135deg, #f59e0b, #ec4899);
             color: #ffffff;
@@ -354,6 +360,28 @@
             padding-top: 14px;
             border-top: 1px solid rgba(255, 255, 255, 0.12);
         }
+        .stats-footer-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn-print-snapshot {
+            background: rgba(56, 189, 248, 0.14);
+            color: #e0f2fe;
+            border: 1px solid rgba(56, 189, 248, 0.55);
+            font-weight: 800;
+            font-size: 0.92rem;
+            padding: 11px 18px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+        }
+        .btn-print-snapshot:hover {
+            transform: translateY(-2px);
+            background: rgba(56, 189, 248, 0.26);
+            border-color: #38bdf8;
+        }
         .btn-continue-pianopad {
             background: linear-gradient(135deg, #22c55e 0%, #10b981 100%);
             color: #052e16;
@@ -369,6 +397,192 @@
         .btn-continue-pianopad:hover {
             transform: translateY(-2px);
             box-shadow: 0 10px 25px rgba(34, 197, 94, 0.6);
+        }
+
+        /* =========================================================
+           PRINTER-FRIENDLY PRINT / EXPORT PDF STYLES
+           ========================================================= */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 12mm;
+            }
+
+            body > *:not(#student-stats-modal),
+            #google-login-overlay,
+            #celebration-canvas,
+            .no-print {
+                display: none !important;
+            }
+
+            #student-stats-modal,
+            #student-stats-modal.open {
+                display: block !important;
+                position: static !important;
+                inset: auto !important;
+                background: #ffffff !important;
+                backdrop-filter: none !important;
+                padding: 0 !important;
+                overflow: visible !important;
+                animation: none !important;
+            }
+
+            .stats-dashboard-card {
+                background: #ffffff !important;
+                color: #0f172a !important;
+                border: 1.5px solid #cbd5e1 !important;
+                box-shadow: none !important;
+                border-radius: 12px !important;
+                max-width: 100% !important;
+                width: 100% !important;
+                max-height: none !important;
+                overflow: visible !important;
+                padding: 18px 20px !important;
+            }
+
+            .stats-header {
+                border-bottom: 1.5px solid #cbd5e1 !important;
+                padding-bottom: 12px !important;
+                margin-bottom: 16px !important;
+            }
+
+            .stats-greeting {
+                background: none !important;
+                -webkit-background-clip: border-box !important;
+                -webkit-text-fill-color: #0f172a !important;
+                color: #0f172a !important;
+                font-size: 1.5rem !important;
+            }
+
+            .stats-subtitle {
+                color: #334155 !important;
+            }
+
+            .stats-datestamp {
+                color: #475569 !important;
+            }
+
+            .percentile-pill {
+                background: #fef3c7 !important;
+                color: #78350f !important;
+                border: 1.5px solid #f59e0b !important;
+                box-shadow: none !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .stats-kpi-grid {
+                gap: 10px !important;
+                margin-bottom: 16px !important;
+                break-inside: avoid;
+            }
+
+            .kpi-card {
+                background: #f8fafc !important;
+                border: 1px solid #cbd5e1 !important;
+                transform: none !important;
+                padding: 12px !important;
+            }
+
+            .kpi-value {
+                color: #0f172a !important;
+                font-size: 1.65rem !important;
+            }
+
+            .kpi-label {
+                color: #334155 !important;
+            }
+
+            .kpi-compare {
+                background: #e2e8f0 !important;
+                color: #1e293b !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .stats-visual-row {
+                grid-template-columns: 1.35fr 1fr !important;
+                gap: 14px !important;
+                margin-bottom: 16px !important;
+                break-inside: avoid;
+            }
+
+            .stats-panel {
+                background: #ffffff !important;
+                border: 1px solid #cbd5e1 !important;
+                padding: 14px !important;
+                break-inside: avoid;
+            }
+
+            .stats-panel-title {
+                color: #0f172a !important;
+            }
+
+            .diff-meta {
+                color: #0f172a !important;
+            }
+
+            .diff-meta strong {
+                color: #0f172a !important;
+            }
+
+            .diff-track {
+                background: #e2e8f0 !important;
+                border: 1px solid #cbd5e1 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .diff-fill {
+                transition: none !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .diff-avg-marker {
+                background: #0f172a !important;
+                box-shadow: none !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .spectrum-bar-bg {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .spectrum-you-pin {
+                box-shadow: none !important;
+                border: 1px solid #14532d !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .highlight-item {
+                background: #f8fafc !important;
+                border: 1px solid #e2e8f0 !important;
+                border-left-width: 4px !important;
+                color: #0f172a !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .dash-challenge-chip {
+                background: #f8fafc !important;
+                border: 1px solid #cbd5e1 !important;
+                color: #0f172a !important;
+                transform: none !important;
+            }
+
+            .stats-footer {
+                border-top: 1.5px solid #cbd5e1 !important;
+                padding-top: 10px !important;
+                break-inside: avoid;
+            }
+
+            #dash-next-goal-tip {
+                color: #1e293b !important;
+            }
         }
 
         /* Shift footer status left & give daily challenge badges room */
@@ -444,6 +658,7 @@
                 <div>
                     <h2 class="stats-greeting" id="dash-greeting">Welcome back, Musician! 🎹</h2>
                     <p class="stats-subtitle" id="dash-subtitle">Here is how your PianoPad progress compares across the school.</p>
+                    <p class="stats-datestamp" id="dash-datestamp">Snapshot Date: 29 November 2026</p>
                 </div>
                 <div class="percentile-pill" id="dash-percentile-badge">
                     <span>🏆</span>
@@ -524,9 +739,14 @@
                 <div style="font-size: 0.82rem; color: #94a3b8;" id="dash-next-goal-tip">
                     💡 <strong>Next Milestone:</strong> Score over 80% on 1 more song to climb the leaderboard!
                 </div>
-                <button type="button" class="btn-continue-pianopad" id="btn-close-stats-dashboard">
-                    Let's Play PianoPad →
-                </button>
+                <div class="stats-footer-actions no-print">
+                    <button type="button" class="btn-print-snapshot" id="btn-print-stats-dashboard" title="Print or Save Snapshot as PDF">
+                        🖨️ Print / Export PDF
+                    </button>
+                    <button type="button" class="btn-continue-pianopad" id="btn-close-stats-dashboard">
+                        Let's Play PianoPad →
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -546,6 +766,32 @@
             email: ""
         };
         window.pianoPadSheetData = null;
+
+        function formatSnapshotDate(dateObj = new Date()) {
+            const formatted = dateObj.toLocaleDateString("en-AU", {
+                day: "numeric",
+                month: "long",
+                year: "numeric"
+            });
+            return `Snapshot Date: ${formatted}`;
+        }
+
+        function triggerSnapshotPrint() {
+            const originalTitle = document.title;
+            const user = window.pianoPadUser || {};
+            const namePart = (user.fullName || user.generatedName || user.firstName || "Student").trim();
+            const dateStamp = new Date().toISOString().slice(0, 10);
+            document.title = `${namePart} - PianoPad Snapshot (${dateStamp})`;
+
+            const restoreTitle = () => {
+                document.title = originalTitle;
+                window.removeEventListener("afterprint", restoreTitle);
+            };
+            window.addEventListener("afterprint", restoreTitle);
+
+            window.print();
+            setTimeout(restoreTitle, 1500);
+        }
 
         function decodeJwtResponse(token) {
             let base64Url = token.split('.')[1];
@@ -679,6 +925,10 @@
             const firstName = user.firstName || user.generatedName.split(" ")[0] || "Musician";
 
             document.getElementById("dash-greeting").textContent = `Hey ${firstName}! Here's Your PianoPad Snapshot 🎹`;
+            const dateStampEl = document.getElementById("dash-datestamp");
+            if (dateStampEl) {
+                dateStampEl.textContent = formatSnapshotDate(new Date());
+            }
 
             const cleanName = (str) => String(str || "")
                 .replace(/\./g, "")
@@ -687,7 +937,7 @@
                 .toLowerCase();
 
             const cleanSongTitle = (str) => String(str || "")
-                .replace(/^[\uD800-\uDFFF\u2600-\u27BF\s]+/, "")
+                .replace(/^[-☀-➿\s]+/, "")
                 .trim();
 
             const myIdentifiers = [
@@ -916,7 +1166,10 @@
                 goalTip.innerHTML = `🌟 <strong>Crushing it, ${firstName}!</strong> You're ahead of the school average — try a <strong>Hard</strong> or <strong>Expert</strong> song next!`;
             }
 
-            // <-- PASTE THE STEP 4 JAVASCRIPT BLOCK RIGHT HERE -->
+            const printBtn = document.getElementById("btn-print-stats-dashboard");
+            if (printBtn) {
+                printBtn.onclick = triggerSnapshotPrint;
+            }
 
             const dashModal = document.getElementById("student-stats-modal");
             dashModal.style.display = "flex";
