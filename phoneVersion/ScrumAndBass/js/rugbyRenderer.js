@@ -1,4 +1,3 @@
-// js/games/rugby/rugbyRenderer.js
 import { LANES, LANE_NOTES, getPixelSprite } from './rugbyDataAndSprites.js';
 
 function isAwayPerspective(state) {
@@ -468,7 +467,7 @@ function drawConversionView(ctx, state, w, h, timeSec) {
   const promptMsg = conv.kicked
     ? (conv.resultText || 'KICKED!')
     : conv.isHomeKick
-    ? 'CONVERSION (+2) — LEFT/RIGHT AIM • ANY MIDI KEY TO KICK!'
+    ? 'CONVERSION (+2) — TILT/LEFT/RIGHT AIM • ANY KEY TO KICK!'
     : `${state.awayTeam.name.toUpperCase()} CONVERTING...`;
   ctx.strokeText(promptMsg, w * 0.5, barY - 12);
   ctx.fillText(promptMsg, w * 0.5, barY - 12);
@@ -735,7 +734,6 @@ export function renderRugbyCanvas(canvas, containerEl, state, timeSec) {
   ctx.fillStyle = '#0c3b22';
   ctx.fillRect(0, 0, w, h);
 
-  // Fill nearly the entire gameplay window width & height like the Coin Toss screen
   const padX = 10;
   const padY = 8;
   const fieldW = Math.max(120, w - padX * 2);
