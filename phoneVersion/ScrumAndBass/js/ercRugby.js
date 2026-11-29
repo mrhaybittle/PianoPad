@@ -1,4 +1,3 @@
-// js/games/ercRugby.js
 import { initAudio, unlockAudioSync, playTone, playErrorClackSound, getNoteFrequency } from './standaloneAudio.js';
 import { TEAMS, WOLFHUND_FACES, PIANO_FREQS, LANES, LANE_NOTES, NOTE_TO_INDEX, getWolfhoundFaceCanvas } from './rugbyDataAndSprites.js';
 import { TEAM_ROSTERS, pickDefaultSquadForTeam, getSquadPlayerName } from './rugbyRosters.js';
@@ -95,24 +94,13 @@ function applyScrumAndBassBranding(rootEl) {
       font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
       color: #7dd3fc;
     `;
-    logoBadge.innerHTML = `<span style="color:#fbbf24;">🏉</span><span>ERC SPORTS</span>`;
+    logoBadge.innerHTML = `<span style="color:#fbbf24;">🏉</span><span>SCRUM AND BASS • ERC SPORTS</span>`;
 
     if (headerAnchor && headerAnchor.parentNode) {
       headerAnchor.parentNode.insertBefore(logoBadge, headerAnchor);
     } else {
       modalEl.prepend(logoBadge);
     }
-  }
-
-  const titleEl =
-    modalEl.querySelector('#erc-game-title, #erc-splash-title, h1, h2') ||
-    Array.from(modalEl.querySelectorAll('div, span, p')).find((el) => {
-      const txt = (el.textContent || '').trim().toLowerCase();
-      return el.children.length === 0 && (txt.includes('rugby') || txt.includes('erc sports'));
-    });
-
-  if (titleEl && titleEl.id !== 'erc-sports-logo-badge') {
-    titleEl.textContent = 'Scrum & Bass';
   }
 }
 
@@ -164,7 +152,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
   const statusEl = document.getElementById('status');
   if (statusEl) {
-    statusEl.textContent = '🏉 Scrum & Bass (ERC Sports) Ready! Play MIDI notes to pass (C–G), steer, and kick (Bomb, Grubber & Chip)!';
+    statusEl.textContent = '🏉 Scrum and Bass Ready! Tilt phone left/right to steer, tap C–G to pass/switch, and kick!';
   }
 
   const wrapperParent = document.getElementById('app-root') || document.getElementById('visualizer-wrapper');
@@ -236,13 +224,21 @@ export function startErcRugby(bridge, autoStart = false) {
     tackleCount: 0,
     maxTackles: 6,
     homeTeam: TEAMS[0],
-    awayTeam: TEAMS[1],
+    awayTeam: TEAMS[2],
     homeSquad: pickDefaultSquadForTeam(TEAMS[0].id, 5),
-    awaySquad: pickDefaultSquadForTeam(TEAMS[1].id, 5),
+    awaySquad: pickDefaultSquadForTeam(TEAMS[2].id, 5),
     openSquadPickerSlot: null,
     homeScore: 0,
     awayScore: 0,
     matchTime: 120,
+
+    accelerometer: {
+      enabled: false,
+      permissionStatus: 'prompt',
+      steerX: 0,
+      lastGuestSentX: 0,
+      lastGuestSendAt: 0
+    },
 
     multiplayer: {
       mode: 'solo',
@@ -300,7 +296,7 @@ export function startErcRugby(bridge, autoStart = false) {
     },
 
     pokie: {
-      spinning: false, timer: 0, duration: 1.25, tickAccum: 0, index: 1, targetId: TEAMS[1].id
+      spinning: false, timer: 0, duration: 1.25, tickAccum: 0, index: 2, targetId: TEAMS[2].id
     },
 
     actionBinds: resolvedBinds,
@@ -358,6 +354,114 @@ export function startErcRugby(bridge, autoStart = false) {
     nextStartY: 0.82,
     screenShake: { timer: 0, duration: 0.32, intensity: 13 }
   };
+
+  function updateTiltPill(label, color = '#bae6fd') {
+    const pill = containerEl?.querySelector('#erc-tilt-status-pill');
+    if (!pill) return;
+    pill.textContent = label;
+    pill.style.color = color;
+  }
+
+  function applyTiltSteerValue(rawAxis) {
+    const clamped = Math.max(-1, Math.min(1, rawAxis));
+    const deadzone = 0.14;
+    let shaped = 0;
+    if (Math.abs(clamped) > deadzone) {
+      const sign = Math.sign(clamped);
+      const norm = (Math.abs(clamped) - deadzone) / (1 - deadzone);
+      shaped = sign * Math.min(1, norm * 1.35);
+    }
+    state.accelerometer.steerX += (shaped - state.accelerometer.steerX) * 0.38;
+
+    if (Math.abs(state.accelerometer.steerX) > 0.18 && state.phase === 'playing' && state.multiplayer.mode !== 'join') {
+      if (state.possession === 'home' && state.playState === 'waitingForPlay') {
+        releasePlayTheBall();
+      }
+    }
+
+    if (state.multiplayer.mode === 'join' && state.multiplayer.connected) {
+      const now = performance.now();
+      const diff = Math.abs(state.accelerometer.steerX - state.accelerometer.lastGuestSentX);
+      if (diff > 0.12 && now - state.accelerometer.lastGuestSendAt > 90) {
+        state.accelerometer.lastGuestSentX = state.accelerometer.steerX;
+        state.accelerometer.lastGuestSendAt = now;
+        sendGuestInputToHost({ type: 'tiltSteer', value: Number(state.accelerometer.steerX.toFixed(3)) });
+      }
+    }
+  }
+
+  let orientationListenerAttached = false;
+  let motionListenerAttached = false;
+
+  function attachAccelerometerListeners() {
+    if (typeof window === 'undefined') return;
+
+    if (!orientationListenerAttached && 'DeviceOrientationEvent' in window) {
+      const onOrientation = (ev) => {
+        if (typeof ev.gamma !== 'number' || Number.isNaN(ev.gamma)) return;
+        state.accelerometer.enabled = true;
+        // Portrait tilt left/right is primarily gamma (-90 to +90 deg), around ~28 deg for full deflection
+        const angle = (window.screen?.orientation?.angle ?? window.orientation ?? 0);
+        const isLandscape = Math.abs(angle) === 90;
+        const axisDeg = isLandscape && typeof ev.beta === 'number' ? ev.beta : ev.gamma;
+        applyTiltSteerValue(axisDeg / 26);
+        updateTiltPill('📱 Tilt L/R: Active', '#4ade80');
+      };
+      window.addEventListener('deviceorientation', onOrientation, { passive: true });
+      orientationListenerAttached = true;
+    }
+
+    if (!motionListenerAttached && 'DeviceMotionEvent' in window) {
+      const onMotion = (ev) => {
+        const acc = ev.accelerationIncludingGravity;
+        if (!acc || typeof acc.x !== 'number' || Number.isNaN(acc.x)) return;
+        if (state.accelerometer.enabled) return;
+        const angle = (window.screen?.orientation?.angle ?? window.orientation ?? 0);
+        const isLandscape = Math.abs(angle) === 90;
+        const lateral = isLandscape && typeof acc.y === 'number' ? -acc.y : acc.x;
+        applyTiltSteerValue(-lateral / 4.2);
+        updateTiltPill('📱 Tilt L/R: Motion', '#4ade80');
+      };
+      window.addEventListener('devicemotion', onMotion, { passive: true });
+      motionListenerAttached = true;
+    }
+  }
+
+  async function requestPhoneAccelerometerPermission() {
+    if (typeof window === 'undefined') return;
+    try {
+      let granted = true;
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        const res = await DeviceMotionEvent.requestPermission();
+        granted = res === 'granted';
+      }
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const res2 = await DeviceOrientationEvent.requestPermission();
+        granted = granted && res2 === 'granted';
+      }
+      state.accelerometer.permissionStatus = granted ? 'granted' : 'denied';
+      if (granted) {
+        attachAccelerometerListeners();
+        updateTiltPill('📱 Tilt L/R: Enabled', '#4ade80');
+      } else {
+        updateTiltPill('📱 Tilt Blocked — Use ◀/▶', '#fcd34d');
+      }
+    } catch (err) {
+      attachAccelerometerListeners();
+      updateTiltPill('📱 Tilt L/R: Auto', '#bae6fd');
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    const needsPrompt =
+      (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') ||
+      (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function');
+    if (!needsPrompt) {
+      attachAccelerometerListeners();
+    } else {
+      updateTiltPill('📱 Tap Kick Off for iPhone Tilt', '#fde047');
+    }
+  }
 
   function saveActionBinds() {
     try {
@@ -657,7 +761,7 @@ export function startErcRugby(bridge, autoStart = false) {
     containerEl.querySelector('#erc-pokie-name').textContent = oppTeam.name;
     containerEl.querySelector('#erc-pokie-sub').textContent = oppTeam.chant;
     containerEl.querySelector('#erc-matchup-summary').textContent =
-      `${state.homeTeam.name} (Home) vs ${state.awayTeam.name} (Away) • 5-Player Squads (C–G)`;
+      `Scrum and Bass • ${state.homeTeam.name} (Home) vs ${state.awayTeam.name} (Away)`;
     renderSquadSelectorUi();
 
     const squadEl = containerEl.querySelector('#erc-wolfhound-squad');
@@ -707,13 +811,18 @@ export function startErcRugby(bridge, autoStart = false) {
         }
       });
     } catch (e) {
-      console.warn('[Scrum & Bass] Guest input send failed:', e);
+      console.warn('[Scrum and Bass] Guest input send failed:', e);
     }
   }
 
   function applyGuestInputOnHost(inp) {
     if (!inp || !inp.seq || inp.seq <= state.multiplayer.lastProcessedInputSeq) return;
     state.multiplayer.lastProcessedInputSeq = inp.seq;
+
+    if (inp.type === 'tiltSteer' && typeof inp.value === 'number') {
+      state.accelerometer.steerX = Math.max(-1, Math.min(1, inp.value));
+      return;
+    }
 
     if (inp.type === 'squadUpdate' && Array.isArray(inp.squad) && inp.squad.length === 5) {
       state.awaySquad = inp.squad;
@@ -911,7 +1020,7 @@ export function startErcRugby(bridge, autoStart = false) {
     try {
       await writeRoomPatch(mp.roomCode, { snapshot });
     } catch (e) {
-      console.warn('[Scrum & Bass] Snapshot push failed:', e);
+      console.warn('[Scrum and Bass] Snapshot push failed:', e);
     }
   }
 
@@ -989,7 +1098,7 @@ export function startErcRugby(bridge, autoStart = false) {
     const statusEl = containerEl?.querySelector('#erc-mp-status');
     if (!window.firebaseDb || !window.firebaseRef || !window.firebaseSet) {
       if (statusEl) {
-        statusEl.textContent = 'Firebase not ready yet — check window.firebaseDb exports.';
+        statusEl.textContent = 'Firebase not configured yet — add config in js/firebaseRoomClient.js for 2P.';
       }
       return;
     }
@@ -1057,7 +1166,7 @@ export function startErcRugby(bridge, autoStart = false) {
             updateMultiplayerUi();
             syncTeamSelectionToUi();
           }, (err) => {
-            console.error('[Scrum & Bass] Host listener error:', err);
+            console.error('[Scrum and Bass] Host listener error:', err);
             if (statusEl) statusEl.textContent = `Sync error: ${err.message || err.code}`;
           });
         }
@@ -1133,7 +1242,7 @@ export function startErcRugby(bridge, autoStart = false) {
             updateMultiplayerUi();
             syncTeamSelectionToUi();
           }, (err) => {
-            console.error('[Scrum & Bass] Guest listener error:', err);
+            console.error('[Scrum and Bass] Guest listener error:', err);
             if (statusEl) statusEl.textContent = `Sync error: ${err.message || err.code}`;
           });
         }
@@ -1143,7 +1252,7 @@ export function startErcRugby(bridge, autoStart = false) {
         syncTeamSelectionToUi();
       }
     } catch (err) {
-      console.error('[Scrum & Bass] Multiplayer link failed:', err);
+      console.error('[Scrum and Bass] Multiplayer link failed:', err);
       if (statusEl) {
         statusEl.textContent = `Connection failed: ${err.message || 'Check Firebase rules/exports'}`;
       }
@@ -1171,8 +1280,8 @@ export function startErcRugby(bridge, autoStart = false) {
         statusText.textContent = `Coin spinning in the air... Called ${state.coinToss.choice.toUpperCase()}!`;
       } else if (state.coinToss.resolved) {
         statusText.textContent = state.coinToss.playerWon
-          ? `WON TOSS (${state.coinToss.outcome.toUpperCase()})! ${state.awayTeam.name} kicks off — Home/P1 receives!`
-          : `LOST TOSS (${state.coinToss.outcome.toUpperCase()})! Home/P1 kicks off — ${state.awayTeam.name} receives!`;
+          ? `WON TOSS (${state.coinToss.outcome.toUpperCase()})! ${state.awayTeam.name} kicks off — ${state.homeTeam.name} receives!`
+          : `LOST TOSS (${state.coinToss.outcome.toUpperCase()})! ${state.homeTeam.name} kicks off — ${state.awayTeam.name} receives!`;
       }
     }
 
@@ -1293,9 +1402,9 @@ export function startErcRugby(bridge, autoStart = false) {
     playRefWhistle('long');
 
     if (kickerSide === 'home') {
-      addCallout('PRESS OR RELEASE KICK KEY TO KICK OFF! STEER FOR CURVE!', 0.5, 0.74, '#fde047');
+      addCallout('TAP KICK TO KICK OFF! TILT PHONE FOR CURVE!', 0.5, 0.74, '#fde047');
     } else {
-      addCallout(`${state.awayTeam.name.toUpperCase()} AIMING KICKOFF — GET READY TO RECEIVE!`, 0.5, 0.45, '#67e8f9');
+      addCallout(`${state.awayTeam.name.toUpperCase()} AIMING KICKOFF — TILT TO POSITION!`, 0.5, 0.45, '#67e8f9');
     }
     pushHostSnapshot(true);
   }
@@ -1354,7 +1463,7 @@ export function startErcRugby(bridge, autoStart = false) {
     });
 
     const labelMap = { bomb: '3D BOMB AIM', grubber: '3D GRUBBER AIM', chip: '3D CHIP KICK AIM' };
-    addCallout(`${labelMap[kind] || '3D KICK'} — RELEASE OR TAP AGAIN TO STRIKE!`, kicker.x, kicker.y - 0.05, '#fde047');
+    addCallout(`${labelMap[kind] || '3D KICK'} — TILT & TAP TO STRIKE!`, kicker.x, kicker.y - 0.05, '#fde047');
   }
 
   function release3DKickStrike() {
@@ -1563,8 +1672,6 @@ export function startErcRugby(bridge, autoStart = false) {
     containerEl.querySelector('#erc-hud-clock').textContent =
       `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
-    containerEl.querySelector('#erc-leg-left').textContent = state.actionBinds.moveLeft.label;
-    containerEl.querySelector('#erc-leg-right').textContent = state.actionBinds.moveRight.label;
     containerEl.querySelector('#erc-leg-bomb').textContent = state.actionBinds.bomb.label;
     containerEl.querySelector('#erc-leg-grubber').textContent = state.actionBinds.grubber.label;
     const chipLeg = containerEl.querySelector('#erc-leg-chip');
@@ -2255,6 +2362,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
   async function startMatch() {
     unlockAudioSync();
+    await requestPhoneAccelerometerPermission();
     if (state.multiplayer.mode === 'join') return;
     state.listeningAction = null;
     if (state.pokie.spinning) {
@@ -2276,7 +2384,7 @@ export function startErcRugby(bridge, autoStart = false) {
           awayTeamId: state.awayTeam.id
         });
       } catch (e) {
-        console.warn('[Scrum & Bass] Failed to mark room started:', e);
+        console.warn('[Scrum and Bass] Failed to mark room started:', e);
       }
     }
 
@@ -2305,7 +2413,7 @@ export function startErcRugby(bridge, autoStart = false) {
     const finalPoints = Math.max(0, myScore * 100 - oppScore * 25);
 
     stopErcRugby();
-    bridgeRef.finishCustomMiniGame('Scrum & Bass', finalPoints, summaryHtml, () => startErcRugby(bridgeRef, true));
+    bridgeRef.finishCustomMiniGame('Scrum and Bass', finalPoints, summaryHtml, () => startErcRugby(bridgeRef, true));
   }
 
   function recordPlayerVelocities(dt) {
@@ -2344,7 +2452,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
       if (k3.kickingSide === 'home') {
         if (userSteerX !== 0) {
-          k3.aimCurve = Math.max(-1, Math.min(1, k3.aimCurve + userSteerX * 1.45 * dt));
+          k3.aimCurve = Math.max(-1, Math.min(1, k3.aimCurve + userSteerX * 1.65 * dt));
         }
         k3.power += k3.powerDir * k3.powerSpeed * dt;
         if (k3.power >= 1) { k3.power = 1; k3.powerDir = -1; }
@@ -2355,7 +2463,7 @@ export function startErcRugby(bridge, autoStart = false) {
         }
       } else if (state.multiplayer.mode === 'host' && state.multiplayer.guestJoined) {
         if (userSteerX !== 0) {
-          k3.aimCurve = Math.max(-1, Math.min(1, k3.aimCurve - userSteerX * 1.45 * dt));
+          k3.aimCurve = Math.max(-1, Math.min(1, k3.aimCurve - userSteerX * 1.65 * dt));
         }
         k3.power += k3.powerDir * k3.powerSpeed * dt;
         if (k3.power >= 1) { k3.power = 1; k3.powerDir = -1; }
@@ -2519,6 +2627,10 @@ export function startErcRugby(bridge, autoStart = false) {
       if (state.callouts[i].life <= 0) state.callouts.splice(i, 1);
     }
 
+    let userSteerX = state.accelerometer.steerX || 0;
+    if (state.moveInput.leftHeld || state.moveInput.leftTapTimer > 0) userSteerX = -1;
+    if (state.moveInput.rightHeld || state.moveInput.rightTapTimer > 0) userSteerX = 1;
+
     if (state.playState === 'tryCelebration' && state.tryCelebration.active) {
       state.tryCelebration.timer += dt;
       for (const p of state.tryCelebration.confetti) {
@@ -2538,13 +2650,10 @@ export function startErcRugby(bridge, autoStart = false) {
     if (state.playState === 'conversionKick' && state.conversion.active) {
       const conv = state.conversion;
       const p2HumanActive = state.multiplayer.mode === 'host' && state.multiplayer.guestJoined;
-      let aimSteer = 0;
-      if (state.moveInput.leftHeld || state.moveInput.leftTapTimer > 0) aimSteer -= 1;
-      if (state.moveInput.rightHeld || state.moveInput.rightTapTimer > 0) aimSteer += 1;
 
       if (!conv.kicked) {
-        if (aimSteer !== 0) {
-          conv.aimOffset = Math.max(-0.65, Math.min(0.65, conv.aimOffset + aimSteer * 1.15 * dt));
+        if (Math.abs(userSteerX) > 0.05) {
+          conv.aimOffset = Math.max(-0.65, Math.min(0.65, conv.aimOffset + userSteerX * 1.25 * dt));
         }
         conv.sliderPos += conv.sliderDir * conv.sliderSpeed * dt;
         if (conv.sliderPos >= 1) { conv.sliderPos = 1; conv.sliderDir = -1; }
@@ -2581,10 +2690,6 @@ export function startErcRugby(bridge, autoStart = false) {
       state.matchTime = 0; syncHudAndLegend(); finishMatch(); return;
     }
     syncHudAndLegend();
-
-    let userSteerX = 0;
-    if (state.moveInput.leftHeld || state.moveInput.leftTapTimer > 0) userSteerX -= 1;
-    if (state.moveInput.rightHeld || state.moveInput.rightTapTimer > 0) userSteerX += 1;
 
     if (state.kick3D.active) {
       step3DKickSimulation(dt, userSteerX);
@@ -2643,7 +2748,7 @@ export function startErcRugby(bridge, autoStart = false) {
         for (let i = 0; i < 5; i++) { defenders[i].x = LANES[i]; defenders[i].y = targetOnsideY; }
         state.playState = 'waitingForPlay'; state.aiPlayTimer = 0.65; state.aiPassCooldown = 1.15; state.aiLastPassFrom = -1;
         addCallout(
-          state.possession === 'home' ? 'ONSIDE! PASS (C–G), KICK, OR RUN' : 'DEFENSE SET! SWITCH WITH C–G',
+          state.possession === 'home' ? 'ONSIDE! TILT TO STEER • C–G PASS' : 'DEFENSE SET! SWITCH WITH C–G',
           carrier.x, Math.min(0.85, Math.max(0.16, carrier.y - 0.04)), '#fde047'
         );
       }
@@ -2665,9 +2770,9 @@ export function startErcRugby(bridge, autoStart = false) {
         }
       }
 
-      if (state.possession === 'away' && userSteerX !== 0) {
+      if (state.possession === 'away' && Math.abs(userSteerX) > 0.05) {
         const selDef = state.homePlayers[state.selectedDefenderIdx];
-        selDef.x = Math.min(0.94, Math.max(0.06, selDef.x + userSteerX * 0.26 * dt));
+        selDef.x = Math.min(0.94, Math.max(0.06, selDef.x + userSteerX * 0.28 * dt));
       }
 
       if (state.possession === 'away' && !p2HumanActive) {
@@ -2735,14 +2840,14 @@ export function startErcRugby(bridge, autoStart = false) {
       activeCarrier.vy += (baseUpSpeed - activeCarrier.vy) * Math.min(1, dt * 11);
       activeCarrier.y += activeCarrier.vy * dt;
 
-      if (userSteerX !== 0) {
-        activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x + userSteerX * 0.30 * dt));
+      if (Math.abs(userSteerX) > 0.02) {
+        activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x + userSteerX * 0.34 * dt));
       }
     } else if (p2HumanActive) {
       const p2DownSpeed = state.passState.active ? 0.065 : 0.125;
       activeCarrier.y = Math.min(0.90, activeCarrier.y + p2DownSpeed * dt);
-      if (userSteerX !== 0) {
-        activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x - userSteerX * 0.25 * dt));
+      if (Math.abs(userSteerX) > 0.02) {
+        activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x - userSteerX * 0.28 * dt));
       }
     } else {
       state.aiPassCooldown -= dt;
@@ -2888,8 +2993,8 @@ export function startErcRugby(bridge, autoStart = false) {
         d.y = Math.min(0.92, Math.max(0.12, d.y + (toY / dist) * chargeSpeed * dt));
       } else if (state.possession === 'away' && i === state.selectedDefenderIdx) {
         d.y = Math.max(0.12, d.y - 0.095 * dt);
-        if (userSteerX !== 0) {
-          d.x = Math.min(0.94, Math.max(0.06, d.x + userSteerX * 0.27 * dt));
+        if (Math.abs(userSteerX) > 0.02) {
+          d.x = Math.min(0.94, Math.max(0.06, d.x + userSteerX * 0.30 * dt));
         }
       } else if (d.role === 'chaser') {
         const toX = activeCarrier.x - d.x; const toY = activeCarrier.y - d.y;
@@ -2958,7 +3063,7 @@ export function startErcRugby(bridge, autoStart = false) {
         try {
           await writeRoomPatch(state.multiplayer.roomCode, { awayTeamId: state.awayTeam.id });
         } catch (err) {
-          console.warn('[Scrum & Bass] Away team sync failed:', err);
+          console.warn('[Scrum and Bass] Away team sync failed:', err);
         }
       }
       return;
@@ -2979,7 +3084,7 @@ export function startErcRugby(bridge, autoStart = false) {
           awayTeamId: state.awayTeam.id
         });
       } catch (err) {
-        console.warn('[Scrum & Bass] Team sync failed:', err);
+        console.warn('[Scrum and Bass] Team sync failed:', err);
       }
     } else {
       startPokieSpin();
@@ -3059,6 +3164,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
   containerEl.querySelectorAll('.piano-key-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
+      unlockAudioSync();
       if (state.kick3D.active && state.kick3D.aiming) {
         release3DKickStrike();
         return;
@@ -3086,6 +3192,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      unlockAudioSync();
       state.kick3D.hasReceivedNoteOff = true;
       launchKick(kind, kind);
     });
@@ -3094,12 +3201,14 @@ export function startErcRugby(bridge, autoStart = false) {
   });
 
   canvas?.addEventListener('pointerdown', () => {
+    unlockAudioSync();
     if (state.kick3D.active && state.kick3D.aiming && state.kick3D.kickingSide === 'home') {
       release3DKickStrike();
     }
   });
 
   containerEl.querySelector('#erc-start-match-btn').addEventListener('click', startMatch);
+
   const steerLeftBtn = containerEl.querySelector('#erc-steer-left-btn');
   const steerRightBtn = containerEl.querySelector('#erc-steer-right-btn');
 
@@ -3146,7 +3255,6 @@ export function startErcRugby(bridge, autoStart = false) {
   containerEl.addEventListener('pointerdown', () => {
     unlockAudioSync();
   }, { passive: true });
-
 
   const onKeyDown = (e) => {
     if (state.listeningAction && e.key === 'Escape') {
