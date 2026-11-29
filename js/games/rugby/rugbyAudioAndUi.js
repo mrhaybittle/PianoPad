@@ -286,7 +286,7 @@ export function buildRugbyMarkup() {
         padding: 8px; background: rgba(2, 6, 23, 0.86); backdrop-filter: blur(8px); overflow-y: auto;
       }
       .erc-modal-card {
-        width: 100%; max-width: 850px; max-height: 97%; overflow-y: auto; border-radius: 16px;
+        width: 100%; max-width: 890px; max-height: 97%; overflow-y: auto; border-radius: 16px;
         background: rgba(15, 23, 42, 0.97); border: 1px solid rgba(255, 255, 255, 0.16); padding: 12px 16px;
       }
       .erc-mp-bar {
@@ -304,13 +304,82 @@ export function buildRugbyMarkup() {
       }
       .erc-setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
       .erc-bind-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
+      .erc-squad-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
       @media (max-width: 720px) {
         .erc-setup-grid { grid-template-columns: 1fr; }
         .erc-bind-grid-5 { grid-template-columns: repeat(2, 1fr); }
+        .erc-squad-grid-5 { grid-template-columns: repeat(2, 1fr); }
       }
       .erc-panel {
         border-radius: 12px; background: rgba(2, 6, 23, 0.75);
         border: 1px solid rgba(255, 255, 255, 0.1); padding: 9px 11px;
+      }
+      .erc-squad-slot-card {
+        background: #0f172a;
+        border: 1px solid rgba(125, 211, 252, 0.28);
+        border-radius: 8px;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 4px;
+      }
+      .erc-squad-slot-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+      }
+      .erc-squad-note-pill {
+        font-size: 10px;
+        font-weight: 800;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(250, 204, 21, 0.2);
+        color: #fde047;
+        border: 1px solid rgba(250, 204, 21, 0.45);
+      }
+      .erc-squad-pos-tag {
+        font-size: 9px;
+        font-weight: 700;
+        color: #94a3b8;
+        text-transform: uppercase;
+      }
+      .erc-squad-player-name {
+        font-size: 11px;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.2;
+        min-height: 26px;
+        display: flex;
+        align-items: center;
+      }
+      .erc-change-player-btn {
+        width: 100%;
+        border: 1px solid rgba(56, 189, 248, 0.55);
+        border-radius: 6px;
+        background: rgba(14, 165, 233, 0.22);
+        color: #e0f2fe;
+        font-weight: 800;
+        font-size: 9.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        padding: 4px 5px;
+        line-height: 1.1;
+      }
+      .erc-change-player-btn:hover {
+        background: rgba(14, 165, 233, 0.38);
+      }
+      .erc-player-picker-select {
+        width: 100%;
+        margin-top: 3px;
+        border-radius: 6px;
+        background: #020617;
+        border: 1px solid rgba(250, 204, 21, 0.55);
+        color: #fde047;
+        font-size: 10px;
+        font-weight: 700;
+        padding: 3px 4px;
       }
       .erc-key-btn {
         width: 100%; border-radius: 7px; padding: 6px 5px;
@@ -422,10 +491,10 @@ export function buildRugbyMarkup() {
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-bottom:7px; border-bottom:1px solid rgba(255,255,255,0.1);">
           <div>
             <div class="font-sports" style="font-style:italic; font-weight:800; font-size:19px; color:#ffffff; text-transform:uppercase;">
-              ERC Sports Rugby — Team &amp; MIDI Setup
+              Scrum &amp; Bass (ERC Sports Rugby) — Squad &amp; MIDI Setup
             </div>
             <div style="font-size:11px; color:#cbd5e1;">
-              1P vs CPU or 2P Firebase Room Link • Each player sees their own forward perspective • Coin toss &amp; 3D kicks.
+              5 auto-selected players (C–G) from the 2026 roster • Click <b>Change Player</b> under any player to swap • 1P vs CPU or 2P Room Link.
             </div>
           </div>
           <div class="erc-logo-badge">
@@ -455,7 +524,7 @@ export function buildRugbyMarkup() {
           <div class="erc-panel">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
               <label for="erc-team-select" id="erc-team-select-label" class="font-sports" style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:#67e8f9;">Your Team (Home)</label>
-              <span style="font-size:10px; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(6,182,212,0.2); color:#a5f3fc; border:1px solid rgba(34,211,238,0.3);">C D E F G JERSEYS</span>
+              <span style="font-size:10px; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(6,182,212,0.2); color:#a5f3fc; border:1px solid rgba(34,211,238,0.3);">5-PLAYER SQUAD (C–G)</span>
             </div>
             <select id="erc-team-select" style="width:100%; border-radius:8px; background:#1e293b; border:1px solid rgba(255,255,255,0.2); padding:6px 10px; font-size:13px; font-weight:700; color:#ffffff; cursor:pointer;"></select>
             <div style="margin-top:6px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); padding:6px 9px; display:flex; align-items:center; gap:9px;">
@@ -464,6 +533,19 @@ export function buildRugbyMarkup() {
                 <div id="erc-player-title" class="font-sports" style="font-weight:800; font-size:12.5px; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
                 <div id="erc-player-chant" style="font-size:10.5px; color:#cbd5e1;"></div>
               </div>
+            </div>
+
+            <!-- 5 Auto-Selected Squad Players with "Change Player" button under each -->
+            <div id="erc-squad-selector" style="margin-top:7px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="font-sports" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#fde047;">
+                  Selected 5 Players (Auto-Picked)
+                </span>
+                <span id="erc-squad-auto-note" style="font-size:9.5px; color:#94a3b8;">
+                  Use Change Player below any card
+                </span>
+              </div>
+              <div id="erc-squad-cards" class="erc-squad-grid-5"></div>
             </div>
 
             <div id="erc-wolfhound-squad" class="wolfhound-squad-strip">
