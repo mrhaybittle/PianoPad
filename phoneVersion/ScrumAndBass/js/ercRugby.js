@@ -1,4 +1,14 @@
-import { initAudio, unlockAudioSync, playTone, playErrorClackSound, getNoteFrequency } from './standaloneAudio.js';
+import {
+  initAudio,
+  unlockAudioSync,
+  playTone,
+  playErrorClackSound,
+  getNoteFrequency,
+  startBackgroundMidiLoop,
+  stopBackgroundMidiLoop,
+  setBackgroundMidiMuted,
+  isBackgroundMidiMuted
+} from './standaloneAudio.js';
 import { TEAMS, WOLFHUND_FACES, PIANO_FREQS, LANES, LANE_NOTES, NOTE_TO_INDEX, getWolfhoundFaceCanvas } from './rugbyDataAndSprites.js';
 import { TEAM_ROSTERS, pickDefaultSquadForTeam, getSquadPlayerName } from './rugbyRosters.js';
 import {
@@ -105,6 +115,7 @@ function applyScrumAndBassBranding(rootEl) {
 }
 
 export function stopErcRugby() {
+  stopBackgroundMidiLoop();
   if (animFrameId !== null) {
     cancelAnimationFrame(animFrameId);
     animFrameId = null;
@@ -355,6 +366,14 @@ export function startErcRugby(bridge, autoStart = false) {
     screenShake: { timer: 0, duration: 0.32, intensity: 13 }
   };
 
+  function syncMusicToggleButton() {
+    const btn = containerEl?.querySelector('#erc-music-toggle-btn');
+    if (!btn) return;
+    const muted = isBackgroundMidiMuted();
+    btn.textContent = muted ? '🎵 Riff: OFF' : '🎵 Riff: ON';
+    btn.style.opacity = muted ? '0.72' : '1';
+  }
+
   function updateTiltPill(label, color = '#bae6fd') {
     const pill = containerEl?.querySelector('#erc-tilt-status-pill');
     if (!pill) return;
@@ -400,7 +419,6 @@ export function startErcRugby(bridge, autoStart = false) {
       const onOrientation = (ev) => {
         if (typeof ev.gamma !== 'number' || Number.isNaN(ev.gamma)) return;
         state.accelerometer.enabled = true;
-        // Portrait tilt left/right is primarily gamma (-90 to +90 deg), around ~28 deg for full deflection
         const angle = (window.screen?.orientation?.angle ?? window.orientation ?? 0);
         const isLandscape = Math.abs(angle) === 90;
         const axisDeg = isLandscape && typeof ev.beta === 'number' ? ev.beta : ev.gamma;
@@ -1238,6 +1256,7 @@ export function startErcRugby(bridge, autoStart = false) {
               state.phase = 'playing';
               state.playState = 'waitingForPlay';
               enterActiveGameplayChrome();
+              startBackgroundMidiLoop();
             }
             updateMultiplayerUi();
             syncTeamSelectionToUi();
@@ -1313,6 +1332,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
     enterActiveGameplayChrome();
     syncHudAndLegend();
+    syncMusicToggleButton();
     updateCoinTossUi();
     playRefWhistle('short');
   }
@@ -1399,6 +1419,7 @@ export function startErcRugby(bridge, autoStart = false) {
     state.kick3D.aiChargeTimer = 0.85;
 
     syncHudAndLegend();
+    startBackgroundMidiLoop();
     playRefWhistle('long');
 
     if (kickerSide === 'home') {
@@ -2394,6 +2415,7 @@ export function startErcRugby(bridge, autoStart = false) {
   function finishMatch() {
     if (state.phase === 'gameover') return;
     state.phase = 'gameover';
+    stopBackgroundMidiLoop();
     playRefWhistle('long');
 
     const myScore = state.multiplayer.role === 'away' ? state.awayScore : state.homeScore;
@@ -3091,6 +3113,13 @@ export function startErcRugby(bridge, autoStart = false) {
     }
   });
 
+  containerEl.querySelector('#erc-music-toggle-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    unlockAudioSync();
+    setBackgroundMidiMuted(!isBackgroundMidiMuted());
+    syncMusicToggleButton();
+  });
+
   containerEl.querySelector('#erc-mp-solo-btn')?.addEventListener('click', () => linkMultiplayerRoom('solo'));
   containerEl.querySelector('#erc-mp-host-btn')?.addEventListener('click', () => {
     const codeInput = containerEl.querySelector('#erc-mp-code-input');
@@ -3281,6 +3310,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
   initTeamSelectors();
   refreshKeybindButtons();
+  syncMusicToggleButton();
   updateCoinTossUi();
   updateMultiplayerUi();
   setupSetOfSix('home', 0.82, 2);
@@ -3290,6 +3320,7 @@ export function startErcRugby(bridge, autoStart = false) {
     onPianoNoteDown,
     onPianoNoteUp,
     cleanup: () => {
+      stopBackgroundMidiLoop();
       detachMultiplayerRoom();
       midiOffUnsubscribers.forEach((fn) => fn());
       window.removeEventListener('keydown', onKeyDown, { capture: true });
