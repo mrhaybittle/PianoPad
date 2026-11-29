@@ -1,9 +1,51 @@
-// js/games/rugby/rugbyRosters.js
-// Auto-generated from 2026_NRL_All_Teams_Players_Game_Roster.csv
-// Holds full 2026 NRL team rosters so Scrum & Bass (ERC Rugby) can auto-pick 5 players
-// per lane (C, D, E, F, G) and let the user swap any player via "Change Player".
-
 export const TEAM_ROSTERS = {
+  "mchs-spitfires": [
+    {
+      "id": "MCHS-C",
+      "name": "Drew Dalton",
+      "positionCode": "FB",
+      "positions": "FB",
+      "positionFull": "Fullback",
+      "roleGroup": "Outside Back",
+      "squadTier": "Top 30 / 2026 Squad"
+    },
+    {
+      "id": "MCHS-D",
+      "name": "Brett Ladd",
+      "positionCode": "FE",
+      "positions": "FE",
+      "positionFull": "Five-Eighth",
+      "roleGroup": "Halves",
+      "squadTier": "Top 30 / 2026 Squad"
+    },
+    {
+      "id": "MCHS-E",
+      "name": "Chris Hayes",
+      "positionCode": "HB",
+      "positions": "HB",
+      "positionFull": "Halfback",
+      "roleGroup": "Halves",
+      "squadTier": "Top 30 / 2026 Squad"
+    },
+    {
+      "id": "MCHS-F",
+      "name": "Anthony Dalton",
+      "positionCode": "SR",
+      "positions": "SR",
+      "positionFull": "Second Row",
+      "roleGroup": "Forward",
+      "squadTier": "Top 30 / 2026 Squad"
+    },
+    {
+      "id": "MCHS-G",
+      "name": "Greg Haybittle",
+      "positionCode": "PR",
+      "positions": "PR",
+      "positionFull": "Prop",
+      "roleGroup": "Forward",
+      "squadTier": "Top 30 / 2026 Squad"
+    }
+  ],
   "brisbane-broncos": [
     {
       "id": "NRL26-0001",
@@ -4902,10 +4944,6 @@ export const TEAM_ROSTERS = {
   ]
 };
 
-/**
- * Picks 5 distinct players from a team's roster (preferring Top 30 / 2026 Squad and
- * balancing backs/halves/forwards across lanes C, D, E, F, G when available).
- */
 export function pickDefaultSquadForTeam(teamId, count = 5) {
   const pool = Array.isArray(TEAM_ROSTERS[teamId]) ? TEAM_ROSTERS[teamId] : [];
   if (pool.length === 0) {
@@ -4920,7 +4958,10 @@ export function pickDefaultSquadForTeam(teamId, count = 5) {
     }));
   }
 
-  // Sort top-30 first while keeping deterministic roster order within tiers
+  if (teamId === 'mchs-spitfires') {
+    return pool.slice(0, count);
+  }
+
   const ranked = [...pool].sort((a, b) => {
     const aTop = /top\s*30/i.test(a.squadTier || '') ? 0 : 1;
     const bTop = /top\s*30/i.test(b.squadTier || '') ? 0 : 1;
