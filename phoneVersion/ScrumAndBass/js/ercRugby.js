@@ -3207,4 +3207,3 @@ export function startErcRugby(bridge, autoStart = false) {
   }
   animFrameId = requestAnimationFrame(frame);
 }
-```[cite: 1, 7, 9]
