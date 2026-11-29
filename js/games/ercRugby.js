@@ -498,7 +498,6 @@ export function startErcRugby(bridge, autoStart = false) {
     }
   }
 
-
   function ensureSquadsPopulated() {
     if (!Array.isArray(state.homeSquad) || state.homeSquad.length !== 5) {
       state.homeSquad = pickDefaultSquadForTeam(state.homeTeam.id, 5);
@@ -1636,7 +1635,6 @@ export function startErcRugby(bridge, autoStart = false) {
     const roster = scoringSide === 'home' ? state.homePlayers : state.awayPlayers;
     roster.forEach((p, idx) => { p.isScorer = idx === scorerIdx; });
 
-    // Losing/conceding team in the try gains possession after the conversion
     state.nextPossessionAfterConversion = scoringSide === 'home' ? 'away' : 'home';
 
     resetAllBallFlightFlags();
@@ -1759,7 +1757,9 @@ export function startErcRugby(bridge, autoStart = false) {
     for (let i = 0; i < 5; i++) {
       if (possession === 'home') {
         const hx = prevHome ? prevHome[i].x : LANES[i];
-        const hy = prevHome ? (i === carrierIdx ? anchorY : prevHome[i].y) : startY;
+        const hy = prevHome
+          ? (i === carrierIdx ? anchorY : Math.max(anchorY + 0.02, prevHome[i].y))
+          : (i === carrierIdx ? anchorY : Math.min(0.91, anchorY + 0.045 + Math.abs(i - carrierIdx) * 0.025));
         const hp = makePlayerEntity(i, hx, hy);
         hp.prevX = prevHome ? prevHome[i].prevX : hx;
         hp.prevY = prevHome ? prevHome[i].prevY : hy;
@@ -1767,14 +1767,16 @@ export function startErcRugby(bridge, autoStart = false) {
         state.homePlayers.push(hp);
 
         const ax = prevAway ? prevAway[i].x : LANES[i];
-        const ay = prevAway ? prevAway[i].y : onsideY;
+        const ay = prevAway ? Math.min(anchorY - 0.05, prevAway[i].y) : onsideY;
         const ap = makePlayerEntity(i, ax, ay);
         ap.prevX = prevAway ? prevAway[i].prevX : ax;
         ap.prevY = prevAway ? prevAway[i].prevY : ay;
         state.awayPlayers.push(ap);
       } else {
         const ax = prevAway ? prevAway[i].x : LANES[i];
-        const ay = prevAway ? (i === carrierIdx ? anchorY : prevAway[i].y) : startY;
+        const ay = prevAway
+          ? (i === carrierIdx ? anchorY : Math.min(anchorY - 0.02, prevAway[i].y))
+          : (i === carrierIdx ? anchorY : Math.max(0.14, anchorY - 0.045 - Math.abs(i - carrierIdx) * 0.025));
         const ap = makePlayerEntity(i, ax, ay);
         ap.prevX = prevAway ? prevAway[i].prevX : ax;
         ap.prevY = prevAway ? prevAway[i].prevY : ay;
@@ -1782,7 +1784,7 @@ export function startErcRugby(bridge, autoStart = false) {
         state.awayPlayers.push(ap);
 
         const hx = prevHome ? prevHome[i].x : LANES[i];
-        const hy = prevHome ? prevHome[i].y : onsideY;
+        const hy = prevHome ? Math.max(anchorY + 0.05, prevHome[i].y) : onsideY;
         const hp = makePlayerEntity(i, hx, hy);
         hp.prevX = prevHome ? prevHome[i].prevX : hx;
         hp.prevY = prevHome ? prevHome[i].prevY : hy;
@@ -1810,7 +1812,6 @@ export function startErcRugby(bridge, autoStart = false) {
     const passer = state.awayPlayers[fromIdx];
     if (!passer) return false;
 
-    // Away attacks downward (increasing y), so a pass to a teammate at y >= passer.y - 0.035 is valid/onside
     const candidates = [0, 1, 2, 3, 4].filter((idx) => {
       if (idx === fromIdx) return false;
       const laneDist = Math.abs(idx - fromIdx);
@@ -2562,7 +2563,7 @@ export function startErcRugby(bridge, autoStart = false) {
           conv.active = false;
           const losingSide = state.nextPossessionAfterConversion === 'away' ? 'away' : 'home';
           const restartY = losingSide === 'away' ? 0.24 : 0.76;
-          setupSetOfSix(losingSide, restartY, 2, true);
+          setupSetOfSix(losingSide, restartY, 2, false);
           addCallout(
             losingSide === 'away' ? `${state.awayTeam.name.toUpperCase()} BALL! RESTART!` : 'YOUR BALL! RESTART!',
             0.5,
@@ -3159,3 +3160,4 @@ export function startErcRugby(bridge, autoStart = false) {
   }
   animFrameId = requestAnimationFrame(frame);
 }
+```[cite: 1, 7, 9]
