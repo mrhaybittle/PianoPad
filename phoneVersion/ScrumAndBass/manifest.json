@@ -1,0 +1,10 @@
+{
+  "name": "Scrum and Bass",
+  "short_name": "Scrum & Bass",
+  "description": "Standalone Scrum and Bass ERC Sports Rugby game with 1P vs CPU and 2P linked room codes.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#07131d",
+  "theme_color": "#07131d",
+  "orientation": "any"
+}
