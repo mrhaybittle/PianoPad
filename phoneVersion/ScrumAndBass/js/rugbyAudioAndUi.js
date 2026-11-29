@@ -231,6 +231,7 @@ export function buildRugbyMarkup() {
         z-index: 20;
         display: none; flex-direction: column; align-items: flex-end; gap: 5px; pointer-events: none;
       }
+      #erc-gameplay-hud .hud-interactive { pointer-events: auto; }
       #erc-scoreboard {
         border-radius: 12px; background: rgba(2, 6, 23, 0.9);
         border: 1px solid rgba(255, 255, 255, 0.15); backdrop-filter: blur(8px);
@@ -473,6 +474,7 @@ export function buildRugbyMarkup() {
     <div id="erc-gameplay-hud">
       <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
         <div class="sb-game-brand-banner">🏉 SCRUM AND BASS</div>
+        <button type="button" id="erc-music-toggle-btn" class="sports-btn font-sports hud-interactive" style="border:1px solid rgba(253,224,71,0.5); border-radius:999px; background:rgba(15,23,42,0.92); color:#fde047; font-weight:800; font-size:10px; padding:4px 9px; text-transform:uppercase;">🎵 Riff: ON</button>
         <div class="erc-logo-badge">
           <div class="erc-logo-inner">
             <span class="font-sports" style="font-style:italic; font-weight:800; font-size:14px; color:#b91c1c; letter-spacing:0.06em;">ERC</span>
