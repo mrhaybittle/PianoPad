@@ -1,7 +1,3 @@
-// js/firebaseRoomClient.js
-// Optional Firebase Realtime Database wiring for 2P Linked Room Codes ("pianopad_tournaments/{code}/rugby").
-// Replace FIREBASE_CONFIG with your own Firebase Realtime Database project config to enable cross-device 2P linking.
-
 const FIREBASE_CONFIG = null;
 // Example:
 // const FIREBASE_CONFIG = {
