@@ -1,6 +1,11 @@
-// js/games/rugby/rugbyDataAndSprites.js
-
 export const TEAMS = [
+  {
+    id: 'mchs-spitfires',
+    name: 'MCHS Spitfires',
+    primary: '#1e3a8a',
+    secondary: '#38bdf8',
+    chant: 'Fly high, MCHS Spitfires!'
+  },
   {
     id: 'erc-wolfhounds',
     name: 'ERC WolfHounds',
@@ -29,10 +34,7 @@ export const TEAMS = [
   { id: 'perth-bears', name: 'Perth Bears', primary: '#dc2626', secondary: '#111827', chant: 'Bears on the prowl!' }
 ];
 
-// Heavily pixelated 12x12 face portraits for ERC WolfHounds squad (C, D, E + Mullet & Beard)
-// Legend: S=skin, s=shadow skin, B=bald dome shine, H=hair, E=eye, G=glasses, M=mouth/smile, J=collar/jacket, K=outline
 export const WOLFHUND_FACES = {
-  // Lane C: Bald smiling teacher
   C: {
     title: 'Haybittle',
     grid: [
@@ -50,7 +52,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane D: Teacher with glasses
   D: {
     title: 'Bono',
     grid: [
@@ -68,7 +69,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane E: Spiky silver-grey haired teacher
   E: {
     title: 'Tognetti',
     grid: [
@@ -86,7 +86,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane F: Fictitious player with a MULLET haircut (short top/front, long flowing back/sides)
   F: {
     title: 'Mullet',
     grid: [
@@ -104,7 +103,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane G: Fictitious player with a full BEARD
   G: {
     title: 'Beardo',
     grid: [
@@ -470,7 +468,6 @@ export function getPixelSprite(team, noteLetter, pose, hasBall, facing = 'back')
   return off;
 }
 
-// Heavily pixelated 12x12 portrait canvas for ERC WolfHounds splash preview
 export function getWolfhoundFaceCanvas(noteLetter, team) {
   const key = `wolfhound|${noteLetter}|${team.primary}|${team.secondary}`;
   if (portraitCache.has(key)) return portraitCache.get(key);
