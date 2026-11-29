@@ -322,14 +322,18 @@ export function buildRugbyMarkup() {
         background: rgba(15, 23, 42, 0.98); border: 1px solid rgba(255, 255, 255, 0.16); padding: 14px 16px;
       }
       .erc-mp-bar {
-        margin-top: 8px; padding: 8px 11px; border-radius: 12px;
-        background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(56, 189, 248, 0.35);
-        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+        margin-top: 8px; padding: 9px 11px; border-radius: 12px;
+        background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(56, 189, 248, 0.35);
+        display: flex; flex-direction: column; gap: 7px;
+      }
+      .erc-mp-top-row {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
       }
       .erc-mp-mode-btn {
-        border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 7px;
-        background: rgba(30, 41, 59, 0.9); color: #f8fafc;
-        font-weight: 800; font-size: 10.5px; padding: 6px 10px; text-transform: uppercase;
+        border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 8px;
+        background: rgba(30, 41, 59, 0.95); color: #f8fafc;
+        font-weight: 800; font-size: 11px; padding: 7px 12px; text-transform: uppercase;
+        letter-spacing: 0.04em;
       }
       .erc-mp-mode-btn.active-mp {
         background: #0284c7; color: #ffffff; border-color: #7dd3fc;
@@ -549,15 +553,16 @@ export function buildRugbyMarkup() {
         </div>
 
         <div class="erc-mp-bar">
-          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
-            <span class="font-sports" style="font-size:11px; font-weight:800; color:#7dd3fc; text-transform:uppercase;">🌐 2P Linked Code:</span>
+          <div class="erc-mp-top-row">
+            <span class="font-sports" style="font-size:11.5px; font-weight:800; color:#7dd3fc; text-transform:uppercase;">Game Mode:</span>
             <button type="button" id="erc-mp-solo-btn" class="sports-btn erc-mp-mode-btn active-mp">1P vs CPU</button>
-            <button type="button" id="erc-mp-host-btn" class="sports-btn erc-mp-mode-btn">Create Code (P1)</button>
-            <button type="button" id="erc-mp-join-btn" class="sports-btn erc-mp-mode-btn">Join Code (P2)</button>
-            <input type="text" id="erc-mp-code-input" placeholder="ROOM CODE" maxlength="6" style="width:96px; padding:6px 7px; border-radius:7px; border:1px solid rgba(125,211,252,0.45); background:#090d16; color:#fde047; font-weight:800; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">
-            <button type="button" id="erc-mp-connect-btn" class="sports-btn font-sports" style="border:none; border-radius:7px; background:#0ea5e9; color:#020617; font-weight:800; font-size:10.5px; text-transform:uppercase; padding:6px 11px;">Link</button>
+            <button type="button" id="erc-mp-host-btn" class="sports-btn erc-mp-mode-btn" style="background:rgba(22,163,74,0.28); border-color:#4ade80; color:#bbf7d0;">HOST A GAME</button>
+            <button type="button" id="erc-mp-join-btn" class="sports-btn erc-mp-mode-btn" style="background:rgba(2,132,199,0.25); border-color:#38bdf8; color:#bae6fd;">JOIN A GAME</button>
+            <button type="button" id="erc-mp-local-btn" class="sports-btn erc-mp-mode-btn" style="background:rgba(245,158,11,0.22); border-color:#fbbf24; color:#fde68a;">2P SAME DEVICE (OFFLINE)</button>
+            <input type="text" id="erc-mp-code-input" placeholder="ROOM CODE" maxlength="6" style="width:98px; padding:7px 8px; border-radius:7px; border:1px solid rgba(125,211,252,0.45); background:#090d16; color:#fde047; font-weight:800; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">
+            <button type="button" id="erc-mp-connect-btn" class="sports-btn font-sports" style="border:none; border-radius:7px; background:#0ea5e9; color:#020617; font-weight:800; font-size:11px; text-transform:uppercase; padding:7px 12px;">Link Room</button>
           </div>
-          <div id="erc-mp-status" style="font-size:10.5px; color:#cbd5e1; font-weight:600; padding:4px 8px; border-radius:8px;">
+          <div id="erc-mp-status" style="font-size:11px; color:#cbd5e1; font-weight:600; padding:5px 9px; border-radius:8px;">
             Mode: 1P vs Computer
           </div>
         </div>
