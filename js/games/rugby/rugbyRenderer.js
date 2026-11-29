@@ -231,10 +231,10 @@ function drawTryCelebrationOverlay(ctx, state, w, h) {
   ctx.fillStyle = '#fde047';
   ctx.strokeStyle = '#020617';
   ctx.lineWidth = 4;
-  const subLabel =
-    cel.scoringSide === 'home'
-      ? `${cel.teamName.toUpperCase()} • PLAYER ${cel.scorerLabel} (+4 PTS)`
-      : `${cel.teamName.toUpperCase()} SCORE (+4 PTS)`;
+  const fullNamePart = cel.scorerFullName
+    ? `${cel.scorerFullName.toUpperCase()} (${cel.scorerLabel})`
+    : `PLAYER ${cel.scorerLabel}`;
+  const subLabel = `${cel.teamName.toUpperCase()} • ${fullNamePart} (+4 PTS)`;
   ctx.strokeText(subLabel, 0, barH * 0.66);
   ctx.fillText(subLabel, 0, barH * 0.66);
 
