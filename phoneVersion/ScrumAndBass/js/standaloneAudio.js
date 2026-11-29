@@ -1,6 +1,3 @@
-// js/standaloneAudio.js
-// Self-contained Web Audio engine with iOS Safari touch-unlock support.
-
 let ctx = null;
 
 const SEMITONE_MAP = {
