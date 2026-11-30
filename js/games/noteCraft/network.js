@@ -204,6 +204,59 @@ export function exportWorldSnapshotJson(exportedBy = 'Builder') {
     }
 }
 
+export async function importWorldSnapshotJson(rawJsonText) {
+    try {
+        const parsed = JSON.parse(rawJsonText);
+        if (!parsed || typeof parsed !== 'object') {
+            return { error: 'INVALID_JSON' };
+        }
+
+        // Supports both full NoteCraft export files ({ blocks, locks }) and raw Firebase blocks exports
+        const rawBlocks = parsed.blocks && typeof parsed.blocks === 'object' ? parsed.blocks : parsed;
+        const rawLocks = parsed.locks && typeof parsed.locks === 'object' ? parsed.locks : {};
+
+        const cleanBlocks = {};
+        const coordPattern = /^-?\d+_-?\d+_-?\d+$/;
+        for (const [key, val] of Object.entries(rawBlocks)) {
+            if (coordPattern.test(key) && typeof val === 'number' && Number.isFinite(val)) {
+                cleanBlocks[key] = val;
+            }
+        }
+
+        const cleanLocks = {};
+        for (const [key, lockVal] of Object.entries(rawLocks)) {
+            if (coordPattern.test(key) && lockVal && typeof lockVal === 'object') {
+                cleanLocks[key] = lockVal;
+            }
+        }
+
+        if (Object.keys(cleanBlocks).length === 0 && !parsed.blocks) {
+            return { error: 'NO_VALID_BLOCKS' };
+        }
+
+        if (window.firebaseDb && window.firebaseRef) {
+            const { set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+            const basePath = getWorldBasePath(ncState.worldId);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), cleanBlocks);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), cleanLocks);
+        }
+
+        ncState.world.deltas = cleanBlocks;
+        ncState.world.locks = cleanLocks;
+        ncState.world.undoStack = [];
+        ncState.world.dirty = true;
+
+        return {
+            ok: true,
+            blockCount: Object.keys(cleanBlocks).length,
+            syncedOnline: Boolean(window.firebaseDb && window.firebaseRef)
+        };
+    } catch (err) {
+        console.warn('World import error:', err);
+        return { error: 'IMPORT_FAILED' };
+    }
+}
+
 export async function saveWorldSnapshot(savedBy = 'Builder') {
     if (!window.firebaseDb || !window.firebaseRef) {
         return { error: 'OFFLINE' };
