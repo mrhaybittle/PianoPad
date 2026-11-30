@@ -92,43 +92,96 @@ function handleImportWorldAction() {
         document.exitPointerLock?.();
     }
 
-    const entered = window.prompt('Enter Import Password to restore a world JSON file:');
-    if (entered === null) return;
+    const existingModal = document.getElementById('notecraft-import-modal');
+    if (existingModal) existingModal.remove();
 
-    if (entered.trim().toUpperCase() !== IMPORT_PASSWORD) {
-        showNoteCraftToast('🔒 Incorrect import password!', '#f87171', 2600);
-        return;
-    }
+    const container = document.getElementById('visualizer-wrapper') || document.body;
+    const modal = document.createElement('div');
+    modal.id = 'notecraft-import-modal';
+    modal.style.cssText = `
+        position: absolute; inset: 0; z-index: 120;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(3px);
+    `;
 
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.json,application/json';
-    fileInput.style.display = 'none';
+    modal.innerHTML = `
+        <div style="background:#0f172a; border:2px solid #fbbf24; border-radius:12px; padding:18px 22px; width:320px; max-width:90%; color:#fff; font-family:sans-serif; box-shadow:0 12px 30px rgba(0,0,0,0.6);">
+            <div style="font-weight:900; font-size:15px; color:#fbbf24; margin-bottom:6px;">⬆️ IMPORT WORLD JSON</div>
+            <div style="font-size:12px; color:#cbd5e1; margin-bottom:12px;">Enter password to select a saved <code>.json</code> world file:</div>
+            <input id="nc-import-pw" type="password" placeholder="Enter password..." autocomplete="off"
+                style="width:100%; box-sizing:border-box; padding:8px 10px; border-radius:8px; border:1.5px solid #475569; background:#1e293b; color:#fff; font-size:13px; margin-bottom:12px; outline:none;" />
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+                <button id="nc-import-cancel" type="button"
+                    style="padding:7px 12px; border-radius:8px; border:1px solid #475569; background:#1e293b; color:#cbd5e1; font-weight:700; font-size:12px; cursor:pointer;">Cancel</button>
+                <button id="nc-import-confirm" type="button"
+                    style="padding:7px 14px; border-radius:8px; border:none; background:#f59e0b; color:#0f172a; font-weight:900; font-size:12px; cursor:pointer;">Choose File</button>
+            </div>
+        </div>
+    `;
 
-    fileInput.onchange = async () => {
-        const file = fileInput.files && fileInput.files[0];
-        if (fileInput.parentNode) fileInput.parentNode.removeChild(fileInput);
-        if (!file) return;
+    container.appendChild(modal);
 
-        try {
-            const text = await file.text();
-            showNoteCraftToast('⬆️ Importing world JSON...', '#38bdf8', 1500);
-            const res = await importWorldSnapshotJson(text);
-            if (res?.ok) {
-                const syncNote = res.syncedOnline ? ' & synced to Firebase' : ' (offline local)';
-                showNoteCraftToast(`✅ Imported ${res.blockCount} blocks from ${file.name}${syncNote}!`, '#4ade80', 3600);
-            } else if (res?.error === 'NO_VALID_BLOCKS') {
-                showNoteCraftToast('⚠️ JSON file contained no valid NoteCraft blocks.', '#facc15', 2800);
-            } else {
-                showNoteCraftToast('⚠️ Invalid NoteCraft JSON file.', '#f87171', 2800);
-            }
-        } catch (err) {
-            showNoteCraftToast('⚠️ Could not read selected file.', '#f87171', 2600);
-        }
+    const pwInput = modal.querySelector('#nc-import-pw');
+    const cancelBtn = modal.querySelector('#nc-import-cancel');
+    const confirmBtn = modal.querySelector('#nc-import-confirm');
+
+    const closeModal = () => {
+        if (modal.parentNode) modal.parentNode.removeChild(modal);
     };
 
-    document.body.appendChild(fileInput);
-    fileInput.click();
+    cancelBtn.onclick = closeModal;
+    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+
+    // Prevent game WASD/hotkeys from firing while typing the password
+    modal.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') closeModal();
+        if (e.key === 'Enter') confirmBtn.click();
+    };
+
+    confirmBtn.onclick = () => {
+        const entered = (pwInput.value || '').trim().toUpperCase();
+        if (entered !== IMPORT_PASSWORD) {
+            showNoteCraftToast('🔒 Incorrect import password!', '#f87171', 2600);
+            pwInput.value = '';
+            pwInput.focus();
+            return;
+        }
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = '.json,application/json';
+        fileInput.style.display = 'none';
+
+        fileInput.onchange = async () => {
+            const file = fileInput.files && fileInput.files[0];
+            if (fileInput.parentNode) fileInput.parentNode.removeChild(fileInput);
+            closeModal();
+            if (!file) return;
+
+            try {
+                const text = await file.text();
+                showNoteCraftToast('⬆️ Importing world JSON...', '#38bdf8', 1500);
+                const res = await importWorldSnapshotJson(text);
+                if (res?.ok) {
+                    const syncNote = res.syncedOnline ? ' & synced to Firebase' : ' (offline local)';
+                    showNoteCraftToast(`✅ Imported ${res.blockCount} blocks from ${file.name}${syncNote}!`, '#4ade80', 3600);
+                } else if (res?.error === 'NO_VALID_BLOCKS') {
+                    showNoteCraftToast('⚠️ JSON file contained no valid NoteCraft blocks.', '#facc15', 2800);
+                } else {
+                    showNoteCraftToast('⚠️ Invalid NoteCraft JSON file.', '#f87171', 2800);
+                }
+            } catch (err) {
+                showNoteCraftToast('⚠️ Could not read selected file.', '#f87171', 2600);
+            }
+        };
+
+        document.body.appendChild(fileInput);
+        // Triggered directly inside confirmBtn's click handler so the browser allows the file picker
+        fileInput.click();
+    };
+
+    setTimeout(() => pwInput.focus(), 20);
 }
 
 async function handleRestoreSnapshotAction() {
