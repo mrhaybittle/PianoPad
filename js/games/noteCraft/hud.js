@@ -79,8 +79,8 @@ function getCurrentBuildingOrZone(x, z) {
 }
 
 function drawActionButtons(ctx, W, teacher) {
-    const btnW = 104;
-    const btnH = 32;
+    const btnW = 106;
+    const btnH = 30;
     const bx = W - btnW - 12;
 
     // 1. Quit Button
@@ -96,12 +96,12 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 11px sans-serif';
+    ctx.font = '900 10.5px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 20);
+    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 19);
 
-    // 2. Download / Export World JSON Button (Available to all students & teachers)
-    const exportY = quitY + btnH + 6;
+    // 2. Download / Export World JSON Button
+    const exportY = quitY + btnH + 5;
     ncState.exportButtonRect = { x: bx, y: exportY, w: btnW, h: btnH };
 
     ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
@@ -114,11 +114,27 @@ function drawActionButtons(ctx, W, teacher) {
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 10.5px sans-serif';
-    ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 20);
+    ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 19);
 
-    // 3. Teacher Snapshot Restore Button
+    // 3. Password-Protected Import JSON Button
+    const importY = exportY + btnH + 5;
+    ncState.importButtonRect = { x: bx, y: importY, w: btnW, h: btnH };
+
+    ctx.fillStyle = 'rgba(120, 53, 15, 0.94)';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, importY, btnW, btnH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 10.5px sans-serif';
+    ctx.fillText('⬆️ IMPORT [I]', bx + btnW / 2, importY + 19);
+
+    // 4. Teacher Snapshot Restore Button
     if (teacher) {
-        const restoreY = exportY + btnH + 6;
+        const restoreY = importY + btnH + 5;
         ncState.restoreButtonRect = { x: bx, y: restoreY, w: btnW, h: btnH };
 
         ctx.fillStyle = 'rgba(30, 58, 138, 0.94)';
@@ -130,8 +146,8 @@ function drawActionButtons(ctx, W, teacher) {
         ctx.stroke();
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 10.5px sans-serif';
-        ctx.fillText('⏪ RESTORE [O]', bx + btnW / 2, restoreY + 20);
+        ctx.font = '900 10px sans-serif';
+        ctx.fillText('⏪ RESTORE [O]', bx + btnW / 2, restoreY + 19);
     } else {
         ncState.restoreButtonRect = null;
     }
@@ -264,7 +280,7 @@ function drawBuildModeToggleSwitch(ctx, W, H) {
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 210, sy - 19, 420, 16, 6);
+    ctx.roundRect(W / 2 - 215, sy - 19, 430, 16, 6);
     ctx.fill();
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 9px sans-serif';
@@ -272,198 +288,4 @@ function drawBuildModeToggleSwitch(ctx, W, H) {
 }
 
 export function renderHudFrame(now) {
-    if (!hudCtx || !hudCanvas) return;
-    const W = hudCanvas.width;
-    const H = hudCanvas.height;
-    const ctx = hudCtx;
-    const lp = ncState.localPlayer;
-    const teacher = isTeacherBuilder();
-
-    ctx.clearRect(0, 0, W, H);
-
-    const cx = W / 2; const cy = H / 2;
-    const target = ncState.targetBlock;
-    const hasTarget = Boolean(target && target.hit);
-    const targetLocked = hasTarget && isBlockLocked(target.x, target.y, target.z);
-    const grappleActive = Boolean(ncState.grapple && ncState.grapple.active);
-
-    ctx.strokeStyle = targetLocked
-        ? '#f87171'
-        : (grappleActive ? '#38bdf8' : (hasTarget ? '#facc15' : 'rgba(255, 255, 255, 0.85)'));
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx - 9, cy); ctx.lineTo(cx + 9, cy);
-    ctx.moveTo(cx, cy - 9); ctx.lineTo(cx, cy + 9);
-    ctx.stroke();
-
-    if (targetLocked) {
-        ctx.fillStyle = '#f87171';
-        ctx.font = '900 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('🔒 LOCKED', cx, cy + 20);
-    } else if (grappleActive) {
-        ctx.fillStyle = '#38bdf8';
-        ctx.font = '900 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('🪝 ZIPLINING [Space: Jump Off]', cx, cy + 20);
-    }
-
-    const builderCount = Object.keys(ncState.remotePlayers).length + 1;
-    const zone = getCurrentBuildingOrZone(lp.x, lp.z);
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle = teacher ? '#4ade80' : '#facc15';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.roundRect(12, 10, 355, 66, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = teacher ? '#4ade80' : '#facc15';
-    ctx.font = '900 13px sans-serif';
-    ctx.textAlign = 'left';
-    if (teacher) ctx.fillText(`👑 TEACHER CREATIVE • ∞ NoteCoins • All Blocks`, 22, 29);
-    else ctx.fillText(`🎵 ${lp.noteCoins} NoteCoins  |  🎼 ${lp.masteredSongs.length} Songs`, 22, 29);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = 'bold 11px sans-serif';
-    const flyText = lp.isFlying ? ` • 🪽 FLYING (${Math.ceil(lp.flightTimer)}s)` : '';
-    const boostText = lp.speedBoostTimer > 0 ? ` • ⚡ BOOST (${lp.speedBoostTimer.toFixed(1)}s)` : '';
-    const clearHint = teacher && builderCount > 1 ? ' • [K] Clear Ghosts' : '';
-    ctx.fillText(`🏫 Builders: ${builderCount}${flyText}${boostText}${clearHint}`, 22, 47);
-
-    ctx.fillStyle = zone.color;
-    ctx.font = '900 11px sans-serif';
-    ctx.fillText(`📍 ${zone.name}`, 22, 65);
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(W - 442, 10, 430, 62, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '900 11px sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('WASD: Move • Space: Jump • L-Click/E: Build • R-Click/Q: Break', W - 22, 28);
-
-    const undoCount = Array.isArray(ncState.world.undoStack) ? ncState.world.undoStack.length : 0;
-    ctx.fillStyle = undoCount > 0 ? '#facc15' : '#94a3b8';
-    ctx.font = '900 11.5px sans-serif';
-    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 🪝 [G] Grapple • 🔒 [L] Lock • ⬇️ [P] Export`, W - 22, 46);
-
-    const dragonChallenge = CREATURE_CHALLENGES[BLOCKS.DRAGON];
-    const dragonReady = isCreatureChallengeCompleted(BLOCKS.DRAGON) || teacher;
-    ctx.fillStyle = dragonReady ? '#4ade80' : '#facc15';
-    ctx.font = 'bold 10px sans-serif';
-    const challengeStatus = dragonReady
-        ? '🐉 Dragon Unlocked! (Shift+6)'
-        : `🐉 Challenge: 1st 8 notes of ${dragonChallenge.songTitle}`;
-    ctx.fillText(challengeStatus, W - 22, 62);
-
-    drawActionButtons(ctx, W, teacher);
-
-    if (ncState.toastMessage && now < ncState.toastMessage.expiresAt) {
-        const msg = ncState.toastMessage;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.strokeStyle = msg.color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(W / 2 - 245, 78, 490, 32, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = msg.color;
-        ctx.font = '900 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(msg.text, W / 2, 98);
-    }
-
-    drawSatelliteMinimap(ctx, H);
-    drawBuildModeToggleSwitch(ctx, W, H);
-
-    // Hotbar slots (auto-scaled so 19 slots + Undo fit cleanly on screen)
-    const slots = lp.inventory.length || 19;
-    const gap = 3;
-    const maxAvailW = Math.max(520, W - 310);
-    const slotW = Math.min(44, Math.max(30, Math.floor((maxAvailW - (slots * gap) - 48) / slots)));
-    const slotH = 50;
-    const totalW = slots * slotW + (slots - 1) * gap;
-    const startX = (W - totalW - 48) / 2;
-    const startY = H - slotH - 12;
-
-    for (let i = 0; i < slots; i++) {
-        const sx = startX + i * (slotW + gap);
-        const blockId = lp.inventory[i];
-        const isSelected = lp.selectedSlot === i;
-
-        ctx.fillStyle = isSelected ? 'rgba(30, 41, 59, 0.96)' : 'rgba(15, 23, 42, 0.84)';
-        ctx.strokeStyle = isSelected ? '#facc15' : '#475569';
-        ctx.lineWidth = isSelected ? 2.5 : 1.2;
-        ctx.beginPath();
-        ctx.roundRect(sx, startY, slotW, slotH, 6);
-        ctx.fill();
-        ctx.stroke();
-
-        if (blockId && BLOCK_META[blockId]) {
-            const meta = BLOCK_META[blockId];
-            const cost = teacher ? 0 : (BLOCK_COSTS[blockId] || 0);
-            const challengeLocked = CREATURE_CHALLENGES[blockId] && !isCreatureChallengeCompleted(blockId) && !teacher;
-
-            ctx.fillStyle = '#94a3b8';
-            ctx.font = 'bold 8.5px sans-serif';
-            ctx.textAlign = 'left';
-            ctx.fillText(meta.hotkey, sx + 3, startY + 10);
-
-            const swatchW = Math.min(16, slotW - 14);
-            ctx.fillStyle = meta.swatch;
-            ctx.strokeStyle = meta.accent;
-            ctx.lineWidth = 1.2;
-            ctx.fillRect(sx + (slotW - swatchW) / 2, startY + 12, swatchW, 15);
-            ctx.strokeRect(sx + (slotW - swatchW) / 2, startY + 12, swatchW, 15);
-
-            ctx.fillStyle = challengeLocked ? '#fca5a5' : '#ffffff';
-            ctx.font = 'bold 8px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(meta.label, sx + slotW / 2, startY + 37);
-
-            ctx.fillStyle = challengeLocked ? '#f87171' : (cost === 0 ? '#4ade80' : '#facc15');
-            ctx.font = '900 7.5px sans-serif';
-            ctx.fillText(challengeLocked ? 'SONG♪' : (cost === 0 ? 'FREE' : `${cost}🎵`), sx + slotW / 2, startY + 46);
-        } else {
-            ctx.fillStyle = '#64748b';
-            ctx.font = 'bold 11px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('🔒', sx + slotW / 2, startY + 30);
-        }
-    }
-
-    const undoX = startX + totalW + 6;
-    ctx.fillStyle = undoCount > 0 ? 'rgba(15, 23, 42, 0.94)' : 'rgba(15, 23, 42, 0.65)';
-    ctx.strokeStyle = undoCount > 0 ? '#facc15' : '#475569';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(undoX, startY, 42, slotH, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = undoCount > 0 ? '#facc15' : '#64748b';
-    ctx.font = '900 10.5px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('[Z]', undoX + 21, startY + 22);
-    ctx.font = '900 8px sans-serif';
-    ctx.fillText('UNDO', undoX + 21, startY + 36);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = 'bold 7.5px sans-serif';
-    ctx.fillText(`(${undoCount})`, undoX + 21, startY + 45);
-}
-
-export function disposeHud() {
-    ncState.quitButtonRect = null;
-    ncState.exportButtonRect = null;
-    ncState.restoreButtonRect = null;
-    if (hudCanvas && hudCanvas.parentNode) hudCanvas.parentNode.removeChild(hudCanvas);
-    hudCanvas = null;
-    hudCtx = null;
-}
+    if (!hudCtx || !hud
