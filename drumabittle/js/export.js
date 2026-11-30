@@ -86,7 +86,7 @@ export function exportComposedBeatMidi(statusEl) {
     midi.header.setTempo(state.currentBPM);
 
     const track = midi.addTrack();
-    track.channel = 9; // General MIDI Channel 10 (0-indexed 9)
+    track.channel = 9;
     track.name = "Drums";
 
     const barDurationSec = (60 / state.currentBPM) * 4;
@@ -115,4 +115,25 @@ export function exportComposedBeatMidi(statusEl) {
     a.click();
     document.body.removeChild(a);
     if (statusEl) statusEl.textContent = `Exported: Composed_Drumbeat - ${state.currentBPM}BPM.mid`;
+}
+
+export function encodeBeatCode() {
+    const payload = {
+        bpm: state.currentBPM,
+        hits: state.customComposedHits.map(h => [h.slot, h.drumId])
+    };
+    return 'DB1:' + btoa(JSON.stringify(payload));
+}
+
+export function decodeBeatCode(rawCode) {
+    const cleaned = rawCode.trim().replace(/^#/, '');
+    const token = cleaned.startsWith('DB1:') ? cleaned.slice(4) : cleaned;
+    const parsed = JSON.parse(atob(token));
+    if (!parsed || !Array.isArray(parsed.hits)) {
+        throw new Error('Invalid beat code format');
+    }
+    return {
+        bpm: parsed.bpm || 100,
+        hits: parsed.hits.map(item => ({ slot: item[0], drumId: item[1] }))
+    };
 }

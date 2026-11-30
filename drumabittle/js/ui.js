@@ -1,5 +1,5 @@
-import { state } from './state.js';
-import { DRUM_KIT } from './constants.js';
+import { state, saveRecords } from './state.js';
+import { DRUM_KIT, BOSS_STAGES, RANK_TIERS } from './constants.js';
 import { triggerDrumSound } from './audio.js';
 
 const barGridEl = document.getElementById('bar-grid');
@@ -8,17 +8,136 @@ const metroArmEl = document.getElementById('metro-arm');
 const btnMetro = document.getElementById('btn-metro');
 const btnExportWav = document.getElementById('btn-export-wav');
 const btnExportMidi = document.getElementById('btn-export-midi');
+const btnShareCode = document.getElementById('btn-share-code');
+const btnLoadCode = document.getElementById('btn-load-code');
 const dragGhostEl = document.getElementById('drag-ghost');
 const statusEl = document.getElementById('status');
 const tokenCountEl = document.getElementById('token-count');
+const rankBadgeEl = document.getElementById('rank-badge');
+
+const comboHudEl = document.getElementById('combo-hud');
+const comboCountEl = document.getElementById('combo-count');
+const multiplierBadgeEl = document.getElementById('multiplier-badge');
+const visualizerWrapperEl = document.getElementById('visualizer-wrapper');
+
+const survivalHudEl = document.getElementById('survival-hud');
+const survivalHeartsEl = document.getElementById('survival-hearts');
+const survivalBarsEl = document.getElementById('survival-bars');
+
+export function updateRankAndTokensUI() {
+    tokenCountEl.textContent = state.rhythmTokens;
+    let currentRank = RANK_TIERS[0].title;
+    for (const tier of RANK_TIERS) {
+        if (state.totalTokensEarned >= tier.minTokens) {
+            currentRank = tier.title;
+        }
+    }
+    rankBadgeEl.textContent = currentRank;
+}
+
+export function applyPadSkin(skinId) {
+    state.equippedPadSkin = skinId;
+    const appContainer = document.getElementById('app-container');
+    appContainer.classList.remove('skin-cyberpunk', 'skin-lava', 'skin-matrix', 'skin-gold');
+    if (skinId && skinId !== 'default') {
+        appContainer.classList.add(`skin-${skinId}`);
+    }
+    refreshShopUI();
+    saveRecords();
+}
+
+export function refreshShopUI() {
+    document.querySelectorAll('#sound-pack-grid .shop-item').forEach(card => {
+        const soundId = card.dataset.sound;
+        const btn = card.querySelector('.sound-select-btn');
+        const unlocked = state.unlockedKits.includes(soundId);
+        const equipped = state.equippedKitSound === soundId;
+        card.classList.toggle('active-item', equipped);
+
+        if (equipped) {
+            btn.textContent = 'EQUIPPED';
+            btn.className = 'btn-secondary sound-select-btn';
+        } else if (unlocked) {
+            btn.textContent = 'Equip';
+            btn.className = 'btn-success sound-select-btn';
+        } else {
+            btn.textContent = `Unlock (${btn.dataset.cost} 🪙)`;
+            btn.className = 'btn-warning sound-select-btn';
+        }
+    });
+
+    document.querySelectorAll('#skin-pack-grid .shop-item').forEach(card => {
+        const skinId = card.dataset.skin;
+        const btn = card.querySelector('.skin-select-btn');
+        const unlocked = state.unlockedSkins.includes(skinId);
+        const equipped = state.equippedPadSkin === skinId;
+        card.classList.toggle('active-item', equipped);
+
+        if (equipped) {
+            btn.textContent = 'EQUIPPED';
+            btn.className = 'btn-secondary skin-select-btn';
+        } else if (unlocked) {
+            btn.textContent = 'Equip';
+            btn.className = 'btn-success skin-select-btn';
+        } else {
+            btn.textContent = `Unlock (${btn.dataset.cost} 🪙)`;
+            btn.className = 'btn-warning skin-select-btn';
+        }
+    });
+}
+
+export function updateComboUI() {
+    if (state.currentCombo >= 50) {
+        state.comboMultiplier = 4;
+    } else if (state.currentCombo >= 25) {
+        state.comboMultiplier = 3;
+    } else if (state.currentCombo >= 10) {
+        state.comboMultiplier = 2;
+    } else {
+        state.comboMultiplier = 1;
+    }
+
+    if (state.currentCombo > state.bestCombo) {
+        state.bestCombo = state.currentCombo;
+    }
+
+    visualizerWrapperEl.classList.remove('fever-2x', 'fever-3x', 'fever-4x');
+    if (state.comboMultiplier >= 2) {
+        visualizerWrapperEl.classList.add(`fever-${state.comboMultiplier}x`);
+    }
+
+    if (state.isPlaying && (state.isGameMode || state.isBossMode || state.isSurvivalMode)) {
+        comboHudEl.classList.add('active');
+        comboCountEl.textContent = `${state.currentCombo} HIT STREAK`;
+        multiplierBadgeEl.textContent = `${state.comboMultiplier}x FEVER`;
+        multiplierBadgeEl.className = `multiplier-pill mult-${state.comboMultiplier}`;
+    } else {
+        comboHudEl.classList.remove('active');
+    }
+}
+
+export function updateSurvivalHud() {
+    if (!state.isSurvivalMode) {
+        survivalHudEl.classList.remove('active');
+        return;
+    }
+    survivalHudEl.classList.add('active');
+    const hearts = '❤️'.repeat(Math.max(0, state.survivalHearts)) + '🖤'.repeat(Math.max(0, 3 - state.survivalHearts));
+    survivalHeartsEl.textContent = hearts;
+    survivalBarsEl.textContent = `Bars Survived: ${state.survivalBarsSurvived}`;
+}
 
 export function initBarGrid() {
     barGridEl.innerHTML = '';
     for (let i = 1; i <= 16; i++) {
         const box = document.createElement('div');
         box.className = 'bar-box';
+        if (state.isFillZoneMode && i % 4 === 0) {
+            box.classList.add('fill-bar-tag');
+            box.title = 'Freestyle Drum Fill Zone';
+        }
         box.id = `bar-box-${i}`;
-        box.textContent = i;
+        box.textContent = (state.isFillZoneMode && i % 4 === 0) ? `🔥${i}` : i;
         barGridEl.appendChild(box);
     }
 }
@@ -29,6 +148,9 @@ export function updateBarTimeline(elapsedMs) {
     barNum = Math.max(1, Math.min(16, barNum));
 
     if (barNum !== state.currentBarNumber || elapsedMs === 0) {
+        if (barNum > state.currentBarNumber) {
+            state.fillHitsThisBar = 0;
+        }
         state.currentBarNumber = barNum;
         barProgressTextEl.textContent = `Bar ${barNum} of 16`;
 
@@ -81,12 +203,22 @@ export function setMetronomeState(enabled) {
 }
 
 export function updateExportButtonsVisibility() {
-    if (state.isComposeMode && state.customComposedHits.length > 0) {
-        btnExportWav.style.display = 'inline-flex';
-        btnExportMidi.style.display = 'inline-flex';
+    if (state.isComposeMode) {
+        btnLoadCode.style.display = 'inline-flex';
+        if (state.customComposedHits.length > 0) {
+            btnExportWav.style.display = 'inline-flex';
+            btnExportMidi.style.display = 'inline-flex';
+            btnShareCode.style.display = 'inline-flex';
+        } else {
+            btnExportWav.style.display = 'none';
+            btnExportMidi.style.display = 'none';
+            btnShareCode.style.display = 'none';
+        }
     } else {
         btnExportWav.style.display = 'none';
         btnExportMidi.style.display = 'none';
+        btnShareCode.style.display = 'none';
+        btnLoadCode.style.display = 'none';
     }
 }
 
@@ -140,6 +272,7 @@ export function buildDrumPads(onPadHitCallback) {
         pad.id = `pad-${drum.id}`;
         pad.style.setProperty('--pad-color', drum.color);
         pad.innerHTML = `
+            <span class="pad-key-badge">${drum.key}</span>
             <svg class="pad-svg" viewBox="0 0 32 32">${drum.svg}</svg>
             <div class="pad-title">${drum.name}</div>
             <div class="pad-midi-code">MIDI ${drum.midi}</div>
@@ -165,7 +298,7 @@ export function buildDrumPads(onPadHitCallback) {
 export function updateGameStatus() {
     const total = state.gameStats.perfect + state.gameStats.earlyLate + state.gameStats.miss;
     const accuracy = total > 0 ? (((state.gameStats.perfect * 1.0 + state.gameStats.earlyLate * 0.5) / total) * 100).toFixed(1) : '100.0';
-    statusEl.textContent = `Accuracy: ${accuracy}% | Perfect: ${state.gameStats.perfect} | Early/Late: ${state.gameStats.earlyLate} | Missed: ${state.gameStats.miss}`;
+    statusEl.textContent = `Accuracy: ${accuracy}% | Streak: ${state.currentCombo} (${state.comboMultiplier}x) | Perfect: ${state.gameStats.perfect} | Early/Late: ${state.gameStats.earlyLate} | Missed: ${state.gameStats.miss}`;
 }
 
 export function updateStepStatusUI() {
@@ -173,7 +306,7 @@ export function updateStepStatusUI() {
         const targetNote = state.activeSongTimeline[state.currentStepIndex];
         const drumObj = DRUM_KIT.find(d => d.id === targetNote.drumId);
         const barNum = Math.floor(targetNote.timeMs / state.activeConfig.barDurationMs) + 1;
-        statusEl.textContent = `Step ${state.currentStepIndex + 1}/${state.activeSongTimeline.length} [Bar ${barNum}/16]: Strike -> [ ${drumObj.name} ] or Press SPACE BAR`;
+        statusEl.textContent = `Step ${state.currentStepIndex + 1}/${state.activeSongTimeline.length} [Bar ${barNum}/16]: Strike -> [ ${drumObj.name} (${drumObj.key}) ] or Press SPACE`;
 
         document.querySelectorAll('.pad-node').forEach(p => p.classList.remove('step-target'));
         const pad = document.getElementById(`pad-${targetNote.drumId}`);
@@ -184,17 +317,35 @@ export function updateStepStatusUI() {
     }
 }
 
-export function showGameResultsPopUp() {
+export function showGameResultsPopUp(customTitle = null) {
     const totalHits = state.gameStats.perfect + state.gameStats.earlyLate + state.gameStats.miss;
-    const accuracy = totalHits > 0 ? (((state.gameStats.perfect * 1.0 + state.gameStats.earlyLate * 0.5) / totalHits) * 100).toFixed(1) : '0.0';
+    const accuracyNum = totalHits > 0 ? (((state.gameStats.perfect * 1.0 + state.gameStats.earlyLate * 0.5) / totalHits) * 100) : 0;
+    const accuracy = accuracyNum.toFixed(1);
 
-    if (accuracy >= 80) {
-        const earned = Math.round(accuracy / 10);
-        state.rhythmTokens += earned;
-        tokenCountEl.textContent = state.rhythmTokens;
+    if (customTitle) {
+        document.getElementById('modal-result-title').textContent = customTitle;
+    } else {
+        document.getElementById('modal-result-title').textContent = "Game Performance Summary";
     }
 
-    document.getElementById('game-summary-text').innerHTML = `Final Score: <span style="color:#22c55e;">${accuracy}%</span><br><span style="font-size:0.8rem; color:#64748b;">(${state.gameStats.perfect} Perfect, ${state.gameStats.earlyLate} Early/Late, ${state.gameStats.miss} Missed)</span>`;
+    // Save high score for this song
+    if (state.activeSongKey && totalHits > 0) {
+        const prevBest = state.bestScores[state.activeSongKey] || 0;
+        if (accuracyNum > prevBest) {
+            state.bestScores[state.activeSongKey] = parseFloat(accuracy);
+        }
+    }
+
+    let earned = 0;
+    if (accuracyNum >= 80) {
+        earned = Math.round((accuracyNum / 10) * state.comboMultiplier);
+        state.rhythmTokens += earned;
+        state.totalTokensEarned += earned;
+        updateRankAndTokensUI();
+    }
+    saveRecords();
+
+    document.getElementById('game-summary-text').innerHTML = `Final Score: <span style="color:#22c55e;">${accuracy}%</span> | Max Combo: ${state.currentCombo} (${state.comboMultiplier}x)<br><span style="font-size:0.8rem; color:#64748b;">(${state.gameStats.perfect} Perfect, ${state.gameStats.earlyLate} Early/Late, ${state.gameStats.miss} Missed${earned > 0 ? ` • +${earned} 🪙` : ''})</span>`;
 
     const greenPct = totalHits > 0 ? (state.gameStats.perfect / totalHits) * 100 : 0;
     const orangePct = totalHits > 0 ? (state.gameStats.earlyLate / totalHits) * 100 : 0;
@@ -208,22 +359,53 @@ export function showGameResultsPopUp() {
 }
 
 export function updateBossHud(onBattleEndCallback) {
+    const bossStage = BOSS_STAGES[state.bossStageIndex] || BOSS_STAGES[0];
+    document.getElementById('boss-title').textContent = bossStage.name;
+
     document.getElementById('player-hp-bar').style.width = `${state.playerHp}%`;
     document.getElementById('player-hp-text').textContent = `${state.playerHp} / 100`;
 
-    const bossPct = (state.bossHp / 500) * 100;
+    const bossPct = (state.bossHp / state.bossMaxHp) * 100;
     document.getElementById('boss-hp-bar').style.width = `${bossPct}%`;
-    document.getElementById('boss-hp-text').textContent = `${state.bossHp} / 500`;
+    document.getElementById('boss-hp-text').textContent = `${state.bossHp} / ${state.bossMaxHp}`;
 
     if (state.bossHp <= 0) {
         onBattleEndCallback();
-        state.rhythmTokens += 50;
-        tokenCountEl.textContent = state.rhythmTokens;
-        document.getElementById('modal-result-title').textContent = "🏆 VICTORY! GROOVE MONSTER DEFEATED!";
-        showGameResultsPopUp();
+        state.rhythmTokens += bossStage.reward;
+        state.totalTokensEarned += bossStage.reward;
+        state.bossesDefeated += 1;
+        updateRankAndTokensUI();
+        saveRecords();
+
+        // Advance to next boss stage automatically
+        state.bossStageIndex = (state.bossStageIndex + 1) % BOSS_STAGES.length;
+        showGameResultsPopUp(`🏆 VICTORY! ${bossStage.name} DEFEATED (+${bossStage.reward} 🪙)`);
     } else if (state.playerHp <= 0) {
         onBattleEndCallback();
-        document.getElementById('modal-result-title').textContent = "💀 DEFEAT! PLAYER OUT OF HEALTH";
-        showGameResultsPopUp();
+        showGameResultsPopUp("💀 DEFEAT! PLAYER OUT OF HEALTH");
+    }
+}
+
+export function renderRecordsModal() {
+    let currentRank = RANK_TIERS[0].title;
+    for (const tier of RANK_TIERS) {
+        if (state.totalTokensEarned >= tier.minTokens) currentRank = tier.title;
+    }
+
+    document.getElementById('rec-rank').textContent = currentRank;
+    document.getElementById('rec-tokens').textContent = state.totalTokensEarned;
+    document.getElementById('rec-combo').textContent = state.bestCombo;
+    document.getElementById('rec-survival').textContent = state.bestSurvivalBars;
+    document.getElementById('rec-bosses').textContent = state.bossesDefeated;
+
+    const listEl = document.getElementById('rec-song-list');
+    const entries = Object.entries(state.bestScores);
+    if (entries.length === 0) {
+        listEl.innerHTML = 'No scored runs recorded yet. Play in Game Mode to log records!';
+    } else {
+        listEl.innerHTML = entries
+            .sort((a, b) => b[1] - a[1])
+            .map(([song, score]) => `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid #e2e8f0;"><span>${song}</span><strong style="color:#16a34a;">${score}%</strong></div>`)
+            .join('');
     }
 }

@@ -113,6 +113,29 @@ export function drawSheetMusic(elapsedMs) {
     } else {
         const hitLineX = 140;
         const pixelsPerMs = 0.35 * state.speedFactor;
+        const barMs = state.activeConfig.barDurationMs;
+        const barOffsetLeadMs = 120;
+
+        // Highlight Fill Zones on Bars 4, 8, 12, 16
+        if (state.isFillZoneMode) {
+            for (let bar = 1; bar <= 16; bar++) {
+                if (bar % 4 === 0) {
+                    const startMs = ((bar - 1) * barMs) - barOffsetLeadMs;
+                    const endMs = (bar * barMs) - barOffsetLeadMs;
+                    const x1 = hitLineX + (startMs / state.speedFactor - elapsedMs) * pixelsPerMs;
+                    const x2 = hitLineX + (endMs / state.speedFactor - elapsedMs) * pixelsPerMs;
+
+                    if (x2 > 30 && x1 < canvas.width + 50) {
+                        ctx.fillStyle = 'rgba(168, 85, 247, 0.12)';
+                        ctx.fillRect(x1, centerY - 3.2 * lineSpacing, x2 - x1, lineSpacing * 6.4);
+
+                        ctx.fillStyle = '#7e22ce';
+                        ctx.font = '800 12px sans-serif';
+                        ctx.fillText(`🔥 FREESTYLE FILL ZONE (BAR ${bar}) - GO CRAZY ON SNARE & TOMS!`, Math.max(hitLineX + 12, x1 + 12), centerY - 2.7 * lineSpacing);
+                    }
+                }
+            }
+        }
 
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1.5;
@@ -124,10 +147,7 @@ export function drawSheetMusic(elapsedMs) {
             ctx.stroke();
         }
 
-        const barMs = state.activeConfig.barDurationMs;
-        const barOffsetLeadMs = 120;
         ctx.strokeStyle = '#334155';
-
         for (let bar = 0; bar <= 16; bar++) {
             const barTimeMs = (bar * barMs) - barOffsetLeadMs;
             const barX = hitLineX + (barTimeMs / state.speedFactor - elapsedMs) * pixelsPerMs;
@@ -159,12 +179,32 @@ export function drawSheetMusic(elapsedMs) {
         ctx.fillRect(40, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
         ctx.fillRect(48, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
 
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 3;
+        // Hit Line (glows during Fever Combo streaks)
+        ctx.save();
+        if (state.comboMultiplier >= 4) {
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 5;
+            ctx.shadowColor = '#ef4444';
+            ctx.shadowBlur = 14;
+        } else if (state.comboMultiplier === 3) {
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 4;
+            ctx.shadowColor = '#f59e0b';
+            ctx.shadowBlur = 10;
+        } else if (state.comboMultiplier === 2) {
+            ctx.strokeStyle = '#3b82f6';
+            ctx.lineWidth = 4;
+            ctx.shadowColor = '#3b82f6';
+            ctx.shadowBlur = 8;
+        } else {
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 3;
+        }
         ctx.beginPath();
         ctx.moveTo(hitLineX, centerY - 3.5 * lineSpacing);
         ctx.lineTo(hitLineX, centerY + 3.5 * lineSpacing);
         ctx.stroke();
+        ctx.restore();
 
         state.activeSongTimeline.forEach(note => {
             const drum = DRUM_KIT.find(d => d.id === note.drumId);
@@ -178,7 +218,7 @@ export function drawSheetMusic(elapsedMs) {
                 if (drum.lineIndex === -1) noteY = centerY + 3 * lineSpacing;
 
                 let noteColor = drum.color;
-                if (state.isGameMode || state.isBossMode) {
+                if (state.isGameMode || state.isBossMode || state.isSurvivalMode) {
                     if (note.gameStatus === 'perfect') noteColor = '#22c55e';
                     else if (note.gameStatus === 'earlyLate') noteColor = '#f97316';
                     else if (note.gameStatus === 'miss') noteColor = '#ef4444';

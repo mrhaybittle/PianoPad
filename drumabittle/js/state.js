@@ -1,10 +1,36 @@
 import { ONE_BAR_PATTERNS } from './patterns.js';
 
+const STORAGE_KEY = 'drum_a_bit_tle_records_v1';
+
+function loadSavedRecords() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+    } catch (e) {
+        console.warn('Could not load saved records:', e);
+    }
+    return {
+        rhythmTokens: 0,
+        totalTokensEarned: 0,
+        unlockedKits: ['acoustic'],
+        equippedKitSound: 'acoustic',
+        unlockedSkins: ['default'],
+        equippedPadSkin: 'default',
+        bestCombo: 0,
+        bestSurvivalBars: 0,
+        bossesDefeated: 0,
+        bestScores: {}
+    };
+}
+
+const saved = loadSavedRecords();
+
 export const state = {
     audioCtx: null,
     midiMapping: {},
     customComposedHits: [],
     activeSongTimeline: [],
+    activeSongKey: "Beginner #1 - Individual Kit Parts",
     activeConfig: ONE_BAR_PATTERNS["Beginner #1 - Individual Kit Parts"],
     isPlaying: false,
     isPaused: false,
@@ -12,8 +38,11 @@ export const state = {
     isGameMode: false,
     isComposeMode: false,
     isMetronomeEnabled: false,
+    isBackingTrackEnabled: false,
+    isFillZoneMode: false,
     isCallResponseMode: false,
     isBpmRampMode: false,
+    isSurvivalMode: false,
     isBossMode: false,
     currentBPM: 100,
     speedFactor: 1.0,
@@ -26,14 +55,58 @@ export const state = {
     activeHiHatMode: 'open',
     currentBarNumber: 1,
     lastMetronomeBeatIndex: -1,
-    rhythmTokens: 0,
-    equippedKitSound: 'acoustic',
-    unlockedKits: ['acoustic'],
+    lastBackingStepIndex: -1,
+
+    // Progression & Economy
+    rhythmTokens: saved.rhythmTokens,
+    totalTokensEarned: saved.totalTokensEarned,
+    equippedKitSound: saved.equippedKitSound,
+    unlockedKits: saved.unlockedKits,
+    equippedPadSkin: saved.equippedPadSkin,
+    unlockedSkins: saved.unlockedSkins,
+    bestCombo: saved.bestCombo,
+    bestSurvivalBars: saved.bestSurvivalBars,
+    bossesDefeated: saved.bossesDefeated,
+    bestScores: saved.bestScores,
+
+    // Combo & Fever
+    currentCombo: 0,
+    comboMultiplier: 1,
+    fillHitsThisBar: 0,
+
+    // Survival Mode
+    survivalHearts: 3,
+    survivalBarsSurvived: 0,
+    lastSurvivalBarChecked: 1,
+
+    // Boss Battle
+    bossStageIndex: 0,
     playerHp: 100,
-    bossHp: 500,
+    bossHp: 300,
+    bossMaxHp: 300,
+
     gameStats: { perfect: 0, earlyLate: 0, miss: 0 },
     isCalibrating: false,
     calibIndex: 0,
     dragSource: null,
     hoverSlot: -1
 };
+
+export function saveRecords() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            rhythmTokens: state.rhythmTokens,
+            totalTokensEarned: state.totalTokensEarned,
+            unlockedKits: state.unlockedKits,
+            equippedKitSound: state.equippedKitSound,
+            unlockedSkins: state.unlockedSkins,
+            equippedPadSkin: state.equippedPadSkin,
+            bestCombo: state.bestCombo,
+            bestSurvivalBars: state.bestSurvivalBars,
+            bossesDefeated: state.bossesDefeated,
+            bestScores: state.bestScores
+        }));
+    } catch (e) {
+        console.warn('Could not save records:', e);
+    }
+}

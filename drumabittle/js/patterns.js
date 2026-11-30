@@ -12,6 +12,34 @@ export const ONE_BAR_PATTERNS = {
         [0, 'kick'], [0, 'closedHiHat'], [500, 'closedHiHat'],
         [1000, 'snare'], [1000, 'closedHiHat'], [1500, 'closedHiHat']
     ]},
+    "Famous #1 - We Will Rock You (Stomp-Clap)": { barDurationMs: 2000, beatsPerBar: 4, countInBeats: 4, hits: [
+        [0, 'kick'], [250, 'kick'], [500, 'snare'],
+        [1000, 'kick'], [1250, 'kick'], [1500, 'snare']
+    ]},
+    "Famous #2 - Back In Black Groove": { barDurationMs: 2000, beatsPerBar: 4, countInBeats: 4, hits: [
+        [0, 'kick'], [0, 'closedHiHat'], [250, 'closedHiHat'],
+        [500, 'snare'], [500, 'closedHiHat'], [750, 'closedHiHat'],
+        [1000, 'kick'], [1000, 'closedHiHat'], [1125, 'kick'], [1250, 'closedHiHat'],
+        [1500, 'snare'], [1500, 'closedHiHat'], [1750, 'closedHiHat']
+    ]},
+    "Famous #3 - Seven Nation Army Drive": { barDurationMs: 2000, beatsPerBar: 4, countInBeats: 4, hits: [
+        [0, 'kick'], [0, 'floorTom'],
+        [500, 'kick'], [500, 'snare'], [500, 'floorTom'],
+        [1000, 'kick'], [1000, 'floorTom'],
+        [1500, 'kick'], [1500, 'snare'], [1500, 'floorTom']
+    ]},
+    "Famous #4 - Smells Like Teen Spirit": { barDurationMs: 2000, beatsPerBar: 4, countInBeats: 4, hits: [
+        [0, 'kick'], [0, 'openHiHat'], [250, 'openHiHat'],
+        [500, 'snare'], [500, 'openHiHat'], [750, 'kick'], [750, 'openHiHat'],
+        [1000, 'kick'], [1000, 'openHiHat'], [1125, 'kick'], [1250, 'openHiHat'],
+        [1500, 'snare'], [1500, 'openHiHat'], [1750, 'snare'], [1750, 'openHiHat']
+    ]},
+    "Famous #5 - Billie Jean Pocket": { barDurationMs: 2000, beatsPerBar: 4, countInBeats: 4, hits: [
+        [0, 'kick'], [0, 'closedHiHat'], [250, 'closedHiHat'],
+        [500, 'snare'], [500, 'closedHiHat'], [750, 'closedHiHat'],
+        [1000, 'kick'], [1000, 'closedHiHat'], [1250, 'closedHiHat'],
+        [1500, 'snare'], [1500, 'closedHiHat'], [1750, 'closedHiHat']
+    ]},
     "1. Standard Money Rock Beat": { barDurationMs: 2000, beatsPerBar: 4, countInBeats: 4, hits: [
         [0, 'kick'], [0, 'closedHiHat'], [250, 'closedHiHat'], [500, 'snare'], [500, 'closedHiHat'],
         [750, 'closedHiHat'], [1000, 'kick'], [1000, 'closedHiHat'], [1250, 'closedHiHat'],
@@ -105,13 +133,20 @@ export const ONE_BAR_PATTERNS = {
     ]}
 };
 
-export function generate16BarPattern(config) {
+export function generate16BarPattern(config, fillZonesEnabled = false) {
     let fullSequence = [];
     const patternLengthMs = config.barDurationMs;
     const repeatCount = Math.ceil(32000 / patternLengthMs);
 
     for (let rep = 0; rep < repeatCount; rep++) {
+        const barNum = rep + 1;
         const repOffset = rep * patternLengthMs;
+        const isFillBar = fillZonesEnabled && (barNum % 4 === 0);
+
+        if (isFillBar) {
+            continue;
+        }
+
         config.hits.forEach(hit => {
             fullSequence.push({
                 timeMs: hit[0] + repOffset,
@@ -120,6 +155,16 @@ export function generate16BarPattern(config) {
                 gameStatus: 'pending'
             });
         });
+
+        // If the previous bar was a Fill Zone, add a triumphant crash + kick on Beat 1
+        if (fillZonesEnabled && rep > 0 && (rep % 4 === 0)) {
+            fullSequence.push({
+                timeMs: repOffset,
+                drumId: 'crash',
+                played: false,
+                gameStatus: 'pending'
+            });
+        }
     }
     return fullSequence;
 }

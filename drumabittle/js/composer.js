@@ -6,6 +6,15 @@ import { updateGhostElement, hideGhostElement, updateExportButtonsVisibility } f
 const canvas = document.getElementById('sheet-canvas');
 const statusEl = document.getElementById('status');
 
+export function applyCustomHitsToTimeline() {
+    ONE_BAR_PATTERNS["Custom Composed Beat"].hits = state.customComposedHits.map(h => [h.slot * 125, h.drumId]);
+    state.activeSongKey = "Custom Composed Beat";
+    state.activeConfig = ONE_BAR_PATTERNS["Custom Composed Beat"];
+    state.activeSongTimeline = generate16BarPattern(state.activeConfig, state.isFillZoneMode);
+    updateExportButtonsVisibility();
+    drawSheetMusic(0);
+}
+
 export function initComposerEvents() {
     canvas.addEventListener('mousemove', (e) => {
         if (!state.isComposeMode) return;
@@ -55,6 +64,7 @@ export function initComposerEvents() {
         if (state.dragSource.type === 'canvas' && (e.clientY > rect.bottom || (mouseY - state.dragSource.startY) > 50)) {
             state.customComposedHits.splice(state.dragSource.index, 1);
             statusEl.textContent = "Note deleted! Click and Drag DRUM parts to compose.";
+            applyCustomHitsToTimeline();
         } else if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
             if (state.dragSource.type === 'pad') {
                 state.customComposedHits = state.customComposedHits.filter(h => !(h.slot === slot && h.drumId === state.dragSource.drumId));
@@ -62,14 +72,9 @@ export function initComposerEvents() {
             } else if (state.dragSource.type === 'canvas') {
                 state.customComposedHits[state.dragSource.index].slot = slot;
             }
-
-            ONE_BAR_PATTERNS["Custom Composed Beat"].hits = state.customComposedHits.map(h => [h.slot * 125, h.drumId]);
-            state.activeConfig = ONE_BAR_PATTERNS["Custom Composed Beat"];
-            state.activeSongTimeline = generate16BarPattern(state.activeConfig);
+            applyCustomHitsToTimeline();
         }
 
         state.dragSource = null;
-        updateExportButtonsVisibility();
-        drawSheetMusic(0);
     });
 }
