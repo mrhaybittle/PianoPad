@@ -16,6 +16,7 @@ export const ncState = {
     brushAnchor: null,
     quitButtonRect: null,
     exportButtonRect: null,
+    importButtonRect: null,
     restoreButtonRect: null,
 
     localPlayer: {
