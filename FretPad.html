@@ -199,6 +199,33 @@
             accent-color: var(--accent-color);
         }
 
+        /* Rocksmith / Audio Input Group */
+        .audio-input-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background-color: #0b0f19;
+            padding: 3px 6px;
+            border-radius: 6px;
+            border: 1px solid #374151;
+        }
+
+        .signal-meter-track {
+            width: 36px;
+            height: 8px;
+            background: #1f2937;
+            border-radius: 4px;
+            overflow: hidden;
+            border: 1px solid #4b5563;
+        }
+
+        .signal-meter-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #10b981, #facc15, #ef4444);
+            transition: width 0.05s linear;
+        }
+
         select {
             padding: 6px 10px;
             border-radius: 6px;
@@ -209,7 +236,7 @@
             font-size: 0.8rem;
             cursor: pointer;
             outline: none;
-            max-width: 180px;
+            max-width: 185px;
         }
 
         button, .btn-file-label {
@@ -753,27 +780,25 @@
         .badge-silver { background: linear-gradient(135deg, #94a3b8, #cbd5e1); color: #000; }
         .badge-bronze { background: linear-gradient(135deg, #b45309, #d97706); color: #fff; }
 
-@keyframes diamondPulse {
-    0%, 100% { box-shadow: 0 0 20px rgba(56, 189, 248, 0.5), inset 0 0 15px rgba(56, 189, 248, 0.2); }
-    50% { box-shadow: 0 0 45px rgba(56, 189, 248, 0.9), inset 0 0 30px rgba(56, 189, 248, 0.4); }
-}
+        @keyframes diamondPulse {
+            0%, 100% { box-shadow: 0 0 20px rgba(56, 189, 248, 0.5), inset 0 0 15px rgba(56, 189, 248, 0.2); }
+            50% { box-shadow: 0 0 45px rgba(56, 189, 248, 0.9), inset 0 0 30px rgba(56, 189, 248, 0.4); }
+        }
 
-@keyframes masterPulse {
-    0%, 100% { box-shadow: 0 0 25px rgba(192, 132, 252, 0.6), inset 0 0 20px rgba(192, 132, 252, 0.3); }
-    50% { box-shadow: 0 0 55px rgba(192, 132, 252, 1), inset 0 0 35px rgba(192, 132, 252, 0.5); }
-}
+        @keyframes masterPulse {
+            0%, 100% { box-shadow: 0 0 25px rgba(192, 132, 252, 0.6), inset 0 0 20px rgba(192, 132, 252, 0.3); }
+            50% { box-shadow: 0 0 55px rgba(192, 132, 252, 1), inset 0 0 35px rgba(192, 132, 252, 0.5); }
+        }
 
-.diamond-glow-active {
-    border: 2px solid #38bdf8 !important;
-    animation: diamondPulse 2s infinite ease-in-out !important;
-}
+        .diamond-glow-active {
+            border: 2px solid #38bdf8 !important;
+            animation: diamondPulse 2s infinite ease-in-out !important;
+        }
 
-.master-glow-active {
-    border: 2px solid #c084fc !important;
-    animation: masterPulse 1.8s infinite ease-in-out !important;
-}
-
-        
+        .master-glow-active {
+            border: 2px solid #c084fc !important;
+            animation: masterPulse 1.8s infinite ease-in-out !important;
+        }
     </style>
 </head>
 <body>
@@ -854,7 +879,7 @@
             </div>
             <canvas id="tuner-meter-canvas" width="380" height="200"></canvas>
             <div id="tuner-note-display" class="tuner-note-readout">--</div>
-            <div id="tuner-cents-display" class="tuner-sub-readout">Sing or pluck a guitar string</div>
+            <div id="tuner-cents-display" class="tuner-sub-readout">Pluck a guitar string (Mic or Rocksmith Cable)</div>
             <div style="display: flex; gap: 6px; font-size: 0.72rem; color: #94a3b8; font-weight: 700;">
                 <span>E2 (82.4Hz)</span> • <span>A2 (110Hz)</span> • <span>D3 (146.8Hz)</span> • <span>G3 (196Hz)</span> • <span>B3 (246.9Hz)</span> • <span>E4 (329.6Hz)</span>
             </div>
@@ -909,7 +934,7 @@
 
                 <button type="button" id="btn-watch-demo" class="btn-demo" style="display: none;" title="Watch Video Demo for this song">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M19.615 3.184c-3.604-.246-11.631-.245-15.23 0-3.897.266-4.356 2.62-4.385 8.816.029 6.185.484 8.549 4.385 8.816 3.6.245 11.626.246 15.23 0 3.897-.266 4.356-2.62 4.385-8.816zm-10.615 12.816v-8l8 3.993-8 4.007z"/>
+                        <path d="M19.615 3.184c-3.604-.246-11.631-.245-15.23 0-3.897.266-4.356 2.62-4.385 8.816.029 6.185.484 8.549 4.385 8.816 3.6.245 11.626.246 15.23 0 3.897-.266 4.356-2.62 4.385-8.816-.029-6.185-.484-8.549-4.385-8.816zm-10.615 12.816v-8l8 3.993-8 4.007z"/>
                     </svg>
                     Watch Demo
                 </button>
@@ -939,7 +964,17 @@
                 </div>
 
                 <button type="button" id="btn-tuner" class="btn-tuner">🎸 Tuner</button>
-                <button type="button" id="btn-mic-toggle" class="btn-secondary">🎤 Mic: OFF</button>
+
+                <div class="audio-input-group" title="Select Microphone or Rocksmith Real Tone Cable">
+                    <select id="audio-input-select">
+                        <option value="">Default Mic / Cable</option>
+                    </select>
+                    <div class="signal-meter-track" title="Live Guitar / Mic Input Level">
+                        <div class="signal-meter-fill" id="signal-meter-fill"></div>
+                    </div>
+                    <button type="button" id="btn-mic-toggle" class="btn-secondary">🎤 Input: OFF</button>
+                </div>
+
                 <button type="button" id="btn-game" class="btn-game-active">🎮 Game Mode: ON</button>
 
                 <button type="button" id="btn-octave-down" class="btn-secondary">Octave DOWN</button>
@@ -978,7 +1013,7 @@
         </div>
 
         <div class="footer-bar">
-            <div class="version-stamp">v26.11.04 | NESA S4/5 Compliant</div>
+            <div class="version-stamp">v26.12.01-RS | NESA S4/5 Compliant</div>
             <div class="status-bar" id="status">Connecting to Google Sheet song database...</div>
             
             <div class="footer-right-group">
@@ -1159,14 +1194,15 @@
         let lastDigitKeyTime = 0;
         let lastDigitEntered = '';
 
-        // Microphone & Pitch Detection State
+        // Microphone / Rocksmith Cable & Pitch Detection State
         let micStream = null;
+        let micGainNode = null;
         let micAnalyser = null;
         let isMicListening = false;
         let pitchDetectionFrameId = null;
         let currentDetectedFreq = 0;
         let currentDetectedMidi = 0;
-        let tunerNeedleAngle = Math.PI * 1.5; // Starts pointing straight up (12 o'clock)
+        let tunerNeedleAngle = Math.PI * 1.5;
 
         // Step Mode Microphone Recognition State
         let lastStepAdvanceTime = 0;
@@ -1206,6 +1242,8 @@
         const btnGame = document.getElementById('btn-game');
         const btnTuner = document.getElementById('btn-tuner');
         const btnMicToggle = document.getElementById('btn-mic-toggle');
+        const audioInputSelect = document.getElementById('audio-input-select');
+        const signalMeterFill = document.getElementById('signal-meter-fill');
         const modal = document.getElementById('modal');
         const loginModal = document.getElementById('login-modal');
         const loginNameInput = document.getElementById('login-name');
@@ -1282,67 +1320,64 @@
         }
 
         loginYearSelect.addEventListener('change', updateClassDropdownVisibility);
-let hasTriggeredDiamond = false;
-let hasTriggeredMaster = false;
+        let hasTriggeredDiamond = false;
+        let hasTriggeredMaster = false;
 
-function unlockDiamondCelebration() {
-    hasTriggeredDiamond = true;
-    sessionStudentAvatar = "💎";
+        function unlockDiamondCelebration() {
+            hasTriggeredDiamond = true;
+            sessionStudentAvatar = "💎";
 
-    const container = document.querySelector('.container');
-    if (container) {
-        container.classList.remove('master-glow-active');
-        container.classList.add('diamond-glow-active');
-    }
+            const container = document.querySelector('.container');
+            if (container) {
+                container.classList.remove('master-glow-active');
+                container.classList.add('diamond-glow-active');
+            }
 
-    // 5-note crystalline arpeggio chime (C5 -> E6)
-    const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51];
-    notes.forEach((freq, i) => {
-        setTimeout(() => playTone(freq, 0.35), i * 110);
-    });
+            const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51];
+            notes.forEach((freq, i) => {
+                setTimeout(() => playTone(freq, 0.35), i * 110);
+            });
 
-    // 3-point confetti celebration
-    setTimeout(() => {
-        spawnConfetti(canvas.width * 0.25, canvas.height * 0.4);
-        spawnConfetti(canvas.width * 0.5, canvas.height * 0.3);
-        spawnConfetti(canvas.width * 0.75, canvas.height * 0.4);
-    }, 350);
+            setTimeout(() => {
+                spawnConfetti(canvas.width * 0.25, canvas.height * 0.4);
+                spawnConfetti(canvas.width * 0.5, canvas.height * 0.3);
+                spawnConfetti(canvas.width * 0.75, canvas.height * 0.4);
+            }, 350);
 
-    syncStudentToFirebase("active");
-}
+            syncStudentToFirebase("active");
+        }
 
-function unlockMasterCelebration() {
-    hasTriggeredMaster = true;
-    sessionStudentAvatar = "👑";
+        function unlockMasterCelebration() {
+            hasTriggeredMaster = true;
+            sessionStudentAvatar = "👑";
 
-    const container = document.querySelector('.container');
-    if (container) {
-        container.classList.remove('diamond-glow-active');
-        container.classList.add('master-glow-active');
-    }
+            const container = document.querySelector('.container');
+            if (container) {
+                container.classList.remove('diamond-glow-active');
+                container.classList.add('master-glow-active');
+            }
 
-    // Royal brass fanfare sequence
-    const fanfare = [
-        { f: 587.33, d: 0.18, t: 0 },
-        { f: 587.33, d: 0.18, t: 180 },
-        { f: 587.33, d: 0.18, t: 360 },
-        { f: 880.00, d: 0.60, t: 540 }
-    ];
-    fanfare.forEach(n => {
-        setTimeout(() => playTone(n.f, n.d), n.t);
-    });
+            const fanfare = [
+                { f: 587.33, d: 0.18, t: 0 },
+                { f: 587.33, d: 0.18, t: 180 },
+                { f: 587.33, d: 0.18, t: 360 },
+                { f: 880.00, d: 0.60, t: 540 }
+            ];
+            fanfare.forEach(n => {
+                setTimeout(() => playTone(n.f, n.d), n.t);
+            });
 
-    // 5-point grand fireworks shower
-    setTimeout(() => {
-        spawnConfetti(canvas.width * 0.15, canvas.height * 0.5);
-        spawnConfetti(canvas.width * 0.35, canvas.height * 0.3);
-        spawnConfetti(canvas.width * 0.5, canvas.height * 0.25);
-        spawnConfetti(canvas.width * 0.65, canvas.height * 0.3);
-        spawnConfetti(canvas.width * 0.85, canvas.height * 0.5);
-    }, 450);
+            setTimeout(() => {
+                spawnConfetti(canvas.width * 0.15, canvas.height * 0.5);
+                spawnConfetti(canvas.width * 0.35, canvas.height * 0.3);
+                spawnConfetti(canvas.width * 0.5, canvas.height * 0.25);
+                spawnConfetti(canvas.width * 0.65, canvas.height * 0.3);
+                spawnConfetti(canvas.width * 0.85, canvas.height * 0.5);
+            }, 450);
 
-    syncStudentToFirebase("active");
-}
+            syncStudentToFirebase("active");
+        }
+
         /* --- MONITOR WIDGET UPDATER FUNCTION --- */
         function updateMonitorWidget() {
             const studentEl = document.getElementById('mon-student-name');
@@ -1583,7 +1618,7 @@ function unlockMasterCelebration() {
                 frets.push(mapped[i].fret);
                 if (i > 0) {
                     const s1 = guitarStrings.findIndex(s => s.id === mapped[i-1].stringObj.id);
-                    const s2 = guitarStrings.findIndex(s => s.id === mapped[i-1].stringObj.id);
+                    const s2 = guitarStrings.findIndex(s => s.id === mapped[i].stringObj.id);
                     stringJumps += Math.abs(s1 - s2);
                 }
             }
@@ -2355,7 +2390,7 @@ function unlockMasterCelebration() {
             if (nextNote) {
                 bnnContainer.style.display = 'flex';
                 bnnColor.style.backgroundColor = nextNote.color === '#000000' ? '#1f2937' : nextNote.color;
-                bnnColor.style.borderColor = nextNote.color === '#000000' ? '#ffffff' : '#ffffff';
+                bnnColor.style.borderColor = '#ffffff';
                 bnnString.textContent = stringFriendlyNames[nextNote.stringId] || nextNote.stringId;
                 bnnFret.textContent = showLetters ? extractNoteLetter(nextNote.note) : nextNote.fret;
             } else {
@@ -2599,9 +2634,8 @@ function unlockMasterCelebration() {
         function isGuitarPitchMatch(detectedMidi, targetMidi) {
             if (!detectedMidi || detectedMidi <= 0) return false;
             const diff = Math.abs(detectedMidi - targetMidi);
-            if (diff <= 1.1) return true; // Direct fundamental pitch match within ~100 cents
+            if (diff <= 1.1) return true;
 
-            // Pitch class match (handles octave overtones on acoustic and electric guitar strings)
             const detPC = Math.round(detectedMidi) % 12;
             const tgtPC = Math.round(targetMidi) % 12;
             let pcDiff = Math.abs(detPC - tgtPC);
@@ -2619,7 +2653,6 @@ function unlockMasterCelebration() {
 
             const now = performance.now();
 
-            // Allow looping back to start by plucking the first note when finished
             if (currentStepIndex >= noteTimeline.length) {
                 const firstItem = noteTimeline[0];
                 const firstMidi = noteToMidi(firstItem.note);
@@ -2632,10 +2665,8 @@ function unlockMasterCelebration() {
             const currentItem = noteTimeline[currentStepIndex];
             const targetMidi = noteToMidi(currentItem.note);
 
-            // Minimum cooldown between step advances (350ms)
             if (now - lastStepAdvanceTime < 350) return;
 
-            // Prevent ringing string from automatically skipping consecutive identical notes
             if (stepSamePitchRequiresRepluck) {
                 if (currentDetectedMidi <= 0 || !isGuitarPitchMatch(currentDetectedMidi, targetMidi)) {
                     stepSamePitchRequiresRepluck = false;
@@ -2648,24 +2679,19 @@ function unlockMasterCelebration() {
 
             if (currentDetectedMidi > 0 && isGuitarPitchMatch(currentDetectedMidi, targetMidi)) {
                 stepHoldFrames++;
-                if (stepHoldFrames >= 2) { // Note sustained stably for at least 2 animation frames (~30ms)
+                if (stepHoldFrames >= 2) {
                     stepHoldFrames = 0;
                     lastStepAdvanceTime = now;
 
-                    // Calculate coordinates for visual feedback on fretboard
                     const stringIndex = guitarStrings.findIndex(s => s.id === currentItem.stringId);
                     const fretSpacing = (canvas.width - 60) / 12.5;
                     const targetX = currentItem.fret === 0 ? 56 : 60 + (currentItem.fret - 0.5) * fretSpacing;
                     const fretboardTop = canvas.height - 120;
                     const targetY = fretboardTop + (120 / 6) * (stringIndex >= 0 ? stringIndex : 0) + 10;
 
-                    // Festive confetti pop at the fret location!
                     spawnConfetti(targetX, targetY);
-
-                    // Mark note as hit
                     currentItem.gameStatus = 'perfect';
 
-                    // Enforce re-pluck requirement if next step note has the identical pitch
                     const nextIdx = currentStepIndex + 1;
                     if (nextIdx < noteTimeline.length && noteToMidi(noteTimeline[nextIdx].note) === targetMidi) {
                         stepSamePitchRequiresRepluck = true;
@@ -2673,7 +2699,6 @@ function unlockMasterCelebration() {
                         stepSamePitchRequiresRepluck = false;
                     }
 
-                    // Advance to next step note!
                     advanceStepNote();
                 }
             } else {
@@ -2681,7 +2706,7 @@ function unlockMasterCelebration() {
             }
         }
 
-        /* Real-Time Microphone Pitch Evaluation for Game Mode */
+        /* Real-Time Pitch Evaluation for Game Mode */
         function evaluateLiveMicrophonePerformance(effectiveElapsed) {
             if (!isGameMode || !isMicListening || currentDetectedMidi <= 0) return;
 
@@ -2700,22 +2725,18 @@ function unlockMasterCelebration() {
                     const targetY = fretboardTop + (120 / 6) * stringIndex + 10;
 
                     if (timeDiff >= -600 && timeDiff <= 140) {
-                        // Perfect hit (Green) - Very forgiving early window
                         item.gameStatus = 'perfect';
                         gameStats.perfect++;
                         currentStreak++;
                         spawnConfetti(targetX, targetY);
                         triggerStringVibration(stringIndex);
                         updateGameStatusText();
-                        noteMatched = true;
                     } else if (timeDiff >= -600 && timeDiff <= 500) {
-                        // Early or Late (Orange) - Plucked way too early or late
                         item.gameStatus = 'earlyLate';
                         gameStats.earlyLate++;
                         currentStreak = 0;
                         triggerStringVibration(stringIndex);
                         updateGameStatusText();
-                        noteMatched = true;
                     }
                 }
             });
@@ -2769,7 +2790,6 @@ function unlockMasterCelebration() {
                 stepVirtualTime += (targetStepTime - stepVirtualTime) * 0.15;
                 effectiveElapsed = stepVirtualTime;
 
-                // Evaluate microphone in Step Mode for hands-free note advance
                 checkStepModeMicrophoneAdvance();
             } else {
                 effectiveElapsed = (now - playbackStartTime) - accumulatedPauseMs;
@@ -2788,7 +2808,6 @@ function unlockMasterCelebration() {
                 }
 
                 if (isGameMode && item.gameStatus === 'pending' && effectiveElapsed > item.hitTime + 300) {
-                    // Missed note passes hitline without correct mic detection -> Red
                     item.gameStatus = 'miss';
                     gameStats.miss++;
                     currentStreak = 0;
@@ -2863,7 +2882,6 @@ function unlockMasterCelebration() {
                 stepSamePitchRequiresRepluck = false;
                 stepVirtualTime = noteTimeline[0] ? noteTimeline[0].hitTime - 1800 : 0;
 
-                // Auto-enable microphone if not currently listening so students can play right away
                 if (!isMicListening) {
                     toggleMicrophoneListening();
                 }
@@ -2898,7 +2916,7 @@ function unlockMasterCelebration() {
                 btnGame.classList.add('btn-game-active');
                 btnGame.classList.remove('btn-secondary');
                 if (!isMicListening) toggleMicrophoneListening();
-                document.getElementById('status').textContent = '🎮 Game Mode activated! Note accuracy will be assessed via microphone.';
+                document.getElementById('status').textContent = '🎮 Game Mode activated! Note accuracy will be assessed via Rocksmith cable or microphone.';
             } else {
                 btnGame.textContent = '🎮 Game Mode: OFF';
                 btnGame.classList.remove('btn-game-active');
@@ -2960,7 +2978,7 @@ function unlockMasterCelebration() {
                 const nextItem = noteTimeline[currentStepIndex];
                 const displayValue = showLetters ? extractNoteLetter(nextItem.note) : nextItem.fret;
                 const repLabel = songCompletionCount > 0 ? ` [Completed: ${songCompletionCount}x]` : '';
-                const micHint = isMicListening ? '🎤 Pluck note on guitar to advance' : 'Press SPACE or RIGHT ARROW to advance';
+                const micHint = isMicListening ? '🎸 Pluck note on guitar to advance' : 'Press SPACE or RIGHT ARROW to advance';
                 const strName = stringFriendlyNames[nextItem.stringId] || nextItem.stringId.toUpperCase();
                 document.getElementById('status').textContent = `Step ${currentStepIndex + 1} of ${noteTimeline.length}: Next -> String [ ${strName} ], Fret [ ${displayValue} ] (${micHint})${repLabel}`;
             } else {
@@ -2974,35 +2992,102 @@ function unlockMasterCelebration() {
             }
         }
 
-        /* Microphone & Autocorrelation Pitch Detection */
+        /* --- ROCKSMITH CABLE & MICROPHONE DEVICE MANAGEMENT --- */
+        async function populateAudioInputs() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const audioInputs = devices.filter(d => d.kind === 'audioinput');
+                const savedDeviceId = localStorage.getItem('fretpad_audio_device_id') || audioInputSelect.value;
+
+                audioInputSelect.innerHTML = '<option value="">Default Mic / Cable</option>';
+                let rocksmithDeviceId = null;
+
+                audioInputs.forEach((device, idx) => {
+                    const opt = document.createElement('option');
+                    opt.value = device.deviceId;
+                    const label = device.label || `Audio Input ${idx + 1}`;
+                    const isRocksmith = label.toLowerCase().includes('rocksmith');
+
+                    opt.textContent = isRocksmith ? `🎸 ${label}` : label;
+                    if (isRocksmith) rocksmithDeviceId = device.deviceId;
+                    audioInputSelect.appendChild(opt);
+                });
+
+                if (savedDeviceId && Array.from(audioInputSelect.options).some(o => o.value === savedDeviceId)) {
+                    audioInputSelect.value = savedDeviceId;
+                } else if (rocksmithDeviceId) {
+                    audioInputSelect.value = rocksmithDeviceId;
+                }
+            } catch (e) {
+                console.log('Could not enumerate audio devices:', e);
+            }
+        }
+
         async function toggleMicrophoneListening() {
             initAudio();
             if (isMicListening) {
                 stopMicrophoneListening();
-                btnMicToggle.textContent = '🎤 Mic: OFF';
+                btnMicToggle.textContent = '🎤 Input: OFF';
                 btnMicToggle.classList.remove('btn-success');
                 btnMicToggle.classList.add('btn-secondary');
-                document.getElementById('status').textContent = 'Microphone stopped.';
+                document.getElementById('status').textContent = 'Audio input stopped.';
             } else {
                 try {
+                    const selectedDeviceId = audioInputSelect.value;
+                    const audioConstraints = {
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false
+                    };
+                    if (selectedDeviceId) {
+                        audioConstraints.deviceId = { exact: selectedDeviceId };
+                    }
+
                     micStream = await navigator.mediaDevices.getUserMedia({
-                        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+                        audio: audioConstraints,
                         video: false
                     });
+
+                    // Populate device dropdown now that permission is granted
+                    await populateAudioInputs();
+
+                    // Persist chosen device ID
+                    if (audioInputSelect.value) {
+                        try { localStorage.setItem('fretpad_audio_device_id', audioInputSelect.value); } catch (e) {}
+                    }
+
                     const source = audioCtx.createMediaStreamSource(micStream);
+
+                    // 3.5x Pre-amp Gain Boost for unamplified Rocksmith Real Tone Cable Hi-Z signals
+                    micGainNode = audioCtx.createGain();
+                    micGainNode.gain.value = 3.5;
+
                     micAnalyser = audioCtx.createAnalyser();
-                    micAnalyser.fftSize = 2048;
-                    source.connect(micAnalyser);
+                    micAnalyser.fftSize = 4096;
+
+                    source.connect(micGainNode);
+                    micGainNode.connect(micAnalyser);
 
                     isMicListening = true;
-                    btnMicToggle.textContent = '🎤 Mic: ON';
+                    btnMicToggle.textContent = '🎸 Input: ON';
                     btnMicToggle.classList.remove('btn-secondary');
                     btnMicToggle.classList.add('btn-success');
-                    document.getElementById('status').textContent = isStepMode ? '🎤 Microphone active! Pluck the displayed fret on your guitar...' : 'Microphone listening for guitar notes...';
+
+                    const activeLabel = audioInputSelect.options[audioInputSelect.selectedIndex]?.textContent || 'Audio Input';
+                    document.getElementById('status').textContent = isStepMode
+                        ? `🎸 ${activeLabel} active! Pluck the displayed fret on your guitar...`
+                        : `🎸 Listening via ${activeLabel}...`;
                     processMicrophonePitch();
                 } catch (err) {
-                    console.error("Mic error:", err);
-                    alert("Unable to access microphone. Please allow microphone permissions in your browser.");
+                    console.error("Audio input error:", err);
+                    // Fallback to default device if saved device ID is no longer plugged in
+                    if (audioInputSelect.value) {
+                        audioInputSelect.value = '';
+                        try { localStorage.removeItem('fretpad_audio_device_id'); } catch (e) {}
+                        return toggleMicrophoneListening();
+                    }
+                    alert("Unable to access microphone or Rocksmith cable. Please allow audio permissions in your browser.");
                 }
             }
         }
@@ -3010,20 +3095,34 @@ function unlockMasterCelebration() {
         function stopMicrophoneListening() {
             isMicListening = false;
             if (pitchDetectionFrameId) cancelAnimationFrame(pitchDetectionFrameId);
+            if (micGainNode) {
+                try { micGainNode.disconnect(); } catch (e) {}
+                micGainNode = null;
+            }
             if (micStream) {
                 micStream.getTracks().forEach(t => t.stop());
                 micStream = null;
             }
+            if (signalMeterFill) signalMeterFill.style.width = '0%';
             currentDetectedFreq = 0;
             currentDetectedMidi = 0;
         }
 
+        /* Autocorrelation Pitch Detection (Tuned for Rocksmith Hi-Z & Acoustic Guitar) */
         function autoCorrelate(buf, sampleRate) {
             const SIZE = buf.length;
             let rms = 0;
             for (let i = 0; i < SIZE; i++) rms += buf[i] * buf[i];
             rms = Math.sqrt(rms / SIZE);
-            if (rms < 0.015) return -1;
+
+            // Update live signal level bar
+            if (signalMeterFill) {
+                const meterPct = Math.min(100, Math.round(rms * 650));
+                signalMeterFill.style.width = `${meterPct}%`;
+            }
+
+            // Sensitive noise gate (0.004) for clean guitar sustain via Rocksmith cable
+            if (rms < 0.004) return -1;
 
             let r1 = 0, r2 = SIZE - 1, thres = 0.2;
             for (let i = 0; i < SIZE / 2; i++) {
@@ -3093,9 +3192,9 @@ function unlockMasterCelebration() {
             const pivotY = h - 25;
             const radius = 135;
 
-            const startAngle = Math.PI;       // 9:00 AM (Flat)
-            const centerAngle = Math.PI * 1.5; // 12:00 PM (In Tune)
-            const endAngle = Math.PI * 2.0;    // 3:00 PM (Sharp)
+            const startAngle = Math.PI;
+            const centerAngle = Math.PI * 1.5;
+            const endAngle = Math.PI * 2.0;
 
             let cents = 0;
             let noteLabel = "--";
@@ -3120,14 +3219,12 @@ function unlockMasterCelebration() {
 
             tunerNeedleAngle += (targetAngle - tunerNeedleAngle) * 0.22;
 
-            // Outer Arc Track
             tunerCtx.beginPath();
             tunerCtx.arc(pivotX, pivotY, radius, startAngle, endAngle);
             tunerCtx.lineWidth = 14;
             tunerCtx.strokeStyle = '#1e293b';
             tunerCtx.stroke();
 
-            // Center In-Tune Sweet Spot (±10 cents around 12 o'clock)
             const sweetStart = centerAngle - (10 / 100) * Math.PI;
             const sweetEnd = centerAngle + (10 / 100) * Math.PI;
             tunerCtx.beginPath();
@@ -3136,7 +3233,6 @@ function unlockMasterCelebration() {
             tunerCtx.strokeStyle = inTune ? '#10b981' : 'rgba(16, 185, 129, 0.4)';
             tunerCtx.stroke();
 
-            // Dial Tick Marks
             for (let cVal = -50; cVal <= 50; cVal += 10) {
                 const fraction = (cVal + 50) / 100;
                 const ang = startAngle + fraction * Math.PI;
@@ -3158,7 +3254,6 @@ function unlockMasterCelebration() {
                 tunerCtx.stroke();
             }
 
-            // Dial Text Labels
             tunerCtx.font = '800 11px sans-serif';
             tunerCtx.textAlign = 'left';
             tunerCtx.fillStyle = '#ef4444';
@@ -3172,7 +3267,6 @@ function unlockMasterCelebration() {
             tunerCtx.fillStyle = inTune ? '#10b981' : '#94a3b8';
             tunerCtx.fillText("12:00 (IN TUNE)", pivotX, 22);
 
-            // Swinging Arm Needle
             const needleTipX = pivotX + (radius + 6) * Math.cos(tunerNeedleAngle);
             const needleTipY = pivotY + (radius + 6) * Math.sin(tunerNeedleAngle);
 
@@ -3195,7 +3289,6 @@ function unlockMasterCelebration() {
             tunerCtx.stroke();
             tunerCtx.restore();
 
-            // Center Pivot Cap
             tunerCtx.beginPath();
             tunerCtx.arc(pivotX, pivotY, 10, 0, Math.PI * 2);
             tunerCtx.fillStyle = inTune ? '#10b981' : '#334155';
@@ -3204,7 +3297,6 @@ function unlockMasterCelebration() {
             tunerCtx.strokeStyle = '#ffffff';
             tunerCtx.stroke();
 
-            // Text Readout Updates
             if (hasSignal) {
                 tunerNoteDisplay.textContent = noteLabel;
                 tunerNoteDisplay.className = inTune ? 'tuner-note-readout in-tune' : 'tuner-note-readout';
@@ -3215,7 +3307,7 @@ function unlockMasterCelebration() {
             } else {
                 tunerNoteDisplay.textContent = "--";
                 tunerNoteDisplay.className = 'tuner-note-readout';
-                tunerCentsDisplay.textContent = "Sing or pluck a guitar string";
+                tunerCentsDisplay.textContent = "Pluck a guitar string (Mic or Rocksmith Cable)";
             }
         }
 
@@ -3270,7 +3362,7 @@ function unlockMasterCelebration() {
 
             const cells = composerTable.querySelectorAll('.grid-cell');
             cells.forEach(cell => {
-                cell.addEventListener('click', (e) => {
+                cell.addEventListener('click', () => {
                     const r = parseInt(cell.getAttribute('data-row'), 10);
                     const c = parseInt(cell.getAttribute('data-col'), 10);
                     setComposerCursor(r, c); auditionComposerCell(r, c);
@@ -3498,11 +3590,25 @@ function unlockMasterCelebration() {
             loginModal.classList.add('open');
         });
 
-        // Tuner & Mic Event Listeners
+        // Tuner & Audio Input Event Listeners
         btnTuner.addEventListener('click', openTunerModal);
         btnCloseTuner.addEventListener('click', closeTunerModal);
         btnMicToggle.addEventListener('click', toggleMicrophoneListening);
         btnGame.addEventListener('click', toggleGameMode);
+
+        audioInputSelect.addEventListener('change', () => {
+            if (audioInputSelect.value) {
+                try { localStorage.setItem('fretpad_audio_device_id', audioInputSelect.value); } catch (e) {}
+            }
+            if (isMicListening) {
+                stopMicrophoneListening();
+                toggleMicrophoneListening();
+            }
+        });
+
+        if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+            navigator.mediaDevices.addEventListener('devicechange', populateAudioInputs);
+        }
 
         btnGameTryAgain.addEventListener('click', () => {
             gameResultsModal.classList.remove('open');
@@ -3634,7 +3740,9 @@ function unlockMasterCelebration() {
 
         document.addEventListener('DOMContentLoaded', () => {
             renderCurrentFrame(0, 0);
-            syncSongsWithGoogleSheet(); checkLogin();
+            syncSongsWithGoogleSheet();
+            checkLogin();
+            populateAudioInputs();
 
             if (window.firebaseSet) {
                 syncStudentToFirebase();
