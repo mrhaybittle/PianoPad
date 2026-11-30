@@ -42,6 +42,9 @@ import {
     syncBlockChange,
     syncLockUpdates,
     saveStudentWallet,
+    exportWorldSnapshotJson,
+    saveWorldSnapshot,
+    restoreLatestWorldSnapshot,
     clearRemoteBuilders,
     disconnectNoteCraftNetwork
 } from './network.js';
@@ -68,6 +71,35 @@ function quitNoteCraft() {
         document.exitPointerLock?.();
     }
     stopNoteCraft(true);
+}
+
+async function handleExportWorldAction() {
+    const res = exportWorldSnapshotJson(ncState.localPlayer.name);
+    if (res?.ok) {
+        showNoteCraftToast(`⬇️ Downloaded ${res.filename} (${res.blockCount} blocks)!`, '#4ade80', 3000);
+        if (isTeacherBuilder()) {
+            await saveWorldSnapshot(ncState.localPlayer.name);
+        }
+    } else {
+        showNoteCraftToast('⚠️ Could not export world file.', '#f87171', 2400);
+    }
+}
+
+async function handleRestoreSnapshotAction() {
+    if (!isTeacherBuilder()) {
+        showNoteCraftToast('🔒 Only teachers can restore campus snapshots!', '#f87171', 2400);
+        return;
+    }
+    showNoteCraftToast('⏪ Restoring latest saved snapshot...', '#38bdf8', 1500);
+    const res = await restoreLatestWorldSnapshot();
+    if (res?.ok) {
+        const timeStr = res.savedAt ? new Date(res.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+        showNoteCraftToast(`⏪ Restored ${res.blockCount} blocks (saved by ${res.savedBy} ${timeStr})!`, '#4ade80', 3400);
+    } else if (res?.error === 'NO_BACKUPS') {
+        showNoteCraftToast('No saved snapshots found yet!', '#facc15', 2400);
+    } else {
+        showNoteCraftToast('⚠️ Could not restore snapshot.', '#f87171', 2400);
+    }
 }
 
 function showNoteCraftSplash(container) {
@@ -240,6 +272,18 @@ function attachInputListeners(containerEl) {
             return;
         }
 
+        if (e.code === 'KeyP') {
+            e.preventDefault();
+            handleExportWorldAction();
+            return;
+        }
+
+        if (e.code === 'KeyO' && isTeacherBuilder()) {
+            e.preventDefault();
+            handleRestoreSnapshotAction();
+            return;
+        }
+
         if (e.code === 'KeyU' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
             e.preventDefault();
             localStorage.setItem('pianopad_is_teacher', 'true');
@@ -344,7 +388,7 @@ function attachInputListeners(containerEl) {
         if (!canvas || e.target !== canvas) return;
 
         const rect = canvas.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0 && ncState.quitButtonRect) {
+        if (rect.width > 0 && rect.height > 0) {
             const scaleX = canvas.width / rect.width;
             const scaleY = canvas.height / rect.height;
             const hx = (e.clientX - rect.left) * scaleX;
@@ -353,6 +397,18 @@ function attachInputListeners(containerEl) {
                 e.preventDefault();
                 e.stopPropagation();
                 quitNoteCraft();
+                return;
+            }
+            if (e.button === 0 && isPointInsideRect(hx, hy, ncState.exportButtonRect)) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleExportWorldAction();
+                return;
+            }
+            if (e.button === 0 && isPointInsideRect(hx, hy, ncState.restoreButtonRect)) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleRestoreSnapshotAction();
                 return;
             }
         }
@@ -521,6 +577,8 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     ncState.brushAnchor = null;
     ncState.grapple = { active: false, anchor: null, ropeLength: 0, ziplineSpeed: 14.5 };
     ncState.quitButtonRect = null;
+    ncState.exportButtonRect = null;
+    ncState.restoreButtonRect = null;
 
     ncState.isTeacher = Boolean(
         (bridge && (bridge.isTeacher || bridge.isHost || bridge.mode === 'host')) ||
@@ -582,9 +640,9 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
         lp.isFlying = true;
         lp.flightTimer = 3600;
         updateInventory();
-        showNoteCraftToast('👑 Teacher Creative Mode: [B] Brush • [G] Grapple • [L] Lock • [X] Quit', '#4ade80', 4200);
+        showNoteCraftToast('👑 Teacher Creative Mode: [B] Brush • [G] Grapple • [L] Lock • [P] Export • [X] Quit', '#4ade80', 4200);
     } else {
-        showNoteCraftToast('Left-Click Build • [G] Grapple • [B] Brush • [L] Lock • [X] Quit', '#38bdf8', 3600);
+        showNoteCraftToast('Left-Click Build • [G] Grapple • [B] Brush • [L] Lock • [P] Export • [X] Quit', '#38bdf8', 3600);
     }
 
     ncState.lastFrameTime = performance.now();
