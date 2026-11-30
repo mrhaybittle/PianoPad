@@ -29,6 +29,7 @@ const speedLabel = document.getElementById('speed-label');
 const songSelect = document.getElementById('song-select');
 const statusEl = document.getElementById('status');
 const btnMetro = document.getElementById('btn-metro');
+const kitSoundSelect = document.getElementById('kit-sound-select');
 const btnBacking = document.getElementById('btn-backing');
 const btnCompose = document.getElementById('btn-compose');
 const btnExportWav = document.getElementById('btn-export-wav');
@@ -55,6 +56,17 @@ document.getElementById('pill-closed').addEventListener('click', () => setHiHatA
 // Metronome & Backing Track
 btnMetro.addEventListener('click', () => {
     setMetronomeState(!state.isMetronomeEnabled);
+});
+
+kitSoundSelect.addEventListener('change', (e) => {
+    const chosen = e.target.value;
+    state.equippedKitSound = chosen;
+    if (!state.unlockedKits.includes(chosen)) {
+        state.unlockedKits.push(chosen);
+    }
+    saveRecords();
+    refreshShopUI();
+    statusEl.textContent = `Switched Drum Kit Sound to ${chosen.toUpperCase()}!`;
 });
 
 btnBacking.addEventListener('click', () => {
@@ -192,6 +204,7 @@ document.getElementById('sound-pack-grid').addEventListener('click', (e) => {
         }
     }
     state.equippedKitSound = soundId;
+    if (kitSoundSelect) kitSoundSelect.value = soundId;
     saveRecords();
     refreshShopUI();
     statusEl.textContent = `Equipped ${soundId.toUpperCase()} Sound Pack!`;
@@ -246,6 +259,7 @@ document.getElementById('btn-open-crate').addEventListener('click', () => {
         if (reward.type === 'sound') {
             state.unlockedKits.push(reward.id);
             state.equippedKitSound = reward.id;
+            if (kitSoundSelect) kitSoundSelect.value = reward.id;
             banner.textContent = `🎁 UNLOCKED & EQUIPPED SOUND PACK: ${reward.id.toUpperCase()}!`;
         } else {
             state.unlockedSkins.push(reward.id);
@@ -414,6 +428,7 @@ initMIDI(triggerPadHit);
 initComposerEvents();
 updateRankAndTokensUI();
 applyPadSkin(state.equippedPadSkin);
+if (kitSoundSelect) kitSoundSelect.value = state.equippedKitSound;
 
 // Load shared beat from URL hash if present
 let initialBeatKey = "Beginner #1 - Individual Kit Parts";
