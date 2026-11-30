@@ -78,26 +78,63 @@ function getCurrentBuildingOrZone(x, z) {
     return getCurrentCampusZone(x, z);
 }
 
-function drawQuitButton(ctx, W) {
-    const btnW = 86;
-    const btnH = 34;
+function drawActionButtons(ctx, W, teacher) {
+    const btnW = 104;
+    const btnH = 32;
     const bx = W - btnW - 12;
-    const by = 78;
 
-    ncState.quitButtonRect = { x: bx, y: by, w: btnW, h: btnH };
+    // 1. Quit Button
+    const quitY = 78;
+    ncState.quitButtonRect = { x: bx, y: quitY, w: btnW, h: btnH };
 
     ctx.fillStyle = 'rgba(127, 29, 29, 0.94)';
     ctx.strokeStyle = '#f87171';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(bx, by, btnW, btnH, 8);
+    ctx.roundRect(bx, quitY, btnW, btnH, 8);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, by + 21);
+    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 20);
+
+    // 2. Download / Export World JSON Button (Available to all students & teachers)
+    const exportY = quitY + btnH + 6;
+    ncState.exportButtonRect = { x: bx, y: exportY, w: btnW, h: btnH };
+
+    ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, exportY, btnW, btnH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 10.5px sans-serif';
+    ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 20);
+
+    // 3. Teacher Snapshot Restore Button
+    if (teacher) {
+        const restoreY = exportY + btnH + 6;
+        ncState.restoreButtonRect = { x: bx, y: restoreY, w: btnW, h: btnH };
+
+        ctx.fillStyle = 'rgba(30, 58, 138, 0.94)';
+        ctx.strokeStyle = '#60a5fa';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, restoreY, btnW, btnH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 10.5px sans-serif';
+        ctx.fillText('⏪ RESTORE [O]', bx + btnW / 2, restoreY + 20);
+    } else {
+        ncState.restoreButtonRect = null;
+    }
 }
 
 function drawSatelliteMinimap(ctx, H) {
@@ -227,11 +264,11 @@ function drawBuildModeToggleSwitch(ctx, W, H) {
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 190, sy - 19, 380, 16, 6);
+    ctx.roundRect(W / 2 - 210, sy - 19, 420, 16, 6);
     ctx.fill();
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 9px sans-serif';
-    ctx.fillText(`[T] Flat/Block • [B] Brush: ${brushMode}${anchorStr} • [G] Grapple • [L] Lock`, W / 2, sy - 8);
+    ctx.fillText(`[T] Flat/Block • [B] Brush: ${brushMode}${anchorStr} • [G] Grapple • [L] Lock • [P] Export`, W / 2, sy - 8);
 }
 
 export function renderHudFrame(now) {
@@ -315,7 +352,7 @@ export function renderHudFrame(now) {
     const undoCount = Array.isArray(ncState.world.undoStack) ? ncState.world.undoStack.length : 0;
     ctx.fillStyle = undoCount > 0 ? '#facc15' : '#94a3b8';
     ctx.font = '900 11.5px sans-serif';
-    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 🪝 [G] Grapple • 🔒 [L] Lock`, W - 22, 46);
+    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 🪝 [G] Grapple • 🔒 [L] Lock • ⬇️ [P] Export`, W - 22, 46);
 
     const dragonChallenge = CREATURE_CHALLENGES[BLOCKS.DRAGON];
     const dragonReady = isCreatureChallengeCompleted(BLOCKS.DRAGON) || teacher;
@@ -326,7 +363,7 @@ export function renderHudFrame(now) {
         : `🐉 Challenge: 1st 8 notes of ${dragonChallenge.songTitle}`;
     ctx.fillText(challengeStatus, W - 22, 62);
 
-    drawQuitButton(ctx, W);
+    drawActionButtons(ctx, W, teacher);
 
     if (ncState.toastMessage && now < ncState.toastMessage.expiresAt) {
         const msg = ncState.toastMessage;
@@ -424,6 +461,8 @@ export function renderHudFrame(now) {
 
 export function disposeHud() {
     ncState.quitButtonRect = null;
+    ncState.exportButtonRect = null;
+    ncState.restoreButtonRect = null;
     if (hudCanvas && hudCanvas.parentNode) hudCanvas.parentNode.removeChild(hudCanvas);
     hudCanvas = null;
     hudCtx = null;
