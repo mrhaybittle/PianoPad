@@ -1,1 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drum-a-Bit-tle - Rhythm & Notation Trainer</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/build/Midi.min.js"></script>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
 
+    <div id="drag-ghost"></div>
+
+    <div class="logo-container">
+        <svg class="logo-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="28" stroke="#2563eb" stroke-width="5" fill="#eff6ff"/>
+            <path d="M18 26L32 18L46 26" stroke="#ec4899" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="22" cy="38" r="6" fill="#f59e0b"/>
+            <circle cx="42" cy="38" r="6" fill="#10b981"/>
+            <path d="M20 20L44 44M44 20L20 44" stroke="#3b82f6" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        <div class="logo-title">Drum-a-Bit-tle</div>
+    </div>
+
+    <div class="container">
+        <header>
+            <div class="controls">
+                <select id="song-select">
+                    <optgroup label="--- CUSTOM COMPOSED ---">
+                        <option value="Custom Composed Beat">Custom Composed Beat (1 Bar)</option>
+                    </optgroup>
+                    <optgroup label="--- BEGINNER SECTION ---">
+                        <option value="Beginner #1 - Individual Kit Parts">Beginner #1 - Individual Kit Parts</option>
+                        <option value="Beginner #2 - 2-Part Combinations">Beginner #2 - 2-Part Combinations</option>
+                        <option value="Beginner #3 - Very Basic Drum Beat">Beginner #3 - Very Basic Drum Beat</option>
+                    </optgroup>
+                    <optgroup label="--- 4/4 & 2/4 DRUM GROOVES ---">
+                        <option value="1. Standard Money Rock Beat">1. Standard Money Rock Beat (4/4)</option>
+                        <option value="2. Four-On-The-Floor Disco">2. Four-On-The-Floor Disco (4/4)</option>
+                        <option value="3. Offbeat Kick Groove">3. Offbeat Kick Groove (4/4)</option>
+                        <option value="4. Pop Backbeat Syncopation">4. Pop Backbeat Syncopation (4/4)</option>
+                        <option value="5. Half-Time Heavy Rock Beat">5. Half-Time Heavy Rock Beat (4/4)</option>
+                        <option value="6. 16th-Note Alternating Hi-Hat">6. 16th-Note Alternating Hi-Hat (4/4)</option>
+                        <option value="7. Open Hi-Hat Groove">7. Open Hi-Hat Groove (4/4)</option>
+                        <option value="8. Ride Cymbal Rock Fill">8. Ride Cymbal Rock Fill (4/4)</option>
+                        <option value="9. Funk Ghost-Note Groove">9. Funk Ghost-Note Groove (4/4)</option>
+                        <option value="10. Motown Soul Rhythm">10. Motown Soul Rhythm (4/4)</option>
+                        <option value="11. Four-Bar Rock Drive">11. Four-Bar Rock Drive (4/4)</option>
+                        <option value="12. Double-Kick Bounce Beat">12. Double-Kick Bounce Beat (4/4)</option>
+                        <option value="13. Slow Blues Shuffle">13. Slow Blues Shuffle (4/4)</option>
+                    </optgroup>
+                    <optgroup label="--- 3/4 WALTZ & ODD TIME GROOVES ---">
+                        <option value="14. Classic Rock Waltz">14. Classic Rock Waltz (3/4)</option>
+                        <option value="15. Pop Ballad Waltz">15. Pop Ballad Waltz (3/4)</option>
+                    </optgroup>
+                    <optgroup label="--- 6/8 TIME GROOVES ---">
+                        <option value="16. 6/8 Slow Rock Ballad">16. 6/8 Slow Rock Ballad</option>
+                        <option value="17. 6/8 Blues Groove">17. 6/8 Blues Groove</option>
+                        <option value="18. 6/8 Heavy Metal March">18. 6/8 Heavy Metal March</option>
+                    </optgroup>
+                </select>
+
+                <div class="speed-control">
+                    <label for="speed-slider">Tempo: <span id="speed-label">100 BPM</span></label>
+                    <input type="range" id="speed-slider" min="40" max="240" value="100" step="2">
+                </div>
+
+                <button id="btn-metro" class="btn-metro" title="Toggle Metronome Click & Animation">
+                    <svg class="metronome-svg" viewBox="0 0 24 24">
+                        <path d="M12 2 L19 20 L5 20 Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+                        <line x1="12" y1="18" x2="18" y2="6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                        <polygon points="17,5 20,8 18,10 15,7" fill="currentColor"/>
+                    </svg>
+                    Metro: OFF
+                </button>
+
+                <button id="btn-compose" class="btn-compose">Compose</button>
+                <button id="btn-export-wav" class="btn-export-wav">EXPORT WAV</button>
+                <button id="btn-export-midi" class="btn-export-midi">EXPORT MIDI</button>
+                <button id="btn-game" class="btn-secondary">Game Mode: OFF</button>
+                <button id="btn-step" class="btn-step">Step Mode</button>
+                <button id="btn-call-resp" class="btn-mode-toggle">Call & Response</button>
+                <button id="btn-bpm-ramp" class="btn-mode-toggle">BPM Ramp Up</button>
+                <button id="btn-boss" class="btn-danger">Boss Battle</button>
+                <button id="btn-shop" class="btn-warning">Kit Shop</button>
+
+                <div class="token-badge">
+                    <span>🪙</span> <span id="token-count">0</span>
+                </div>
+
+                <button id="btn-calib-start" class="btn-calib">Calibrate Kit</button>
+                <label class="btn-file-label btn-midi">
+                    Import MIDI
+                    <input type="file" id="midi-input" accept=".mid,.midi" style="display: none;">
+                </label>
+
+                <button id="btn-play" class="btn-success">Play</button>
+                <button id="btn-pause" class="btn-warning">Pause</button>
+                <button id="btn-stop" class="btn-danger">Stop</button>
+            </div>
+        </header>
+
+        <div class="visualizer-wrapper">
+            <div class="boss-hud-overlay" id="boss-hud">
+                <div style="display: flex; flex-direction: column; gap: 2px;">
+                    <span style="font-size: 0.72rem; font-weight: 800; color: #15803d;">PLAYER HP</span>
+                    <div class="hp-bar-container">
+                        <div class="hp-bar-fill hp-fill-player" id="player-hp-bar" style="width: 100%;"></div>
+                        <div class="hp-text" id="player-hp-text">100 / 100</div>
+                    </div>
+                </div>
+
+                <div style="text-align: center; font-weight: 900; color: #ef4444; font-size: 1.1rem;" id="boss-title">
+                    👹 GROOVE MONSTER
+                </div>
+
+                <div style="display: flex; flex-direction: column; gap: 2px; align-items: flex-end;">
+                    <span style="font-size: 0.72rem; font-weight: 800; color: #b91c1c;">BOSS HP</span>
+                    <div class="hp-bar-container">
+                        <div class="hp-bar-fill hp-fill-boss" id="boss-hp-bar" style="width: 100%;"></div>
+                        <div class="hp-text" id="boss-hp-text">500 / 500</div>
+                    </div>
+                </div>
+            </div>
+
+            <canvas id="sheet-canvas"></canvas>
+        </div>
+
+        <div class="bar-progress-container">
+            <div class="bar-progress-header">
+                <span>16-BAR PROGRESS TIMELINE</span>
+                <span id="bar-progress-text">Bar 1 of 16</span>
+            </div>
+            <div class="bar-grid" id="bar-grid"></div>
+        </div>
+
+        <div class="bottom-section">
+            <div class="metro-widget">
+                <div class="metro-widget-title">Metronome</div>
+                <div class="metro-svg-container">
+                    <svg viewBox="0 0 80 90" width="80" height="90">
+                        <polygon points="20,10 60,10 72,85 8,85" fill="#0f172a"/>
+                        <polygon points="24,16 56,16 66,78 14,78" fill="#f8fafc"/>
+                        <line x1="40" y1="20" x2="40" y2="76" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="2 2"/>
+                        <g id="metro-arm">
+                            <line x1="40" y1="76" x2="40" y2="16" stroke="#1e293b" stroke-width="3.5" stroke-linecap="round"/>
+                            <polygon points="40,24 33,38 47,38" fill="#1e293b"/>
+                            <polygon points="40,32 35,38 45,38" fill="#f59e0b"/>
+                        </g>
+                    </svg>
+                </div>
+                <div class="countin-display" id="countin-text"></div>
+            </div>
+
+            <div class="drum-kit-layout-wrapper">
+                <div class="drum-kit-stage" id="drum-stage">
+                    <div class="hihat-toggle-pill">
+                        <button class="hihat-pill-btn active" id="pill-open">OPEN</button>
+                        <button class="hihat-pill-btn" id="pill-closed">CLOSED</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="status-bar" id="status">Welcome to Drum-a-Bit-tle! Select a pattern or strike drums to play.</div>
+    </div>
+
+    <div class="modal-overlay" id="calib-modal">
+        <div class="modal">
+            <h2>Calibrate Drum Kit MIDI</h2>
+            <p style="font-size: 0.85rem; color: #64748b;">Strike the corresponding trigger on your electronic drum kit to map its MIDI signal.</p>
+            
+            <div class="calib-step-box">
+                <div id="calib-icon-wrapper"></div>
+                <div id="calib-target-name" style="font-size: 1.2rem; font-weight: 800; color: #1e293b;">Kick Drum</div>
+                <div style="font-size: 0.8rem; color: #0284c7; font-weight: 600;">Waiting for MIDI Input Signal...</div>
+            </div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span id="calib-progress" style="font-size: 0.8rem; font-weight: 700; color: #64748b;">Part 1 of 10</span>
+                <button class="btn-secondary" id="btn-calib-cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="shop-modal">
+        <div class="modal">
+            <h2>🪙 Unlockable Kit Sound Packs & Skins</h2>
+            <p style="font-size: 0.85rem; color: #64748b;">Earn Rhythm Tokens by finishing 16-bar grooves and defeating Bosses!</p>
+            
+            <div class="shop-grid">
+                <div class="shop-item active-item" id="shop-acoustic">
+                    <strong style="font-size:0.85rem;">Acoustic Studio Kit</strong>
+                    <span style="font-size:0.7rem; color:#64748b;">Standard Rock Pack</span>
+                    <button class="btn-secondary" style="font-size:0.7rem;" disabled>EQUIPPED</button>
+                </div>
+                <div class="shop-item" id="shop-808">
+                    <strong style="font-size:0.85rem;">808 Electronic Trap</strong>
+                    <span style="font-size:0.7rem; color:#64748b;">Synth Bass & Snare</span>
+                    <button class="btn-warning" id="btn-buy-808" style="font-size:0.7rem;">Unlock (50 Tokens)</button>
+                </div>
+                <div class="shop-item" id="shop-chiptune">
+                    <strong style="font-size:0.85rem;">Chiptune 8-Bit Kit</strong>
+                    <span style="font-size:0.7rem; color:#64748b;">Retro Game Sounds</span>
+                    <button class="btn-warning" id="btn-buy-chip" style="font-size:0.7rem;">Unlock (100 Tokens)</button>
+                </div>
+            </div>
+
+            <div style="text-align: right; margin-top: 10px;">
+                <button class="btn-secondary" id="btn-shop-close">Close Shop</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="game-results-modal">
+        <div class="modal" style="text-align: center;">
+            <h2 id="modal-result-title">Game Performance Summary</h2>
+            <p id="game-summary-text" style="font-size: 0.95rem; color: #334155; font-weight: 600;"></p>
+            
+            <div class="bar-chart-wrapper">
+                <div class="stacked-bar">
+                    <div id="bar-red" class="bar-part-red"></div>
+                    <div id="bar-orange" class="bar-part-orange"></div>
+                    <div id="bar-green" class="bar-part-green"></div>
+                </div>
+            </div>
+
+            <div style="display: flex; justify-content: center; gap: 14px; font-size: 0.78rem; font-weight: 600;">
+                <span style="color: #22c55e;">● Perfect</span>
+                <span style="color: #f97316;">● Early/Late</span>
+                <span style="color: #ef4444;">● Missed</span>
+            </div>
+
+            <div style="display: flex; justify-content: center; gap: 10px; margin-top: 10px;">
+                <button class="btn-success" id="btn-game-results-close">Continue Practice</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
