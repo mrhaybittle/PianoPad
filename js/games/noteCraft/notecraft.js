@@ -43,6 +43,7 @@ import {
     syncLockUpdates,
     saveStudentWallet,
     exportWorldSnapshotJson,
+    importWorldSnapshotJson,
     saveWorldSnapshot,
     restoreLatestWorldSnapshot,
     clearRemoteBuilders,
@@ -59,6 +60,7 @@ let resizeHandler = null;
 let activeSessionToken = 0;
 
 const BRUSH_MODES = ['single', 'line', 'wall', 'fill'];
+const IMPORT_PASSWORD = 'REBUILD';
 
 function isPointInsideRect(px, py, rect) {
     if (!rect) return false;
@@ -83,6 +85,50 @@ async function handleExportWorldAction() {
     } else {
         showNoteCraftToast('⚠️ Could not export world file.', '#f87171', 2400);
     }
+}
+
+function handleImportWorldAction() {
+    if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+    }
+
+    const entered = window.prompt('Enter Import Password to restore a world JSON file:');
+    if (entered === null) return;
+
+    if (entered.trim().toUpperCase() !== IMPORT_PASSWORD) {
+        showNoteCraftToast('🔒 Incorrect import password!', '#f87171', 2600);
+        return;
+    }
+
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json,application/json';
+    fileInput.style.display = 'none';
+
+    fileInput.onchange = async () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (fileInput.parentNode) fileInput.parentNode.removeChild(fileInput);
+        if (!file) return;
+
+        try {
+            const text = await file.text();
+            showNoteCraftToast('⬆️ Importing world JSON...', '#38bdf8', 1500);
+            const res = await importWorldSnapshotJson(text);
+            if (res?.ok) {
+                const syncNote = res.syncedOnline ? ' & synced to Firebase' : ' (offline local)';
+                showNoteCraftToast(`✅ Imported ${res.blockCount} blocks from ${file.name}${syncNote}!`, '#4ade80', 3600);
+            } else if (res?.error === 'NO_VALID_BLOCKS') {
+                showNoteCraftToast('⚠️ JSON file contained no valid NoteCraft blocks.', '#facc15', 2800);
+            } else {
+                showNoteCraftToast('⚠️ Invalid NoteCraft JSON file.', '#f87171', 2800);
+            }
+        } catch (err) {
+            showNoteCraftToast('⚠️ Could not read selected file.', '#f87171', 2600);
+        }
+    };
+
+    document.body.appendChild(fileInput);
+    fileInput.click();
 }
 
 async function handleRestoreSnapshotAction() {
@@ -278,6 +324,12 @@ function attachInputListeners(containerEl) {
             return;
         }
 
+        if (e.code === 'KeyI') {
+            e.preventDefault();
+            handleImportWorldAction();
+            return;
+        }
+
         if (e.code === 'KeyO' && isTeacherBuilder()) {
             e.preventDefault();
             handleRestoreSnapshotAction();
@@ -403,6 +455,12 @@ function attachInputListeners(containerEl) {
                 e.preventDefault();
                 e.stopPropagation();
                 handleExportWorldAction();
+                return;
+            }
+            if (e.button === 0 && isPointInsideRect(hx, hy, ncState.importButtonRect)) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleImportWorldAction();
                 return;
             }
             if (e.button === 0 && isPointInsideRect(hx, hy, ncState.restoreButtonRect)) {
@@ -578,6 +636,7 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     ncState.grapple = { active: false, anchor: null, ropeLength: 0, ziplineSpeed: 14.5 };
     ncState.quitButtonRect = null;
     ncState.exportButtonRect = null;
+    ncState.importButtonRect = null;
     ncState.restoreButtonRect = null;
 
     ncState.isTeacher = Boolean(
@@ -640,7 +699,7 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
         lp.isFlying = true;
         lp.flightTimer = 3600;
         updateInventory();
-        showNoteCraftToast('👑 Teacher Creative Mode: [B] Brush • [G] Grapple • [L] Lock • [P] Export • [X] Quit', '#4ade80', 4200);
+        showNoteCraftToast('👑 Teacher Creative Mode: [B] Brush • [G] Grapple • [L] Lock • [P] Export • [I] Import', '#4ade80', 4200);
     } else {
         showNoteCraftToast('Left-Click Build • [G] Grapple • [B] Brush • [L] Lock • [P] Export • [X] Quit', '#38bdf8', 3600);
     }
