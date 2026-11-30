@@ -1,5 +1,6 @@
 import { state } from './state.js';
 import { DRUM_KIT } from './constants.js';
+import { ONE_BAR_PATTERNS, generate16BarPattern } from './patterns.js';
 import { triggerDrumSound } from './audio.js';
 
 const statusEl = document.getElementById('status');
@@ -56,6 +57,56 @@ export function initMIDI(onPadHitCallback) {
                     }
                 };
             }
+        }).catch(() => {});
+    }
+}
+
+export async function importMidiFile(file, onImportedCallback) {
+    if (!file || !window.Midi) return;
+    try {
+        const arrayBuffer = await file.arrayBuffer();
+        const midi = new window.Midi(arrayBuffer);
+        const tempo = (midi.header.tempos && midi.header.tempos.length > 0)
+            ? Math.round(midi.header.tempos[0].bpm)
+            : 100;
+
+        const barDurationMs = (60 / tempo) * 4 * 1000;
+        const importedHits = [];
+
+        midi.tracks.forEach(track => {
+            track.notes.forEach(note => {
+                const timeMs = Math.round(note.time * 1000);
+                if (timeMs < barDurationMs) {
+                    const drumId = state.midiMapping[note.midi];
+                    if (drumId) {
+                        importedHits.push([timeMs, drumId]);
+                    }
+                }
+            });
         });
+
+        if (importedHits.length === 0) {
+            statusEl.textContent = "No mapped drum notes found in the first bar of that MIDI file.";
+            return;
+        }
+
+        importedHits.sort((a, b) => a[0] - b[0]);
+        ONE_BAR_PATTERNS["Custom Composed Beat"] = {
+            barDurationMs: 2000,
+            beatsPerBar: 4,
+            countInBeats: 4,
+            hits: importedHits.map(([t, d]) => [Math.round((t / barDurationMs) * 2000), d])
+        };
+
+        state.currentBPM = Math.max(40, Math.min(240, tempo));
+        state.speedFactor = state.currentBPM / 100;
+        state.activeSongKey = "Custom Composed Beat";
+        state.activeConfig = ONE_BAR_PATTERNS["Custom Composed Beat"];
+        state.activeSongTimeline = generate16BarPattern(state.activeConfig, state.isFillZoneMode);
+
+        statusEl.textContent = `Imported "${file.name}" (${importedHits.length} notes at ${state.currentBPM} BPM)!`;
+        if (onImportedCallback) onImportedCallback();
+    } catch (err) {
+        statusEl.textContent = "Failed to parse MIDI file. Please verify it is a valid .mid file.";
     }
 }

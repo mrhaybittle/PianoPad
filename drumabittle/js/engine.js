@@ -68,6 +68,7 @@ export function triggerPadHit(drumId) {
 
     if (drumId === 'closedHiHat') setHiHatActiveMode('closed');
     if (drumId === 'openHiHat') setHiHatActiveMode('open');
+    if (drumId === 'hiHatPedal') setHiHatActiveMode(state.activeHiHatMode === 'open' ? 'closed' : 'open');
 
     const pad = document.getElementById(`pad-${drumId}`);
     if (pad) {
@@ -350,6 +351,8 @@ export function stopBeat() {
     countinTextEl.textContent = '';
     state.isPlaying = false;
     state.isPaused = false;
+    const pauseBtn = document.getElementById('btn-pause');
+    if (pauseBtn) pauseBtn.textContent = 'Pause';
     state.currentCombo = 0;
     state.comboMultiplier = 1;
     updateComboUI();
@@ -362,11 +365,17 @@ export function stopBeat() {
 }
 
 export function togglePause() {
+    if (!state.isPlaying) return;
     state.isPaused = !state.isPaused;
+    const pauseBtn = document.getElementById('btn-pause');
     if (state.isPaused) {
         state.pauseStartTime = performance.now();
-    } else if (state.isPlaying) {
+        if (pauseBtn) pauseBtn.textContent = 'Resume';
+        statusEl.textContent = "Playback paused.";
+    } else {
         state.accumulatedPauseMs += (performance.now() - state.pauseStartTime);
+        if (pauseBtn) pauseBtn.textContent = 'Pause';
+        statusEl.textContent = `Playing Groove at ${state.currentBPM} BPM...`;
         state.animationFrameId = requestAnimationFrame(renderLoop);
     }
 }

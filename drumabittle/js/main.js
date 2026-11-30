@@ -3,7 +3,7 @@ import { KEY_TO_DRUM, BOSS_STAGES } from './constants.js';
 import { ONE_BAR_PATTERNS, generate16BarPattern } from './patterns.js';
 import { initAudio } from './audio.js';
 import { resizeCanvas, drawSheetMusic } from './canvas.js';
-import { initMIDI, startCalibration } from './midi.js';
+import { initMIDI, startCalibration, importMidiFile } from './midi.js';
 import { exportComposedBeatWav, exportComposedBeatMidi, encodeBeatCode, decodeBeatCode } from './export.js';
 import { playBeat, stopBeat, togglePause, triggerPadHit, advanceStep } from './engine.js';
 import { initComposerEvents, applyCustomHitsToTimeline } from './composer.js';
@@ -153,9 +153,12 @@ function loadCurrentBossStage() {
 btnBoss.addEventListener('click', () => {
     state.isBossMode = !state.isBossMode;
     bossHud.classList.toggle('active', state.isBossMode);
+    btnBoss.classList.toggle('btn-game-active', state.isBossMode);
     if (state.isBossMode) {
         setMetronomeState(true);
         loadCurrentBossStage();
+    } else {
+        statusEl.textContent = "Boss Battle Mode OFF.";
     }
 });
 
@@ -362,6 +365,18 @@ document.getElementById('btn-play').addEventListener('click', playBeat);
 document.getElementById('btn-stop').addEventListener('click', stopBeat);
 document.getElementById('btn-pause').addEventListener('click', togglePause);
 document.getElementById('btn-calib-start').addEventListener('click', startCalibration);
+document.getElementById('midi-input').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) {
+        importMidiFile(file, () => {
+            speedSlider.value = state.currentBPM;
+            speedLabel.textContent = `${state.currentBPM} BPM`;
+            songSelect.value = "Custom Composed Beat";
+            drawSheetMusic(0);
+            playBeat();
+        });
+    }
+});
 document.getElementById('btn-calib-cancel').addEventListener('click', () => {
     state.isCalibrating = false;
     document.getElementById('calib-modal').classList.remove('open');
