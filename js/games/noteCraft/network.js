@@ -8,6 +8,10 @@ function getWorldBasePath(worldId) {
     return `pianopad_tournaments/notecraft_worlds_${worldId || 'school_campus_main'}`;
 }
 
+function getBackupBasePath(worldId) {
+    return `pianopad_tournaments/notecraft_backups_${worldId || 'school_campus_main'}`;
+}
+
 export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
     disconnectNoteCraftNetwork();
     if (!window.firebaseDb || !window.firebaseRef) return;
@@ -161,6 +165,107 @@ export async function saveStudentWallet(studentName) {
             updatedAt: Date.now()
         });
     } catch (err) {}
+}
+
+export function exportWorldSnapshotJson(exportedBy = 'Builder') {
+    try {
+        const blocksCopy = { ...(ncState.world.deltas || {}) };
+        const locksCopy = { ...(ncState.world.locks || {}) };
+        const blockCount = Object.keys(blocksCopy).length;
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+        const safeWorld = String(ncState.worldId || 'school_campus_main').replace(/[^a-z0-9_-]/gi, '_');
+        const filename = `notecraft_${safeWorld}_${stamp}.json`;
+
+        const payload = {
+            worldId: ncState.worldId || 'school_campus_main',
+            exportedAt: now.toISOString(),
+            exportedBy: String(exportedBy || 'Builder'),
+            blockCount,
+            blocks: blocksCopy,
+            locks: locksCopy
+        };
+
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        return { ok: true, filename, blockCount };
+    } catch (err) {
+        console.warn('World export error:', err);
+        return { error: 'EXPORT_FAILED' };
+    }
+}
+
+export async function saveWorldSnapshot(savedBy = 'Builder') {
+    if (!window.firebaseDb || !window.firebaseRef) {
+        return { error: 'OFFLINE' };
+    }
+    try {
+        const { push, set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+        const backupRef = window.firebaseRef(window.firebaseDb, getBackupBasePath(ncState.worldId));
+        const newSnapRef = push(backupRef);
+        const blocksCopy = { ...(ncState.world.deltas || {}) };
+        const locksCopy = { ...(ncState.world.locks || {}) };
+
+        await set(newSnapRef, {
+            savedAt: Date.now(),
+            savedBy: String(savedBy || 'Builder'),
+            blockCount: Object.keys(blocksCopy).length,
+            blocks: blocksCopy,
+            locks: locksCopy
+        });
+
+        return { ok: true, id: newSnapRef.key, blockCount: Object.keys(blocksCopy).length };
+    } catch (err) {
+        console.warn('Snapshot save error:', err);
+        return { error: 'SAVE_FAILED' };
+    }
+}
+
+export async function restoreLatestWorldSnapshot() {
+    if (!window.firebaseDb || !window.firebaseRef) {
+        return { error: 'OFFLINE' };
+    }
+    try {
+        const { get, set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+        const backupRef = window.firebaseRef(window.firebaseDb, getBackupBasePath(ncState.worldId));
+        const snap = await get(backupRef);
+        const allBackups = snap.val();
+        if (!allBackups) return { error: 'NO_BACKUPS' };
+
+        const entries = Object.values(allBackups).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+        const latest = entries[0];
+        if (!latest) return { error: 'NO_BACKUPS' };
+
+        const basePath = getWorldBasePath(ncState.worldId);
+        const restoredBlocks = latest.blocks || {};
+        const restoredLocks = latest.locks || {};
+
+        await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), restoredBlocks);
+        await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), restoredLocks);
+
+        ncState.world.deltas = restoredBlocks;
+        ncState.world.locks = restoredLocks;
+        ncState.world.dirty = true;
+
+        return {
+            ok: true,
+            savedAt: latest.savedAt,
+            savedBy: latest.savedBy || 'Builder',
+            blockCount: Object.keys(restoredBlocks).length
+        };
+    } catch (err) {
+        console.warn('Snapshot restore error:', err);
+        return { error: 'RESTORE_FAILED' };
+    }
 }
 
 export function disconnectNoteCraftNetwork() {
