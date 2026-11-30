@@ -12,8 +12,8 @@ function loadSavedRecords() {
     return {
         rhythmTokens: 0,
         totalTokensEarned: 0,
-        unlockedKits: ['acoustic', '808', 'chiptune', 'metal', 'lofi', 'taiko'],
-        equippedKitSound: 'acoustic',
+        unlockedKits: ['kit1', 'acoustic', '808', 'chiptune', 'metal', 'lofi', 'taiko'],
+        equippedKitSound: 'kit1',
         unlockedSkins: ['default'],
         equippedPadSkin: 'default',
         bestCombo: 0,
@@ -60,8 +60,8 @@ export const state = {
     // Progression & Economy
     rhythmTokens: saved.rhythmTokens,
     totalTokensEarned: saved.totalTokensEarned,
-    equippedKitSound: saved.equippedKitSound || 'acoustic',
-    unlockedKits: Array.from(new Set([...(saved.unlockedKits || []), 'acoustic', '808', 'chiptune', 'metal', 'lofi', 'taiko'])),
+    equippedKitSound: saved.equippedKitSound || 'kit1',
+    unlockedKits: Array.from(new Set([...(saved.unlockedKits || []), 'kit1', 'acoustic', '808', 'chiptune', 'metal', 'lofi', 'taiko'])),
     equippedPadSkin: saved.equippedPadSkin,
     unlockedSkins: saved.unlockedSkins,
     bestCombo: saved.bestCombo,

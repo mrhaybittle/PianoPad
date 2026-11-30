@@ -1,7 +1,7 @@
 import { state, saveRecords } from './state.js';
 import { KEY_TO_DRUM, BOSS_STAGES } from './constants.js';
 import { ONE_BAR_PATTERNS, generate16BarPattern } from './patterns.js';
-import { initAudio } from './audio.js';
+import { initAudio, preloadKitSamples } from './audio.js';
 import { resizeCanvas, drawSheetMusic } from './canvas.js';
 import { initMIDI, startCalibration, importMidiFile } from './midi.js';
 import { exportComposedBeatWav, exportComposedBeatMidi, encodeBeatCode, decodeBeatCode } from './export.js';
@@ -105,7 +105,8 @@ window.addEventListener('keydown', (e) => {
 btnFillZone.addEventListener('click', () => {
     state.isFillZoneMode = !state.isFillZoneMode;
     btnFillZone.classList.toggle('btn-mode-toggle-active', state.isFillZoneMode);
-    initBarGrid();
+    preloadKitSamples('kit1');
+initBarGrid();
     state.activeSongTimeline = generate16BarPattern(state.activeConfig, state.isFillZoneMode);
     drawSheetMusic(0);
     if (state.isFillZoneMode) {

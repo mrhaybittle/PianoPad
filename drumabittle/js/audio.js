@@ -528,12 +528,102 @@ function playTaikoWarDrums(drumId, now, ctx) {
     osc.stop(now + (isRimHit ? 0.16 : 0.46));
 }
 
+
+const SAMPLE_DRUM_IDS = [
+    'kick', 'snare', 'closedHiHat', 'openHiHat', 'hiHatPedal',
+    'tom1', 'tom2', 'floorTom', 'crash', 'ride'
+];
+
+const kitSampleBuffers = { kit1: {} };
+const kitRawArrayBuffers = { kit1: {} };
+let kit1LoadStarted = false;
+let activeOpenHiHatSource = null;
+
+export async function preloadKitSamples(kitId = 'kit1') {
+    if (kitId !== 'kit1') return;
+    if (!kit1LoadStarted) {
+        kit1LoadStarted = true;
+        await Promise.all(SAMPLE_DRUM_IDS.map(async (drumId) => {
+            try {
+                const res = await fetch(`sounds/${kitId}/${drumId}.wav`);
+                if (!res.ok) return;
+                const arrayBuf = await res.arrayBuffer();
+                kitRawArrayBuffers[kitId][drumId] = arrayBuf;
+                if (state.audioCtx) {
+                    const decoded = await state.audioCtx.decodeAudioData(arrayBuf.slice(0));
+                    kitSampleBuffers[kitId][drumId] = decoded;
+                }
+            } catch (err) {
+                console.warn(`Sample load fallback for ${kitId}/${drumId}.wav:`, err);
+            }
+        }));
+    } else if (state.audioCtx) {
+        // Decode any already-fetched raw buffers if AudioContext was just created
+        await Promise.all(SAMPLE_DRUM_IDS.map(async (drumId) => {
+            const raw = kitRawArrayBuffers[kitId][drumId];
+            if (raw && !kitSampleBuffers[kitId][drumId]) {
+                try {
+                    kitSampleBuffers[kitId][drumId] = await state.audioCtx.decodeAudioData(raw.slice(0));
+                } catch (e) {}
+            }
+        }));
+    }
+}
+
+function playSampleKit1(drumId, now, ctx) {
+    const isOffline = (typeof OfflineAudioContext !== 'undefined') && (ctx instanceof OfflineAudioContext);
+
+    if (!isOffline && ctx === state.audioCtx) {
+        // Trigger decode if raw arrayBuffers arrived before first click
+        if (Object.keys(kitSampleBuffers.kit1).length < SAMPLE_DRUM_IDS.length) {
+            preloadKitSamples('kit1');
+        }
+    }
+
+    const buffer = kitSampleBuffers.kit1[drumId];
+    if (!buffer) {
+        // Seamless fallback to acoustic synth if still downloading/decoding or in offline WAV render
+        playStudioAcoustic(drumId, now, ctx);
+        return;
+    }
+
+    // Hi-Hat Choke Group: closing hi-hat stops ringing open hi-hat
+    if (!isOffline && (drumId === 'closedHiHat' || drumId === 'hiHatPedal') && activeOpenHiHatSource) {
+        try {
+            activeOpenHiHatSource.gain.gain.setTargetAtTime(0.0001, now, 0.015);
+            activeOpenHiHatSource.source.stop(now + 0.06);
+        } catch (e) {}
+        activeOpenHiHatSource = null;
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    // Subtle +/- 1.5% pitch humanization on live hits to prevent robotic repetition
+    if (!isOffline) {
+        source.playbackRate.setValueAtTime(0.985 + Math.random() * 0.03, now);
+    }
+
+    const gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0.95, now);
+
+    source.connect(gainNode);
+    gainNode.connect(ctx.destination);
+    source.start(now);
+
+    if (!isOffline && drumId === 'openHiHat') {
+        activeOpenHiHatSource = { source, gain: gainNode };
+    }
+}
+
 export function triggerDrumSound(drumId, targetTime = null, customCtx = null) {
     if (!customCtx) initAudio();
     const activeCtx = customCtx || state.audioCtx;
     const now = targetTime !== null ? targetTime : activeCtx.currentTime;
 
     switch (state.equippedKitSound) {
+        case 'kit1':
+            playSampleKit1(drumId, now, activeCtx);
+            break;
         case '808':
             play808Trap(drumId, now, activeCtx);
             break;
