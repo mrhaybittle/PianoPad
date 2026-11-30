@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Drum-a-Bit-tle - Rhythm & Notation Trainer</title>
     <script src="https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/build/Midi.min.js"></script>
-        <link rel="stylesheet" href="css/styles.css">
-
+    <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
 
@@ -21,9 +20,10 @@
             <path d="M20 20L44 44M44 20L20 44" stroke="#3b82f6" stroke-width="3" stroke-linecap="round"/>
         </svg>
         <div class="logo-title">Drum-a-Bit-tle</div>
+        <div class="rank-badge" id="rank-badge">🥁 Air Drummer</div>
     </div>
 
-    <div class="container">
+    <div class="container" id="app-container">
         <header>
             <div class="controls">
                 <select id="song-select">
@@ -34,6 +34,13 @@
                         <option value="Beginner #1 - Individual Kit Parts">Beginner #1 - Individual Kit Parts</option>
                         <option value="Beginner #2 - 2-Part Combinations">Beginner #2 - 2-Part Combinations</option>
                         <option value="Beginner #3 - Very Basic Drum Beat">Beginner #3 - Very Basic Drum Beat</option>
+                    </optgroup>
+                    <optgroup label="--- FAMOUS INTRO GROOVES ---">
+                        <option value="Famous #1 - We Will Rock You (Stomp-Clap)">Famous #1 - We Will Rock You (Stomp-Clap)</option>
+                        <option value="Famous #2 - Back In Black Groove">Famous #2 - Back In Black Groove</option>
+                        <option value="Famous #3 - Seven Nation Army Drive">Famous #3 - Seven Nation Army Drive</option>
+                        <option value="Famous #4 - Smells Like Teen Spirit">Famous #4 - Smells Like Teen Spirit</option>
+                        <option value="Famous #5 - Billie Jean Pocket">Famous #5 - Billie Jean Pocket</option>
                     </optgroup>
                     <optgroup label="--- 4/4 & 2/4 DRUM GROOVES ---">
                         <option value="1. Standard Money Rock Beat">1. Standard Money Rock Beat (4/4)</option>
@@ -75,15 +82,22 @@
                     Metro: OFF
                 </button>
 
+                <button id="btn-backing" class="btn-metro" title="Toggle Synth Bass & Power-Chord Backing Track">🎸 Backing: OFF</button>
                 <button id="btn-compose" class="btn-compose">Compose</button>
                 <button id="btn-export-wav" class="btn-export-wav">EXPORT WAV</button>
                 <button id="btn-export-midi" class="btn-export-midi">EXPORT MIDI</button>
+                <button id="btn-share-code" class="btn-export-code">SHARE CODE</button>
+                <button id="btn-load-code" class="btn-export-code">LOAD CODE</button>
+
                 <button id="btn-game" class="btn-secondary">Game Mode: OFF</button>
                 <button id="btn-step" class="btn-step">Step Mode</button>
+                <button id="btn-fill-zone" class="btn-mode-toggle" title="Freestyle Drum Fills on Bars 4, 8, 12, 16">Fill Zones</button>
                 <button id="btn-call-resp" class="btn-mode-toggle">Call & Response</button>
                 <button id="btn-bpm-ramp" class="btn-mode-toggle">BPM Ramp Up</button>
+                <button id="btn-survival" class="btn-danger" title="3 Hearts Sudden Death + Speed Escalation">💀 Survival</button>
                 <button id="btn-boss" class="btn-danger">Boss Battle</button>
-                <button id="btn-shop" class="btn-warning">Kit Shop</button>
+                <button id="btn-shop" class="btn-warning">Kit Shop & Crates</button>
+                <button id="btn-records" class="btn-secondary">🏆 Records</button>
 
                 <div class="token-badge">
                     <span>🪙</span> <span id="token-count">0</span>
@@ -101,7 +115,17 @@
             </div>
         </header>
 
-        <div class="visualizer-wrapper">
+        <div class="visualizer-wrapper" id="visualizer-wrapper">
+            <div class="combo-hud" id="combo-hud">
+                <span id="combo-count">0 HIT STREAK</span>
+                <span class="multiplier-pill" id="multiplier-badge">1x</span>
+            </div>
+
+            <div class="survival-hud" id="survival-hud">
+                <span id="survival-hearts">❤️❤️❤️</span>
+                <span id="survival-bars">Bars Survived: 0</span>
+            </div>
+
             <div class="boss-hud-overlay" id="boss-hud">
                 <div style="display: flex; flex-direction: column; gap: 2px;">
                     <span style="font-size: 0.72rem; font-weight: 800; color: #15803d;">PLAYER HP</span>
@@ -111,15 +135,18 @@
                     </div>
                 </div>
 
-                <div style="text-align: center; font-weight: 900; color: #ef4444; font-size: 1.1rem;" id="boss-title">
-                    👹 GROOVE MONSTER
+                <div style="text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px;">
+                    <div style="font-weight: 900; color: #ef4444; font-size: 1.05rem;" id="boss-title">
+                        👺 STAGE 1: METRONOME GOBLIN
+                    </div>
+                    <button id="btn-next-boss" class="btn-warning" style="pointer-events: auto; padding: 2px 8px; font-size: 0.65rem;">Switch Stage ↻</button>
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 2px; align-items: flex-end;">
                     <span style="font-size: 0.72rem; font-weight: 800; color: #b91c1c;">BOSS HP</span>
                     <div class="hp-bar-container">
                         <div class="hp-bar-fill hp-fill-boss" id="boss-hp-bar" style="width: 100%;"></div>
-                        <div class="hp-text" id="boss-hp-text">500 / 500</div>
+                        <div class="hp-text" id="boss-hp-text">300 / 300</div>
                     </div>
                 </div>
             </div>
@@ -163,7 +190,7 @@
             </div>
         </div>
 
-        <div class="status-bar" id="status">Welcome to Drum-a-Bit-tle! Select a pattern or strike drums to play.</div>
+        <div class="status-bar" id="status">Welcome to Drum-a-Bit-tle! Use QWERTY keys (A, S, J, K, U, I, O, E, P) or strike pads to play.</div>
     </div>
 
     <div class="modal-overlay" id="calib-modal">
@@ -185,30 +212,99 @@
     </div>
 
     <div class="modal-overlay" id="shop-modal">
-        <div class="modal">
-            <h2>🪙 Unlockable Kit Sound Packs & Skins</h2>
-            <p style="font-size: 0.85rem; color: #64748b;">Earn Rhythm Tokens by finishing 16-bar grooves and defeating Bosses!</p>
+        <div class="modal" style="max-width: 620px;">
+            <h2>🪙 Kit Shop, Pad Skins & Mystery Crates</h2>
+            <p style="font-size: 0.85rem; color: #64748b;">Earn Rhythm Tokens by hitting combos, finishing grooves, and defeating Bosses!</p>
             
-            <div class="shop-grid">
-                <div class="shop-item active-item" id="shop-acoustic">
-                    <strong style="font-size:0.85rem;">Acoustic Studio Kit</strong>
-                    <span style="font-size:0.7rem; color:#64748b;">Standard Rock Pack</span>
-                    <button class="btn-secondary" style="font-size:0.7rem;" disabled>EQUIPPED</button>
+            <div class="crate-banner">
+                <div>
+                    <strong style="font-size: 0.95rem; color: #7c3aed;">🎁 MYSTERY DRUM CRATE</strong>
+                    <div style="font-size: 0.75rem; color: #475569;">Unlocks a random rare Pad Skin or Bonus Sound Pack!</div>
                 </div>
-                <div class="shop-item" id="shop-808">
-                    <strong style="font-size:0.85rem;">808 Electronic Trap</strong>
-                    <span style="font-size:0.7rem; color:#64748b;">Synth Bass & Snare</span>
-                    <button class="btn-warning" id="btn-buy-808" style="font-size:0.7rem;">Unlock (50 Tokens)</button>
+                <button class="btn-calib" id="btn-open-crate">Open Crate (35 🪙)</button>
+            </div>
+            <div id="crate-result-banner" style="font-size: 0.8rem; font-weight: 800; color: #059669; text-align: center; min-height: 1.2rem;"></div>
+
+            <div style="font-size: 0.78rem; font-weight: 800; color: #334155;">SOUND PACKS</div>
+            <div class="shop-grid" id="sound-pack-grid">
+                <div class="shop-item active-item" data-sound="acoustic">
+                    <strong style="font-size:0.82rem;">Acoustic Studio Kit</strong>
+                    <span style="font-size:0.68rem; color:#64748b;">Standard Rock Pack</span>
+                    <button class="btn-secondary sound-select-btn" data-sound="acoustic" style="font-size:0.7rem;">EQUIPPED</button>
                 </div>
-                <div class="shop-item" id="shop-chiptune">
-                    <strong style="font-size:0.85rem;">Chiptune 8-Bit Kit</strong>
-                    <span style="font-size:0.7rem; color:#64748b;">Retro Game Sounds</span>
-                    <button class="btn-warning" id="btn-buy-chip" style="font-size:0.7rem;">Unlock (100 Tokens)</button>
+                <div class="shop-item" data-sound="808">
+                    <strong style="font-size:0.82rem;">808 Electronic Trap</strong>
+                    <span style="font-size:0.68rem; color:#64748b;">Synth Bass & Snare</span>
+                    <button class="btn-warning sound-select-btn" data-sound="808" data-cost="50" style="font-size:0.7rem;">Unlock (50 🪙)</button>
+                </div>
+                <div class="shop-item" data-sound="chiptune">
+                    <strong style="font-size:0.82rem;">Chiptune 8-Bit Kit</strong>
+                    <span style="font-size:0.68rem; color:#64748b;">Retro Game Sounds</span>
+                    <button class="btn-warning sound-select-btn" data-sound="chiptune" data-cost="100" style="font-size:0.7rem;">Unlock (100 🪙)</button>
+                </div>
+                <div class="shop-item" data-sound="metal">
+                    <strong style="font-size:0.82rem;">Heavy Metal Arena</strong>
+                    <span style="font-size:0.68rem; color:#64748b;">Crate Exclusive / 120 🪙</span>
+                    <button class="btn-warning sound-select-btn" data-sound="metal" data-cost="120" style="font-size:0.7rem;">Unlock (120 🪙)</button>
+                </div>
+                <div class="shop-item" data-sound="lofi">
+                    <strong style="font-size:0.82rem;">Lo-Fi Hip-Hop Vinyl</strong>
+                    <span style="font-size:0.68rem; color:#64748b;">Crate Exclusive / 80 🪙</span>
+                    <button class="btn-warning sound-select-btn" data-sound="lofi" data-cost="80" style="font-size:0.7rem;">Unlock (80 🪙)</button>
+                </div>
+                <div class="shop-item" data-sound="taiko">
+                    <strong style="font-size:0.82rem;">Taiko War Drums</strong>
+                    <span style="font-size:0.68rem; color:#64748b;">Crate Exclusive / 150 🪙</span>
+                    <button class="btn-warning sound-select-btn" data-sound="taiko" data-cost="150" style="font-size:0.7rem;">Unlock (150 🪙)</button>
                 </div>
             </div>
 
-            <div style="text-align: right; margin-top: 10px;">
+            <div style="font-size: 0.78rem; font-weight: 800; color: #334155;">PAD VISUAL SKINS</div>
+            <div class="shop-grid" id="skin-pack-grid">
+                <div class="shop-item active-item" data-skin="default">
+                    <strong style="font-size:0.82rem;">Clean Studio White</strong>
+                    <button class="btn-secondary skin-select-btn" data-skin="default" style="font-size:0.7rem;">EQUIPPED</button>
+                </div>
+                <div class="shop-item" data-skin="cyberpunk">
+                    <strong style="font-size:0.82rem;">Neon Cyberpunk</strong>
+                    <button class="btn-warning skin-select-btn" data-skin="cyberpunk" data-cost="60" style="font-size:0.7rem;">Unlock (60 🪙)</button>
+                </div>
+                <div class="shop-item" data-skin="lava">
+                    <strong style="font-size:0.82rem;">Lava Magma Rock</strong>
+                    <button class="btn-warning skin-select-btn" data-skin="lava" data-cost="80" style="font-size:0.7rem;">Unlock (80 🪙)</button>
+                </div>
+                <div class="shop-item" data-skin="matrix">
+                    <strong style="font-size:0.82rem;">Matrix Hacker Green</strong>
+                    <button class="btn-warning skin-select-btn" data-skin="matrix" data-cost="100" style="font-size:0.7rem;">Unlock (100 🪙)</button>
+                </div>
+                <div class="shop-item" data-skin="gold">
+                    <strong style="font-size:0.82rem;">Gold Plated Legend</strong>
+                    <button class="btn-warning skin-select-btn" data-skin="gold" data-cost="150" style="font-size:0.7rem;">Unlock (150 🪙)</button>
+                </div>
+            </div>
+
+            <div style="text-align: right; margin-top: 6px;">
                 <button class="btn-secondary" id="btn-shop-close">Close Shop</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="records-modal">
+        <div class="modal">
+            <h2>🏆 Drummer Career & High Scores</h2>
+            <div class="records-summary">
+                <div><strong>Current Rank:</strong> <span id="rec-rank">Air Drummer</span></div>
+                <div><strong>Total Tokens Earned:</strong> <span id="rec-tokens">0</span> 🪙</div>
+                <div><strong>Highest Hit Combo:</strong> <span id="rec-combo">0</span> hits</div>
+                <div><strong>Best Survival Streak:</strong> <span id="rec-survival">0</span> bars</div>
+                <div><strong>Bosses Defeated:</strong> <span id="rec-bosses">0</span></div>
+            </div>
+            <div style="font-size: 0.78rem; font-weight: 800; color: #334155;">BEST ACCURACY BY GROOVE</div>
+            <div id="rec-song-list" style="max-height: 180px; overflow-y: auto; font-size: 0.78rem; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px; background: #f8fafc;">
+                No scored runs recorded yet. Play in Game Mode to log records!
+            </div>
+            <div style="text-align: right;">
+                <button class="btn-secondary" id="btn-records-close">Close</button>
             </div>
         </div>
     </div>
