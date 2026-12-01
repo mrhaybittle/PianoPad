@@ -19,7 +19,8 @@ function loadSavedRecords() {
         bestCombo: 0,
         bestSurvivalBars: 0,
         bossesDefeated: 0,
-        bestScores: {}
+        bestScores: {},
+        isKitCalibrated: false
     };
 }
 
@@ -29,6 +30,7 @@ export const state = {
     audioCtx: null,
     midiMapping: {},
     customComposedHits: [],
+    composeSubdivisions: 16, // Switches to 32 when recording performance
     activeSongTimeline: [],
     activeSongKey: "Beginner #1 - Individual Kit Parts",
     activeConfig: ONE_BAR_PATTERNS["Beginner #1 - Individual Kit Parts"],
@@ -87,6 +89,7 @@ export const state = {
 
     gameStats: { perfect: 0, earlyLate: 0, miss: 0 },
     isCalibrating: false,
+    isKitCalibrated: Boolean(saved.isKitCalibrated || localStorage.getItem('drumabittle_calibrated') === 'true'),
     calibIndex: 0,
     dragSource: null,
     hoverSlot: -1
@@ -104,7 +107,8 @@ export function saveRecords() {
             bestCombo: state.bestCombo,
             bestSurvivalBars: state.bestSurvivalBars,
             bossesDefeated: state.bossesDefeated,
-            bestScores: state.bestScores
+            bestScores: state.bestScores,
+            isKitCalibrated: state.isKitCalibrated
         }));
     } catch (e) {
         console.warn('Could not save records:', e);
