@@ -68,7 +68,7 @@
                     </optgroup>
                 </select>
 
-                <div class="speed-control">
+                <div class="speed-control" id="speed-control-box">
                     <label for="speed-slider">Tempo: <span id="speed-label">100 BPM</span></label>
                     <input type="range" id="speed-slider" min="40" max="240" value="100" step="2">
                 </div>
@@ -202,9 +202,10 @@
             <!-- ANIMATED DRUMMER WIDGET (Bottom Right) -->
             <div id="drummer-widget">
                 <div class="char-switcher">
-                    <button type="button" class="char-btn active" onclick="setCharacter('80s-male', this)">80s Rocker</button>
+                    <button type="button" class="char-btn active" onclick="setCharacter('80s-male', this)">80s Rock</button>
                     <button type="button" class="char-btn" onclick="setCharacter('80s-female', this)">80s Glam</button>
                     <button type="button" class="char-btn" onclick="setCharacter('70s-funk', this)">70s Funk</button>
+                    <button type="button" class="char-btn" onclick="setCharacter('bono', this)" title="Unlocks up to 500 BPM!">⚡ Bono</button>
                 </div>
 
                 <svg id="drummer-svg" viewBox="0 0 330 280" xmlns="http://www.w3.org/2000/svg">
@@ -240,7 +241,7 @@
 
                     <!-- LAYER 2: TORSO & HEAD -->
                     <g id="torso-group">
-                        <!-- 80s MALE -->
+                        <!-- 1. 80s MALE -->
                         <g id="char-80s-male">
                             <path d="M131 64 Q118 96 126 122 L204 122 Q212 96 199 64 Z" fill="#4a2e16" class="ink"/>
                             <path d="M126 95 L120 116 M204 95 L210 116" stroke="#29180a" stroke-width="2"/>
@@ -268,7 +269,7 @@
                             <path d="M154 91 Q165 100 176 91 Z" fill="#ffffff" class="ink-thin"/>
                         </g>
 
-                        <!-- 80s FEMALE -->
+                        <!-- 2. 80s FEMALE -->
                         <g id="char-80s-female" style="display:none;">
                             <path d="M124 118 Q102 86 120 52 Q135 28 165 33 Q195 28 210 52 Q228 86 206 118 Z" fill="#ec4899" class="ink"/>
                             <path d="M130 50 Q148 30 165 42 Q182 30 200 50" fill="none" stroke="#06b6d4" stroke-width="6" stroke-linecap="round"/>
@@ -294,7 +295,7 @@
                             <path d="M155 90 Q165 98 175 90 Z" fill="#ffffff" class="ink-thin"/>
                         </g>
 
-                        <!-- 70s FUNK -->
+                        <!-- 3. 70s FUNK -->
                         <g id="char-70s-funk" style="display:none;">
                             <circle cx="165" cy="66" r="36" fill="#271c19" class="ink"/>
                             <path d="M135 54 Q142 36 165 34 Q188 36 195 54" fill="none" stroke="#44332d" stroke-width="3" stroke-linecap="round"/>
@@ -314,40 +315,86 @@
                             <path d="M153 89 Q165 84 177 89" fill="none" stroke="#18181b" stroke-width="2.8" stroke-linecap="round"/>
                             <path d="M155 92 Q165 100 175 92 Z" fill="#ffffff" class="ink-thin"/>
                         </g>
+
+                        <!-- 4. BONO (Black Polo Shirt, Glasses, Receding Spiky Salt-and-Pepper Hair) -->
+                        <g id="char-bono" style="display:none;">
+                            <!-- Black Polo Shirt Torso -->
+                            <path d="M137 110 L193 110 L189 176 L141 176 Z" fill="#1e293b" class="ink"/>
+                            <!-- Subtle Polo Seam Highlights -->
+                            <line x1="145" y1="112" x2="145" y2="174" stroke="#334155" stroke-width="1.5"/>
+                            <line x1="185" y1="112" x2="185" y2="174" stroke="#334155" stroke-width="1.5"/>
+                            <!-- Polo Collar & Button Placket -->
+                            <polygon points="154,110 165,121 148,123" fill="#0f172a" class="ink-thin"/>
+                            <polygon points="176,110 165,121 182,123" fill="#0f172a" class="ink-thin"/>
+                            <rect x="162.5" y="120" width="5" height="18" rx="1" fill="#0f172a" class="ink-thin"/>
+                            <circle cx="165" cy="126" r="1.2" fill="#94a3b8"/>
+                            <circle cx="165" cy="133" r="1.2" fill="#94a3b8"/>
+                            <!-- Neck -->
+                            <rect x="156" y="96" width="18" height="18" rx="4" fill="#e5a97e" class="ink"/>
+                            <path d="M156 102 Q165 108 174 102" fill="#c98b60"/>
+                            <!-- Ears -->
+                            <ellipse cx="141" cy="80" rx="3.5" ry="6" fill="#e5a97e" class="ink-thin"/>
+                            <ellipse cx="189" cy="80" rx="3.5" ry="6" fill="#e5a97e" class="ink-thin"/>
+                            <!-- Head (High Forehead / Oval Face) -->
+                            <path d="M143 60 Q143 44 165 44 Q187 44 187 60 L187 78 Q187 104 165 104 Q143 104 143 78 Z" fill="#e5a97e" class="ink"/>
+                            <!-- Receding Thinning Top & Spiky Salt-and-Pepper Sides -->
+                            <!-- Side spikes (salt & pepper) -->
+                            <path d="M142 74 L138 64 L142 62 L139 54 L145 54 L145 48 L150 51" fill="none" stroke="#27272a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M188 74 L192 64 L188 62 L191 54 L185 54 L185 48 L180 51" fill="none" stroke="#27272a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                            <!-- Grey/Silver Temple Highlights -->
+                            <line x1="141" y1="68" x2="139" y2="62" stroke="#9ca3af" stroke-width="1.8" stroke-linecap="round"/>
+                            <line x1="189" y1="68" x2="191" y2="62" stroke="#9ca3af" stroke-width="1.8" stroke-linecap="round"/>
+                            <!-- Thin Spiky Crown Hair (Receding Hairline) -->
+                            <path d="M153 46 L156 40 L160 45 L165 39 L170 45 L174 40 L177 46" fill="none" stroke="#27272a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M159 45 L162 41 M168 45 L171 41" stroke="#9ca3af" stroke-width="1.3" stroke-linecap="round"/>
+                            <!-- Eyebrows -->
+                            <path d="M148 69 Q154 67 160 69" fill="none" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+                            <path d="M170 69 Q176 67 182 69" fill="none" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+                            <!-- Eyes -->
+                            <ellipse cx="154" cy="76" rx="4" ry="3" fill="#ffffff"/>
+                            <circle cx="154" cy="76" r="2.2" fill="#271c19"/>
+                            <ellipse cx="176" cy="76" rx="4" ry="3" fill="#ffffff"/>
+                            <circle cx="176" cy="76" r="2.2" fill="#271c19"/>
+                            <!-- Rectangular Black-Rimmed Glasses -->
+                            <rect x="145" y="71" width="18" height="11" rx="2.5" fill="rgba(255,255,255,0.12)" stroke="#09090b" stroke-width="2.2"/>
+                            <rect x="167" y="71" width="18" height="11" rx="2.5" fill="rgba(255,255,255,0.12)" stroke="#09090b" stroke-width="2.2"/>
+                            <line x1="163" y1="75" x2="167" y2="75" stroke="#09090b" stroke-width="2.2"/>
+                            <line x1="142" y1="74" x2="145" y2="74" stroke="#09090b" stroke-width="2"/>
+                            <line x1="185" y1="74" x2="188" y2="74" stroke="#09090b" stroke-width="2"/>
+                            <!-- Nose & Friendly Smile Lines -->
+                            <path d="M165 76 L163 85 L168 85" fill="none" stroke="#b87a52" stroke-width="1.6" stroke-linecap="round"/>
+                            <path d="M151 87 Q149 91 152 94" fill="none" stroke="#c98b60" stroke-width="1.3" stroke-linecap="round"/>
+                            <path d="M179 87 Q181 91 178 94" fill="none" stroke="#c98b60" stroke-width="1.3" stroke-linecap="round"/>
+                            <path d="M154 90 Q165 97 176 90" fill="none" stroke="#18181b" stroke-width="2.2" stroke-linecap="round"/>
+                        </g>
                     </g>
 
                     <!-- LAYER 3: ARMS & STICKS (SHOULDERS PERMANENTLY ANCHORED) -->
-<g id="layer-arms">
-    <!-- VIEWER-LEFT ARM (Drummer's Left Arm -> Ride, Tom 2, Floor Tom 3) -->
-    <g id="arm-viewer-left">
-        <!-- Upper Arm + Forearm -->
-        <path id="skin-arm-left" d="M138 114 L112 134 L106 106" fill="none" stroke="#f6c39c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-        <!-- Wristband -->
-        <circle id="wrist-left" cx="106" cy="106" r="5.5" fill="#06b6d4" class="ink-thin"/>
-        <!-- Drumstick -->
-        <line id="stick-left" x1="106" y1="106" x2="122" y2="66" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
-        <circle id="tip-left" cx="122" cy="66" r="2.8" fill="#92400e"/>
-    </g>
+                    <g id="layer-arms">
+                        <!-- VIEWER-LEFT ARM -->
+                        <g id="arm-viewer-left">
+                            <path id="skin-arm-left" d="M138 114 L110 132 L102 104" fill="none" stroke="#f6c39c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+                            <circle id="wrist-left" cx="102" cy="104" r="5.5" fill="#06b6d4" class="ink-thin"/>
+                            <line id="stick-left" x1="102" y1="104" x2="120" y2="66" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
+                            <circle id="tip-left" cx="120" cy="66" r="2.8" fill="#92400e"/>
+                        </g>
 
-    <!-- VIEWER-RIGHT ARM (Drummer's Right Arm -> Hi-Hat, Crash, Snare, Tom 1) -->
-    <g id="arm-viewer-right">
-        <!-- Upper Arm + Forearm -->
-        <path id="skin-arm-right" d="M192 114 L218 134 L224 106" fill="none" stroke="#f6c39c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-        <!-- Wristband -->
-        <circle id="wrist-right" cx="224" cy="106" r="5.5" fill="#06b6d4" class="ink-thin"/>
-        <!-- Drumstick -->
-        <line id="stick-right" x1="224" y1="106" x2="208" y2="66" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
-        <circle id="tip-right" cx="208" cy="66" r="2.8" fill="#92400e"/>
-    </g>
+                        <!-- VIEWER-RIGHT ARM -->
+                        <g id="arm-viewer-right">
+                            <path id="skin-arm-right" d="M192 114 L220 132 L228 104" fill="none" stroke="#f6c39c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+                            <circle id="wrist-right" cx="228" cy="104" r="5.5" fill="#06b6d4" class="ink-thin"/>
+                            <line id="stick-right" x1="228" y1="104" x2="210" y2="66" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
+                            <circle id="tip-right" cx="210" cy="66" r="2.8" fill="#92400e"/>
+                        </g>
 
-    <!-- COUNT-IN STICK CLICK SPARK -->
-    <g id="countin-spark">
-        <line x1="165" y1="54" x2="165" y2="42" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-        <line x1="152" y1="60" x2="142" y2="52" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-        <line x1="178" y1="60" x2="188" y2="52" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-        <text x="165" y="37" text-anchor="middle" font-family="Impact, sans-serif" font-size="13" fill="#eab308" stroke="#18181b" stroke-width="0.7">CLICK!</text>
-    </g>
-</g>
+                        <!-- COUNT-IN STICK CLICK SPARK -->
+                        <g id="countin-spark">
+                            <line x1="165" y1="54" x2="165" y2="42" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+                            <line x1="152" y1="60" x2="142" y2="52" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+                            <line x1="178" y1="60" x2="188" y2="52" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+                            <text x="165" y="37" text-anchor="middle" font-family="Impact, sans-serif" font-size="13" fill="#eab308" stroke="#18181b" stroke-width="0.7">CLICK!</text>
+                        </g>
+                    </g>
 
                     <!-- LAYER 4: DRUM KIT (AUDIENCE VIEW + FIXED STANDS) -->
                     <g id="layer-drumkit">
@@ -437,17 +484,16 @@
         <div class="status-bar" id="status">Welcome to Drum-a-Bit-tle! Use QWERTY keys (A, S, J, K, U, I, O, E, P) or strike pads to play.</div>
     </div>
 
+    <!-- MODALS (UNCHANGED) -->
     <div class="modal-overlay" id="calib-modal">
         <div class="modal">
             <h2>Calibrate Drum Kit MIDI</h2>
             <p style="font-size: 0.85rem; color: #64748b;">Strike the corresponding trigger on your electronic drum kit to map its MIDI signal.</p>
-            
             <div class="calib-step-box">
                 <div id="calib-icon-wrapper"></div>
                 <div id="calib-target-name" style="font-size: 1.2rem; font-weight: 800; color: #1e293b;">Kick Drum</div>
                 <div style="font-size: 0.8rem; color: #0284c7; font-weight: 600;">Waiting for MIDI Input Signal...</div>
             </div>
-
             <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span id="calib-progress" style="font-size: 0.8rem; font-weight: 700; color: #64748b;">Part 1 of 10</span>
                 <button class="btn-secondary" id="btn-calib-cancel">Cancel</button>
@@ -459,7 +505,6 @@
         <div class="modal" style="max-width: 620px;">
             <h2>🪙 Kit Shop, Pad Skins & Mystery Crates</h2>
             <p style="font-size: 0.85rem; color: #64748b;">Earn Rhythm Tokens by hitting combos, finishing grooves, and defeating Bosses!</p>
-            
             <div class="crate-banner">
                 <div>
                     <strong style="font-size: 0.95rem; color: #7c3aed;">🎁 MYSTERY DRUM CRATE</strong>
@@ -468,7 +513,6 @@
                 <button class="btn-calib" id="btn-open-crate">Open Crate (35 🪙)</button>
             </div>
             <div id="crate-result-banner" style="font-size: 0.8rem; font-weight: 800; color: #059669; text-align: center; min-height: 1.2rem;"></div>
-
             <div style="font-size: 0.78rem; font-weight: 800; color: #334155;">SOUND PACKS</div>
             <div class="shop-grid" id="sound-pack-grid">
                 <div class="shop-item active-item" data-sound="kit1">
@@ -507,7 +551,6 @@
                     <button class="btn-warning sound-select-btn" data-sound="taiko" data-cost="150" style="font-size:0.7rem;">Unlock (150 🪙)</button>
                 </div>
             </div>
-
             <div style="font-size: 0.78rem; font-weight: 800; color: #334155;">PAD VISUAL SKINS</div>
             <div class="shop-grid" id="skin-pack-grid">
                 <div class="shop-item active-item" data-skin="default">
@@ -531,7 +574,6 @@
                     <button class="btn-warning skin-select-btn" data-skin="gold" data-cost="150" style="font-size:0.7rem;">Unlock (150 🪙)</button>
                 </div>
             </div>
-
             <div style="text-align: right; margin-top: 6px;">
                 <button class="btn-secondary" id="btn-shop-close">Close Shop</button>
             </div>
@@ -562,7 +604,6 @@
         <div class="modal" style="text-align: center;">
             <h2 id="modal-result-title">Game Performance Summary</h2>
             <p id="game-summary-text" style="font-size: 0.95rem; color: #334155; font-weight: 600;"></p>
-            
             <div class="bar-chart-wrapper">
                 <div class="stacked-bar">
                     <div id="bar-red" class="bar-part-red"></div>
@@ -570,13 +611,11 @@
                     <div id="bar-green" class="bar-part-green"></div>
                 </div>
             </div>
-
             <div style="display: flex; justify-content: center; gap: 14px; font-size: 0.78rem; font-weight: 600;">
                 <span style="color: #22c55e;">● Perfect</span>
                 <span style="color: #f97316;">● Early/Late</span>
                 <span style="color: #ef4444;">● Missed</span>
             </div>
-
             <div style="display: flex; justify-content: center; gap: 10px; margin-top: 10px;">
                 <button class="btn-success" id="btn-game-results-close">Continue Practice</button>
             </div>
@@ -585,223 +624,253 @@
 
     <script type="module" src="js/main.js"></script>
 
-    <!-- DRUMMER ANIMATION & AUTO-SYNC CONTROLLER -->
+    <!-- DRUMMER ANIMATION, BONO 500 BPM UNLOCK & AUTO-SYNC -->
     <script>
-  (function() {
-    const legViewerLeft  = document.getElementById('leg-viewer-left');
-    const legViewerRight = document.getElementById('leg-viewer-right');
-    const torso          = document.getElementById('torso-group');
-    const hhTop          = document.getElementById('hh-top-cymbal');
-    const countInSpark   = document.getElementById('countin-spark');
+      (function() {
+        const legViewerLeft  = document.getElementById('leg-viewer-left');
+        const legViewerRight = document.getElementById('leg-viewer-right');
+        const torso          = document.getElementById('torso-group');
+        const hhTop          = document.getElementById('hh-top-cymbal');
+        const countInSpark   = document.getElementById('countin-spark');
 
-    // Direct Joint Rigging (Shoulders stay locked at Left: 138,114 | Right: 192,114)
-    const leftRig = {
-      path:  document.getElementById('skin-arm-left'),
-      wrist: document.getElementById('wrist-left'),
-      stick: document.getElementById('stick-left'),
-      tip:   document.getElementById('tip-left'),
-      shoulder: { x: 138, y: 114 }
-    };
+        const leftRig = {
+          path:  document.getElementById('skin-arm-left'),
+          wrist: document.getElementById('wrist-left'),
+          stick: document.getElementById('stick-left'),
+          tip:   document.getElementById('tip-left'),
+          shoulder: { x: 138, y: 114 }
+        };
 
-    const rightRig = {
-      path:  document.getElementById('skin-arm-right'),
-      wrist: document.getElementById('wrist-right'),
-      stick: document.getElementById('stick-right'),
-      tip:   document.getElementById('tip-right'),
-      shoulder: { x: 192, y: 114 }
-    };
+        const rightRig = {
+          path:  document.getElementById('skin-arm-right'),
+          wrist: document.getElementById('wrist-right'),
+          stick: document.getElementById('stick-right'),
+          tip:   document.getElementById('tip-right'),
+          shoulder: { x: 192, y: 114 }
+        };
 
-    function setArmPose(rig, elbowX, elbowY, handX, handY, tipX, tipY) {
-      rig.path.setAttribute('d', `M${rig.shoulder.x} ${rig.shoulder.y} L${elbowX} ${elbowY} L${handX} ${handY}`);
-      rig.wrist.setAttribute('cx', handX);
-      rig.wrist.setAttribute('cy', handY);
-      rig.stick.setAttribute('x1', handX);
-      rig.stick.setAttribute('y1', handY);
-      rig.stick.setAttribute('x2', tipX);
-      rig.stick.setAttribute('y2', tipY);
-      rig.tip.setAttribute('cx', tipX);
-      rig.tip.setAttribute('cy', tipY);
-    }
+        function setArmPose(rig, elbowX, elbowY, handX, handY, tipX, tipY) {
+          rig.path.setAttribute('d', `M${rig.shoulder.x} ${rig.shoulder.y} L${elbowX} ${elbowY} L${handX} ${handY}`);
+          rig.wrist.setAttribute('cx', handX);
+          rig.wrist.setAttribute('cy', handY);
+          rig.stick.setAttribute('x1', handX);
+          rig.stick.setAttribute('y1', handY);
+          rig.stick.setAttribute('x2', tipX);
+          rig.stick.setAttribute('y2', tipY);
+          rig.tip.setAttribute('cx', tipX);
+          rig.tip.setAttribute('cy', tipY);
+        }
 
-    let resetTimerLeft, resetTimerRight;
+        let resetTimerLeft, resetTimerRight;
 
-    // Ready Poses (Sticks held up naturally at sides)
-    function resetViewerLeftArm()  { setArmPose(leftRig,  110, 132, 102, 104, 120, 66); }
-    function resetViewerRightArm() { setArmPose(rightRig, 220, 132, 228, 104, 210, 66); }
+        function resetViewerLeftArm()  { setArmPose(leftRig,  110, 132, 102, 104, 120, 66); }
+        function resetViewerRightArm() { setArmPose(rightRig, 220, 132, 228, 104, 210, 66); }
 
-    // Initialize ready pose
-    resetViewerLeftArm();
-    resetViewerRightArm();
-
-    // COUNT-IN: Sticks cross & tap together in front of chest/chin
-    window.playCountIn = function() {
-      clearTimeout(resetTimerLeft);
-      clearTimeout(resetTimerRight);
-
-      setArmPose(leftRig,  118, 132, 144, 102, 170, 64);
-      setArmPose(rightRig, 212, 132, 186, 102, 160, 64);
-      torso.style.transform      = 'translateY(-3px)';
-      countInSpark.style.opacity = '1';
-
-      setTimeout(() => {
         resetViewerLeftArm();
         resetViewerRightArm();
-        torso.style.transform      = 'translateY(0)';
-        countInSpark.style.opacity = '0';
-      }, 160);
-    };
 
-    // MIDI NOTE SYNC (Exact stick-tip placement on every drum & cymbal)
-    window.triggerDrumHit = function(midiNote) {
-      torso.style.transform = 'translateY(2px)';
-      setTimeout(() => torso.style.transform = 'translateY(0)', 80);
-
-      switch (midiNote) {
-        case 36: // KICK
-          legViewerLeft.style.transform = 'translateY(6px)';
-          bounceElement('head-kick', 1.07, 0);
-          setTimeout(() => legViewerLeft.style.transform = 'translateY(0)', 110);
-          break;
-
-        case 38: // SNARE (Green drum at x:212, y:172)
-          clearTimeout(resetTimerRight);
-          setArmPose(rightRig, 226, 136, 224, 152, 212, 170);
-          bounceElement('head-snare', 1.08, 0);
-          resetTimerRight = setTimeout(resetViewerRightArm, 140);
-          break;
-
-        case 46: // OPEN HI-HAT (Purple cymbal at x:262, y:141)
-          clearTimeout(resetTimerRight);
-          hhTop.setAttribute('cy', '141');
-          setArmPose(rightRig, 226, 126, 244, 128, 260, 141);
-          bounceElement('cymbal-hh', 1.06, 4);
-          resetTimerRight = setTimeout(resetViewerRightArm, 140);
-          break;
-
-        case 44: // CLOSED HI-HAT PEDAL
-          hhTop.setAttribute('cy', '147');
-          legViewerRight.style.transform = 'translateY(6px)';
-          bounceElement('cymbal-hh', 1.03, 0);
-          setTimeout(() => legViewerRight.style.transform = 'translateY(0)', 110);
-          break;
-
-        case 49: // CRASH CYMBAL (Cyan cymbal at x:236, y:104)
-          clearTimeout(resetTimerRight);
-          setArmPose(rightRig, 224, 114, 232, 92, 236, 103);
-          bounceElement('cymbal-crash', 1.09, 8);
-          resetTimerRight = setTimeout(resetViewerRightArm, 150);
-          break;
-
-        case 48: // TOM 1 (Gold tom at x:184, y:138)
-          clearTimeout(resetTimerRight);
-          setArmPose(rightRig, 216, 128, 200, 124, 184, 136);
-          bounceElement('head-tom1', 1.08, 0);
-          resetTimerRight = setTimeout(resetViewerRightArm, 140);
-          break;
-
-        case 47: // TOM 2 (Amber tom at x:146, y:136)
+        window.playCountIn = function() {
           clearTimeout(resetTimerLeft);
-          setArmPose(leftRig, 114, 128, 130, 124, 146, 135);
-          bounceElement('head-tom2', 1.08, 0);
-          resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
-          break;
+          clearTimeout(resetTimerRight);
 
-        case 43: // TOM 3 / FLOOR TOM (Orange tom at x:112, y:168)
-          clearTimeout(resetTimerLeft);
-          setArmPose(leftRig, 104, 136, 104, 148, 112, 166);
-          bounceElement('head-tom3', 1.08, 0);
-          resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
-          break;
+          setArmPose(leftRig,  118, 132, 144, 102, 170, 64);
+          setArmPose(rightRig, 212, 132, 186, 102, 160, 64);
+          torso.style.transform      = 'translateY(-3px)';
+          countInSpark.style.opacity = '1';
 
-        case 51: // RIDE CYMBAL (Blue cymbal at x:86, y:108)
-          clearTimeout(resetTimerLeft);
-          setArmPose(leftRig, 108, 118, 98, 96, 86, 107);
-          bounceElement('cymbal-ride', 1.08, -7);
-          resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
-          break;
-      }
-    };
+          setTimeout(() => {
+            resetViewerLeftArm();
+            resetViewerRightArm();
+            torso.style.transform      = 'translateY(0)';
+            countInSpark.style.opacity = '0';
+          }, 160);
+        };
 
-    function bounceElement(id, scale, tilt) {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.style.transform = `scale(${scale}) rotate(${tilt}deg)`;
-      setTimeout(() => el.style.transform = 'scale(1) rotate(0deg)', 95);
-    }
+        window.triggerDrumHit = function(midiNote) {
+          torso.style.transform = 'translateY(2px)';
+          setTimeout(() => torso.style.transform = 'translateY(0)', 80);
 
-    // CHARACTER SWITCHER
-    window.setCharacter = function(charId, btn) {
-      document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('active'));
-      if (btn) btn.classList.add('active');
+          switch (midiNote) {
+            case 36: // KICK
+              legViewerLeft.style.transform = 'translateY(6px)';
+              bounceElement('head-kick', 1.07, 0);
+              setTimeout(() => legViewerLeft.style.transform = 'translateY(0)', 110);
+              break;
+            case 38: // SNARE
+              clearTimeout(resetTimerRight);
+              setArmPose(rightRig, 226, 136, 224, 152, 212, 170);
+              bounceElement('head-snare', 1.08, 0);
+              resetTimerRight = setTimeout(resetViewerRightArm, 140);
+              break;
+            case 46: // OPEN HI-HAT
+              clearTimeout(resetTimerRight);
+              hhTop.setAttribute('cy', '141');
+              setArmPose(rightRig, 226, 126, 244, 128, 260, 141);
+              bounceElement('cymbal-hh', 1.06, 4);
+              resetTimerRight = setTimeout(resetViewerRightArm, 140);
+              break;
+            case 44: // CLOSED HI-HAT PEDAL
+              hhTop.setAttribute('cy', '147');
+              legViewerRight.style.transform = 'translateY(6px)';
+              bounceElement('cymbal-hh', 1.03, 0);
+              setTimeout(() => legViewerRight.style.transform = 'translateY(0)', 110);
+              break;
+            case 49: // CRASH CYMBAL
+              clearTimeout(resetTimerRight);
+              setArmPose(rightRig, 224, 114, 232, 92, 236, 103);
+              bounceElement('cymbal-crash', 1.09, 8);
+              resetTimerRight = setTimeout(resetViewerRightArm, 150);
+              break;
+            case 48: // TOM 1
+              clearTimeout(resetTimerRight);
+              setArmPose(rightRig, 216, 128, 200, 124, 184, 136);
+              bounceElement('head-tom1', 1.08, 0);
+              resetTimerRight = setTimeout(resetViewerRightArm, 140);
+              break;
+            case 47: // TOM 2
+              clearTimeout(resetTimerLeft);
+              setArmPose(leftRig, 114, 128, 130, 124, 146, 135);
+              bounceElement('head-tom2', 1.08, 0);
+              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+              break;
+            case 43: // TOM 3 / FLOOR TOM
+              clearTimeout(resetTimerLeft);
+              setArmPose(leftRig, 104, 136, 104, 148, 112, 166);
+              bounceElement('head-tom3', 1.08, 0);
+              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+              break;
+            case 51: // RIDE CYMBAL
+              clearTimeout(resetTimerLeft);
+              setArmPose(leftRig, 108, 118, 98, 96, 86, 107);
+              bounceElement('cymbal-ride', 1.08, -7);
+              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+              break;
+          }
+        };
 
-      document.getElementById('char-80s-male').style.display   = charId === '80s-male' ? 'inline' : 'none';
-      document.getElementById('char-80s-female').style.display = charId === '80s-female' ? 'inline' : 'none';
-      document.getElementById('char-70s-funk').style.display   = charId === '70s-funk' ? 'inline' : 'none';
+        function bounceElement(id, scale, tilt) {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.style.transform = `scale(${scale}) rotate(${tilt}deg)`;
+          setTimeout(() => el.style.transform = 'scale(1) rotate(0deg)', 95);
+        }
 
-      const pantsL = document.getElementById('pants-left');
-      const pantsR = document.getElementById('pants-right');
+        // CHARACTER SWITCHER + BONO 500 BPM TEMPO UNLOCK
+        window.setCharacter = function(charId, btn) {
+          document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('active'));
+          if (btn) btn.classList.add('active');
 
-      if (charId === '70s-funk') {
-        leftRig.path.setAttribute('stroke', '#8d5524');
-        rightRig.path.setAttribute('stroke', '#8d5524');
-        pantsL.setAttribute('fill', '#7c3aed');
-        pantsR.setAttribute('fill', '#7c3aed');
-      } else if (charId === '80s-female') {
-        leftRig.path.setAttribute('stroke', '#f6c39c');
-        rightRig.path.setAttribute('stroke', '#f6c39c');
-        pantsL.setAttribute('fill', '#a3e635');
-        pantsR.setAttribute('fill', '#a3e635');
-      } else {
-        leftRig.path.setAttribute('stroke', '#f6c39c');
-        rightRig.path.setAttribute('stroke', '#f6c39c');
-        pantsL.setAttribute('fill', 'url(#zebra-pat)');
-        pantsR.setAttribute('fill', 'url(#zebra-pat)');
-      }
-    };
+          document.getElementById('char-80s-male').style.display   = charId === '80s-male' ? 'inline' : 'none';
+          document.getElementById('char-80s-female').style.display = charId === '80s-female' ? 'inline' : 'none';
+          document.getElementById('char-70s-funk').style.display   = charId === '70s-funk' ? 'inline' : 'none';
+          document.getElementById('char-bono').style.display       = charId === 'bono' ? 'inline' : 'none';
 
-    // AUTO-SYNC WITH EXISTING DRUM-A-BIT-TLE PADS & COUNT-IN
-    const padMidiMap = {
-      'pad-kick': 36,
-      'pad-snare': 38,
-      'pad-floorTom': 43,
-      'pad-tom3': 43,
-      'pad-hiHatPedal': 44,
-      'pad-openHiHat': 46,
-      'pad-closedHiHat': 44,
-      'pad-tom2': 47,
-      'pad-tom1': 48,
-      'pad-crash': 49,
-      'pad-ride': 51
-    };
+          const pantsL      = document.getElementById('pants-left');
+          const pantsR      = document.getElementById('pants-right');
+          const wristL      = document.getElementById('wrist-left');
+          const wristR      = document.getElementById('wrist-right');
+          const speedSlider = document.getElementById('speed-slider');
+          const speedBox    = document.getElementById('speed-control-box');
+          const statusEl    = document.getElementById('status');
 
-    const drumStage = document.getElementById('drum-stage');
-    if (drumStage) {
-      const padObserver = new MutationObserver((mutations) => {
-        for (const m of mutations) {
-          if (m.type === 'attributes' && m.attributeName === 'class') {
-            const target = m.target;
-            if (target.classList.contains('active') && padMidiMap[target.id]) {
-              window.triggerDrumHit(padMidiMap[target.id]);
+          if (charId === 'bono') {
+            leftRig.path.setAttribute('stroke', '#e5a97e');
+            rightRig.path.setAttribute('stroke', '#e5a97e');
+            pantsL.setAttribute('fill', '#64748b'); // Grey trousers
+            pantsR.setAttribute('fill', '#64748b');
+            wristL.setAttribute('fill', '#1e293b'); // Black polo sleeve cuffs
+            wristR.setAttribute('fill', '#1e293b');
+
+            // Unlock 500 BPM range!
+            if (speedSlider) {
+              speedSlider.max = '500';
+              if (speedBox) {
+                speedBox.style.borderColor = '#f59e0b';
+                speedBox.style.backgroundColor = '#fffbeb';
+              }
+              if (statusEl) {
+                statusEl.textContent = '⚡ BONO MODE UNLOCKED: Tempo range expanded up to 500 BPM!';
+              }
+            }
+          } else {
+            // Reset max tempo to standard 240 BPM for other drummers
+            if (speedSlider) {
+              speedSlider.max = '240';
+              if (Number(speedSlider.value) > 240) {
+                speedSlider.value = '240';
+                speedSlider.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+              if (speedBox) {
+                speedBox.style.borderColor = '#cbd5e1';
+                speedBox.style.backgroundColor = '#f8fafc';
+              }
+            }
+
+            wristL.setAttribute('fill', '#06b6d4');
+            wristR.setAttribute('fill', '#06b6d4');
+
+            if (charId === '70s-funk') {
+              leftRig.path.setAttribute('stroke', '#8d5524');
+              rightRig.path.setAttribute('stroke', '#8d5524');
+              pantsL.setAttribute('fill', '#7c3aed');
+              pantsR.setAttribute('fill', '#7c3aed');
+            } else if (charId === '80s-female') {
+              leftRig.path.setAttribute('stroke', '#f6c39c');
+              rightRig.path.setAttribute('stroke', '#f6c39c');
+              pantsL.setAttribute('fill', '#a3e635');
+              pantsR.setAttribute('fill', '#a3e635');
+            } else {
+              leftRig.path.setAttribute('stroke', '#f6c39c');
+              rightRig.path.setAttribute('stroke', '#f6c39c');
+              pantsL.setAttribute('fill', 'url(#zebra-pat)');
+              pantsR.setAttribute('fill', 'url(#zebra-pat)');
             }
           }
-        }
-      });
-      padObserver.observe(drumStage, { subtree: true, attributes: true, attributeFilter: ['class'] });
-    }
+        };
 
-    document.getElementById('pill-open')?.addEventListener('click', () => hhTop.setAttribute('cy', '141'));
-    document.getElementById('pill-closed')?.addEventListener('click', () => hhTop.setAttribute('cy', '147'));
+        // AUTO-SYNC WITH EXISTING DRUM-A-BIT-TLE PADS & COUNT-IN
+        const padMidiMap = {
+          'pad-kick': 36,
+          'pad-snare': 38,
+          'pad-floorTom': 43,
+          'pad-tom3': 43,
+          'pad-hiHatPedal': 44,
+          'pad-openHiHat': 46,
+          'pad-closedHiHat': 44,
+          'pad-tom2': 47,
+          'pad-tom1': 48,
+          'pad-crash': 49,
+          'pad-ride': 51
+        };
 
-    const countInEl = document.getElementById('countin-text');
-    if (countInEl) {
-      const countObserver = new MutationObserver(() => {
-        if (countInEl.textContent.trim().length > 0) {
-          window.playCountIn();
+        const drumStage = document.getElementById('drum-stage');
+        if (drumStage) {
+          const padObserver = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+              if (m.type === 'attributes' && m.attributeName === 'class') {
+                const target = m.target;
+                if (target.classList.contains('active') && padMidiMap[target.id]) {
+                  window.triggerDrumHit(padMidiMap[target.id]);
+                }
+              }
+            }
+          });
+          padObserver.observe(drumStage, { subtree: true, attributes: true, attributeFilter: ['class'] });
         }
-      });
-      countObserver.observe(countInEl, { childList: true, characterData: true, subtree: true });
-    }
-  })();
-</script>
+
+        document.getElementById('pill-open')?.addEventListener('click', () => hhTop.setAttribute('cy', '141'));
+        document.getElementById('pill-closed')?.addEventListener('click', () => hhTop.setAttribute('cy', '147'));
+
+        const countInEl = document.getElementById('countin-text');
+        if (countInEl) {
+          const countObserver = new MutationObserver(() => {
+            if (countInEl.textContent.trim().length > 0) {
+              window.playCountIn();
+            }
+          });
+          countObserver.observe(countInEl, { childList: true, characterData: true, subtree: true });
+        }
+      })();
+    </script>
 </body>
 </html>
