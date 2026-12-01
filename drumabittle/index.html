@@ -316,31 +316,38 @@
                         </g>
                     </g>
 
-                    <!-- LAYER 3: ARMS & STICKS (BEHIND DRUMS) -->
-                    <g id="layer-arms">
-                        <g id="arm-viewer-left" style="transform: rotate(-32deg);">
-                            <path id="skin-arm-left" d="M138 114 L114 136 L98 112" fill="none" stroke="#f6c39c" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-                            <path d="M138 114 L114 136 L98 112" fill="none" stroke="#18181b" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.15;"/>
-                            <rect x="92" y="107" width="12" height="9" rx="3" fill="#06b6d4" class="ink-thin"/>
-                            <line x1="98" y1="112" x2="128" y2="58" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
-                            <circle cx="129" cy="56" r="2.8" fill="#92400e"/>
-                        </g>
+                    <!-- LAYER 3: ARMS & STICKS (SHOULDERS PERMANENTLY ANCHORED) -->
+<g id="layer-arms">
+    <!-- VIEWER-LEFT ARM (Drummer's Left Arm -> Ride, Tom 2, Floor Tom 3) -->
+    <g id="arm-viewer-left">
+        <!-- Upper Arm + Forearm -->
+        <path id="skin-arm-left" d="M138 114 L112 134 L106 106" fill="none" stroke="#f6c39c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+        <!-- Wristband -->
+        <circle id="wrist-left" cx="106" cy="106" r="5.5" fill="#06b6d4" class="ink-thin"/>
+        <!-- Drumstick -->
+        <line id="stick-left" x1="106" y1="106" x2="122" y2="66" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
+        <circle id="tip-left" cx="122" cy="66" r="2.8" fill="#92400e"/>
+    </g>
 
-                        <g id="arm-viewer-right" style="transform: rotate(32deg);">
-                            <path id="skin-arm-right" d="M192 114 L216 136 L232 112" fill="none" stroke="#f6c39c" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-                            <path d="M192 114 L216 136 L232 112" fill="none" stroke="#18181b" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.15;"/>
-                            <rect x="226" y="107" width="12" height="9" rx="3" fill="#06b6d4" class="ink-thin"/>
-                            <line x1="232" y1="112" x2="202" y2="58" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
-                            <circle cx="201" cy="56" r="2.8" fill="#92400e"/>
-                        </g>
+    <!-- VIEWER-RIGHT ARM (Drummer's Right Arm -> Hi-Hat, Crash, Snare, Tom 1) -->
+    <g id="arm-viewer-right">
+        <!-- Upper Arm + Forearm -->
+        <path id="skin-arm-right" d="M192 114 L218 134 L224 106" fill="none" stroke="#f6c39c" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+        <!-- Wristband -->
+        <circle id="wrist-right" cx="224" cy="106" r="5.5" fill="#06b6d4" class="ink-thin"/>
+        <!-- Drumstick -->
+        <line id="stick-right" x1="224" y1="106" x2="208" y2="66" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
+        <circle id="tip-right" cx="208" cy="66" r="2.8" fill="#92400e"/>
+    </g>
 
-                        <g id="countin-spark">
-                            <line x1="165" y1="42" x2="165" y2="30" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-                            <line x1="152" y1="48" x2="142" y2="40" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-                            <line x1="178" y1="48" x2="188" y2="40" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-                            <text x="165" y="25" text-anchor="middle" font-family="Impact, sans-serif" font-size="13" fill="#eab308" stroke="#18181b" stroke-width="0.7">CLICK!</text>
-                        </g>
-                    </g>
+    <!-- COUNT-IN STICK CLICK SPARK -->
+    <g id="countin-spark">
+        <line x1="165" y1="54" x2="165" y2="42" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+        <line x1="152" y1="60" x2="142" y2="52" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+        <line x1="178" y1="60" x2="188" y2="52" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+        <text x="165" y="37" text-anchor="middle" font-family="Impact, sans-serif" font-size="13" fill="#eab308" stroke="#18181b" stroke-width="0.7">CLICK!</text>
+    </g>
+</g>
 
                     <!-- LAYER 4: DRUM KIT (AUDIENCE VIEW + FIXED STANDS) -->
                     <g id="layer-drumkit">
@@ -580,181 +587,221 @@
 
     <!-- DRUMMER ANIMATION & AUTO-SYNC CONTROLLER -->
     <script>
-      (function() {
-        const armViewerLeft  = document.getElementById('arm-viewer-left');
-        const armViewerRight = document.getElementById('arm-viewer-right');
-        const legViewerLeft  = document.getElementById('leg-viewer-left');
-        const legViewerRight = document.getElementById('leg-viewer-right');
-        const torso          = document.getElementById('torso-group');
-        const hhTop          = document.getElementById('hh-top-cymbal');
-        const countInSpark   = document.getElementById('countin-spark');
+  (function() {
+    const legViewerLeft  = document.getElementById('leg-viewer-left');
+    const legViewerRight = document.getElementById('leg-viewer-right');
+    const torso          = document.getElementById('torso-group');
+    const hhTop          = document.getElementById('hh-top-cymbal');
+    const countInSpark   = document.getElementById('countin-spark');
 
-        let resetTimerLeft, resetTimerRight;
+    // Direct Joint Rigging (Shoulders stay locked at Left: 138,114 | Right: 192,114)
+    const leftRig = {
+      path:  document.getElementById('skin-arm-left'),
+      wrist: document.getElementById('wrist-left'),
+      stick: document.getElementById('stick-left'),
+      tip:   document.getElementById('tip-left'),
+      shoulder: { x: 138, y: 114 }
+    };
 
-        function resetViewerLeftArm()  { armViewerLeft.style.transform  = 'rotate(-32deg)'; }
-        function resetViewerRightArm() { armViewerRight.style.transform = 'rotate(32deg)'; }
+    const rightRig = {
+      path:  document.getElementById('skin-arm-right'),
+      wrist: document.getElementById('wrist-right'),
+      stick: document.getElementById('stick-right'),
+      tip:   document.getElementById('tip-right'),
+      shoulder: { x: 192, y: 114 }
+    };
 
-        window.playCountIn = function() {
-          clearTimeout(resetTimerLeft);
+    function setArmPose(rig, elbowX, elbowY, handX, handY, tipX, tipY) {
+      rig.path.setAttribute('d', `M${rig.shoulder.x} ${rig.shoulder.y} L${elbowX} ${elbowY} L${handX} ${handY}`);
+      rig.wrist.setAttribute('cx', handX);
+      rig.wrist.setAttribute('cy', handY);
+      rig.stick.setAttribute('x1', handX);
+      rig.stick.setAttribute('y1', handY);
+      rig.stick.setAttribute('x2', tipX);
+      rig.stick.setAttribute('y2', tipY);
+      rig.tip.setAttribute('cx', tipX);
+      rig.tip.setAttribute('cy', tipY);
+    }
+
+    let resetTimerLeft, resetTimerRight;
+
+    // Ready Poses (Sticks held up naturally at sides)
+    function resetViewerLeftArm()  { setArmPose(leftRig,  110, 132, 102, 104, 120, 66); }
+    function resetViewerRightArm() { setArmPose(rightRig, 220, 132, 228, 104, 210, 66); }
+
+    // Initialize ready pose
+    resetViewerLeftArm();
+    resetViewerRightArm();
+
+    // COUNT-IN: Sticks cross & tap together in front of chest/chin
+    window.playCountIn = function() {
+      clearTimeout(resetTimerLeft);
+      clearTimeout(resetTimerRight);
+
+      setArmPose(leftRig,  118, 132, 144, 102, 170, 64);
+      setArmPose(rightRig, 212, 132, 186, 102, 160, 64);
+      torso.style.transform      = 'translateY(-3px)';
+      countInSpark.style.opacity = '1';
+
+      setTimeout(() => {
+        resetViewerLeftArm();
+        resetViewerRightArm();
+        torso.style.transform      = 'translateY(0)';
+        countInSpark.style.opacity = '0';
+      }, 160);
+    };
+
+    // MIDI NOTE SYNC (Exact stick-tip placement on every drum & cymbal)
+    window.triggerDrumHit = function(midiNote) {
+      torso.style.transform = 'translateY(2px)';
+      setTimeout(() => torso.style.transform = 'translateY(0)', 80);
+
+      switch (midiNote) {
+        case 36: // KICK
+          legViewerLeft.style.transform = 'translateY(6px)';
+          bounceElement('head-kick', 1.07, 0);
+          setTimeout(() => legViewerLeft.style.transform = 'translateY(0)', 110);
+          break;
+
+        case 38: // SNARE (Green drum at x:212, y:172)
           clearTimeout(resetTimerRight);
-          armViewerLeft.style.transform  = 'rotate(26deg) translate(16px, -14px)';
-          armViewerRight.style.transform = 'rotate(-26deg) translate(-16px, -14px)';
-          torso.style.transform          = 'translateY(-3px)';
-          countInSpark.style.opacity     = '1';
+          setArmPose(rightRig, 226, 136, 224, 152, 212, 170);
+          bounceElement('head-snare', 1.08, 0);
+          resetTimerRight = setTimeout(resetViewerRightArm, 140);
+          break;
 
-          setTimeout(() => {
-            resetViewerLeftArm();
-            resetViewerRightArm();
-            torso.style.transform      = 'translateY(0)';
-            countInSpark.style.opacity = '0';
-          }, 160);
-        };
+        case 46: // OPEN HI-HAT (Purple cymbal at x:262, y:141)
+          clearTimeout(resetTimerRight);
+          hhTop.setAttribute('cy', '141');
+          setArmPose(rightRig, 226, 126, 244, 128, 260, 141);
+          bounceElement('cymbal-hh', 1.06, 4);
+          resetTimerRight = setTimeout(resetViewerRightArm, 140);
+          break;
 
-        window.triggerDrumHit = function(midiNote) {
-          torso.style.transform = 'translateY(2px)';
-          setTimeout(() => torso.style.transform = 'translateY(0)', 80);
+        case 44: // CLOSED HI-HAT PEDAL
+          hhTop.setAttribute('cy', '147');
+          legViewerRight.style.transform = 'translateY(6px)';
+          bounceElement('cymbal-hh', 1.03, 0);
+          setTimeout(() => legViewerRight.style.transform = 'translateY(0)', 110);
+          break;
 
-          switch (midiNote) {
-            case 36: // KICK
-              legViewerLeft.style.transform = 'translateY(6px)';
-              bounceElement('head-kick', 1.07, 0);
-              setTimeout(() => legViewerLeft.style.transform = 'translateY(0)', 110);
-              break;
-            case 38: // SNARE
-              clearTimeout(resetTimerRight);
-              armViewerRight.style.transform = 'translate(-8px, 28px) rotate(-132deg)';
-              bounceElement('head-snare', 1.08, 0);
-              resetTimerRight = setTimeout(resetViewerRightArm, 140);
-              break;
-            case 46: // OPEN HI-HAT
-              clearTimeout(resetTimerRight);
-              hhTop.setAttribute('cy', '141');
-              armViewerRight.style.transform = 'translate(24px, 14px) rotate(-112deg)';
-              bounceElement('cymbal-hh', 1.06, 4);
-              resetTimerRight = setTimeout(resetViewerRightArm, 140);
-              break;
-            case 44: // CLOSED HI-HAT PEDAL
-              hhTop.setAttribute('cy', '147');
-              legViewerRight.style.transform = 'translateY(6px)';
-              bounceElement('cymbal-hh', 1.03, 0);
-              setTimeout(() => legViewerRight.style.transform = 'translateY(0)', 110);
-              break;
-            case 49: // CRASH CYMBAL
-              clearTimeout(resetTimerRight);
-              armViewerRight.style.transform = 'rotate(8deg) translateX(8px)';
-              bounceElement('cymbal-crash', 1.09, 8);
-              resetTimerRight = setTimeout(resetViewerRightArm, 150);
-              break;
-            case 48: // TOM 1
-              clearTimeout(resetTimerRight);
-              armViewerRight.style.transform = 'translate(-22px, 10px) rotate(-108deg)';
-              bounceElement('head-tom1', 1.08, 0);
-              resetTimerRight = setTimeout(resetViewerRightArm, 140);
-              break;
-            case 47: // TOM 2
-              clearTimeout(resetTimerLeft);
-              armViewerLeft.style.transform = 'translate(22px, 10px) rotate(108deg)';
-              bounceElement('head-tom2', 1.08, 0);
-              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
-              break;
-            case 43: // TOM 3 / FLOOR TOM
-              clearTimeout(resetTimerLeft);
-              armViewerLeft.style.transform = 'translate(-12px, 26px) rotate(130deg)';
-              bounceElement('head-tom3', 1.08, 0);
-              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
-              break;
-            case 51: // RIDE CYMBAL
-              clearTimeout(resetTimerLeft);
-              armViewerLeft.style.transform = 'rotate(-8deg) translateX(-10px)';
-              bounceElement('cymbal-ride', 1.08, -7);
-              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
-              break;
-          }
-        };
+        case 49: // CRASH CYMBAL (Cyan cymbal at x:236, y:104)
+          clearTimeout(resetTimerRight);
+          setArmPose(rightRig, 224, 114, 232, 92, 236, 103);
+          bounceElement('cymbal-crash', 1.09, 8);
+          resetTimerRight = setTimeout(resetViewerRightArm, 150);
+          break;
 
-        function bounceElement(id, scale, tilt) {
-          const el = document.getElementById(id);
-          if (!el) return;
-          el.style.transform = `scale(${scale}) rotate(${tilt}deg)`;
-          setTimeout(() => el.style.transform = 'scale(1) rotate(0deg)', 95);
-        }
+        case 48: // TOM 1 (Gold tom at x:184, y:138)
+          clearTimeout(resetTimerRight);
+          setArmPose(rightRig, 216, 128, 200, 124, 184, 136);
+          bounceElement('head-tom1', 1.08, 0);
+          resetTimerRight = setTimeout(resetViewerRightArm, 140);
+          break;
 
-        window.setCharacter = function(charId, btn) {
-          document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('active'));
-          if (btn) btn.classList.add('active');
+        case 47: // TOM 2 (Amber tom at x:146, y:136)
+          clearTimeout(resetTimerLeft);
+          setArmPose(leftRig, 114, 128, 130, 124, 146, 135);
+          bounceElement('head-tom2', 1.08, 0);
+          resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+          break;
 
-          document.getElementById('char-80s-male').style.display   = charId === '80s-male' ? 'inline' : 'none';
-          document.getElementById('char-80s-female').style.display = charId === '80s-female' ? 'inline' : 'none';
-          document.getElementById('char-70s-funk').style.display   = charId === '70s-funk' ? 'inline' : 'none';
+        case 43: // TOM 3 / FLOOR TOM (Orange tom at x:112, y:168)
+          clearTimeout(resetTimerLeft);
+          setArmPose(leftRig, 104, 136, 104, 148, 112, 166);
+          bounceElement('head-tom3', 1.08, 0);
+          resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+          break;
 
-          const skinLeft  = document.getElementById('skin-arm-left');
-          const skinRight = document.getElementById('skin-arm-right');
-          const pantsL    = document.getElementById('pants-left');
-          const pantsR    = document.getElementById('pants-right');
+        case 51: // RIDE CYMBAL (Blue cymbal at x:86, y:108)
+          clearTimeout(resetTimerLeft);
+          setArmPose(leftRig, 108, 118, 98, 96, 86, 107);
+          bounceElement('cymbal-ride', 1.08, -7);
+          resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+          break;
+      }
+    };
 
-          if (charId === '70s-funk') {
-            skinLeft.setAttribute('stroke', '#8d5524');
-            skinRight.setAttribute('stroke', '#8d5524');
-            pantsL.setAttribute('fill', '#7c3aed');
-            pantsR.setAttribute('fill', '#7c3aed');
-          } else if (charId === '80s-female') {
-            skinLeft.setAttribute('stroke', '#f6c39c');
-            skinRight.setAttribute('stroke', '#f6c39c');
-            pantsL.setAttribute('fill', '#a3e635');
-            pantsR.setAttribute('fill', '#a3e635');
-          } else {
-            skinLeft.setAttribute('stroke', '#f6c39c');
-            skinRight.setAttribute('stroke', '#f6c39c');
-            pantsL.setAttribute('fill', 'url(#zebra-pat)');
-            pantsR.setAttribute('fill', 'url(#zebra-pat)');
-          }
-        };
+    function bounceElement(id, scale, tilt) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.style.transform = `scale(${scale}) rotate(${tilt}deg)`;
+      setTimeout(() => el.style.transform = 'scale(1) rotate(0deg)', 95);
+    }
 
-        // AUTO-SYNC WITH EXISTING DRUM-A-BIT-TLE PADS & COUNT-IN
-        const padMidiMap = {
-          'pad-kick': 36,
-          'pad-snare': 38,
-          'pad-floorTom': 43,
-          'pad-tom3': 43,
-          'pad-hiHatPedal': 44,
-          'pad-openHiHat': 46,
-          'pad-closedHiHat': 44,
-          'pad-tom2': 47,
-          'pad-tom1': 48,
-          'pad-crash': 49,
-          'pad-ride': 51
-        };
+    // CHARACTER SWITCHER
+    window.setCharacter = function(charId, btn) {
+      document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
 
-        const drumStage = document.getElementById('drum-stage');
-        if (drumStage) {
-          const padObserver = new MutationObserver((mutations) => {
-            for (const m of mutations) {
-              if (m.type === 'attributes' && m.attributeName === 'class') {
-                const target = m.target;
-                if (target.classList.contains('active') && padMidiMap[target.id]) {
-                  window.triggerDrumHit(padMidiMap[target.id]);
-                }
-              }
+      document.getElementById('char-80s-male').style.display   = charId === '80s-male' ? 'inline' : 'none';
+      document.getElementById('char-80s-female').style.display = charId === '80s-female' ? 'inline' : 'none';
+      document.getElementById('char-70s-funk').style.display   = charId === '70s-funk' ? 'inline' : 'none';
+
+      const pantsL = document.getElementById('pants-left');
+      const pantsR = document.getElementById('pants-right');
+
+      if (charId === '70s-funk') {
+        leftRig.path.setAttribute('stroke', '#8d5524');
+        rightRig.path.setAttribute('stroke', '#8d5524');
+        pantsL.setAttribute('fill', '#7c3aed');
+        pantsR.setAttribute('fill', '#7c3aed');
+      } else if (charId === '80s-female') {
+        leftRig.path.setAttribute('stroke', '#f6c39c');
+        rightRig.path.setAttribute('stroke', '#f6c39c');
+        pantsL.setAttribute('fill', '#a3e635');
+        pantsR.setAttribute('fill', '#a3e635');
+      } else {
+        leftRig.path.setAttribute('stroke', '#f6c39c');
+        rightRig.path.setAttribute('stroke', '#f6c39c');
+        pantsL.setAttribute('fill', 'url(#zebra-pat)');
+        pantsR.setAttribute('fill', 'url(#zebra-pat)');
+      }
+    };
+
+    // AUTO-SYNC WITH EXISTING DRUM-A-BIT-TLE PADS & COUNT-IN
+    const padMidiMap = {
+      'pad-kick': 36,
+      'pad-snare': 38,
+      'pad-floorTom': 43,
+      'pad-tom3': 43,
+      'pad-hiHatPedal': 44,
+      'pad-openHiHat': 46,
+      'pad-closedHiHat': 44,
+      'pad-tom2': 47,
+      'pad-tom1': 48,
+      'pad-crash': 49,
+      'pad-ride': 51
+    };
+
+    const drumStage = document.getElementById('drum-stage');
+    if (drumStage) {
+      const padObserver = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          if (m.type === 'attributes' && m.attributeName === 'class') {
+            const target = m.target;
+            if (target.classList.contains('active') && padMidiMap[target.id]) {
+              window.triggerDrumHit(padMidiMap[target.id]);
             }
-          });
-          padObserver.observe(drumStage, { subtree: true, attributes: true, attributeFilter: ['class'] });
+          }
         }
+      });
+      padObserver.observe(drumStage, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    }
 
-        // Sync Hi-Hat Open/Closed pill clicks
-        document.getElementById('pill-open')?.addEventListener('click', () => hhTop.setAttribute('cy', '141'));
-        document.getElementById('pill-closed')?.addEventListener('click', () => hhTop.setAttribute('cy', '147'));
+    document.getElementById('pill-open')?.addEventListener('click', () => hhTop.setAttribute('cy', '141'));
+    document.getElementById('pill-closed')?.addEventListener('click', () => hhTop.setAttribute('cy', '147'));
 
-        // Sync Count-In stick taps whenever countin-text updates
-        const countInEl = document.getElementById('countin-text');
-        if (countInEl) {
-          const countObserver = new MutationObserver(() => {
-            if (countInEl.textContent.trim().length > 0) {
-              window.playCountIn();
-            }
-          });
-          countObserver.observe(countInEl, { childList: true, characterData: true, subtree: true });
+    const countInEl = document.getElementById('countin-text');
+    if (countInEl) {
+      const countObserver = new MutationObserver(() => {
+        if (countInEl.textContent.trim().length > 0) {
+          window.playCountIn();
         }
-      })();
-    </script>
+      });
+      countObserver.observe(countInEl, { childList: true, characterData: true, subtree: true });
+    }
+  })();
+</script>
 </body>
 </html>
