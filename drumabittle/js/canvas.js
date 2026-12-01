@@ -82,20 +82,20 @@ function drawSubdivisionFlags(context, stemX, stemTopY, step32, color) {
 function drawComposerMaestro(context, centerX, centerY) {
     context.save();
 
-    // 1. Back Layer of Classical Powdered Wig (Rolled side curls behind ears)
-    context.fillStyle = '#f1f5f9';
+    // 1. Compact Side Wig Curls (Tucked closely beside temples & ears)
+    context.fillStyle = '#f8fafc';
     context.strokeStyle = '#64748b';
-    context.lineWidth = 1.6;
+    context.lineWidth = 1.2;
 
-    [-25, 25].forEach(sideX => {
-        [-4, 7, 18].forEach((offsetY, idx) => {
+    [-18, 18].forEach(sideX => {
+        [-7, 1, 9].forEach((offsetY, idx) => {
             context.beginPath();
             context.ellipse(
                 centerX + sideX,
                 centerY + offsetY,
-                8.5 - idx * 0.5,
-                6.5,
-                sideX < 0 ? -0.2 : 0.2,
+                5.2 - idx * 0.3,
+                4.2,
+                sideX < 0 ? -0.15 : 0.15,
                 0,
                 Math.PI * 2
             );
@@ -103,35 +103,6 @@ function drawComposerMaestro(context, centerX, centerY) {
             context.stroke();
         });
     });
-
-    // Black Velvet Wig Ribbon Tie at Bottom
-    context.fillStyle = '#0f172a';
-    context.beginPath();
-    context.moveTo(centerX, centerY + 30);
-    context.lineTo(centerX - 12, centerY + 39);
-    context.lineTo(centerX - 8, centerY + 43);
-    context.closePath();
-    context.fill();
-
-    context.beginPath();
-    context.moveTo(centerX, centerY + 30);
-    context.lineTo(centerX + 12, centerY + 39);
-    context.lineTo(centerX + 8, centerY + 43);
-    context.closePath();
-    context.fill();
-
-    // Classical White Ruffled Cravat / Collar
-    context.fillStyle = '#ffffff';
-    context.strokeStyle = '#94a3b8';
-    context.lineWidth = 1.4;
-    context.beginPath();
-    context.moveTo(centerX - 14, centerY + 31);
-    context.lineTo(centerX + 14, centerY + 31);
-    context.lineTo(centerX + 18, centerY + 46);
-    context.lineTo(centerX - 18, centerY + 46);
-    context.closePath();
-    context.fill();
-    context.stroke();
 
     // 2. High-Resolution Cutout Photo of Your Head
     if (composerHeadImg.complete && composerHeadImg.naturalWidth > 0) {
@@ -146,42 +117,64 @@ function drawComposerMaestro(context, centerX, centerY) {
             drawH
         );
     } else {
-        // Fallback placeholder if image is still loading
         context.fillStyle = '#eab696';
         context.beginPath();
-        context.ellipse(centerX, centerY + 2, 18, 24, 0, 0, Math.PI * 2);
+        context.ellipse(centerX, centerY + 2, 16, 22, 0, 0, Math.PI * 2);
         context.fill();
     }
 
-    // 3. Top Front Pompadour / Powdered Wig Hairline (Sits naturally across top of forehead)
+    // 3. Fitted Top Wig Hairline (Lower profile, hugs top of head cleanly)
     context.fillStyle = '#f8fafc';
     context.strokeStyle = '#64748b';
-    context.lineWidth = 1.6;
+    context.lineWidth = 1.3;
     context.beginPath();
-    context.moveTo(centerX - 19, centerY - 8);
-    context.quadraticCurveTo(centerX - 24, centerY - 26, centerX - 10, centerY - 30);
-    context.quadraticCurveTo(centerX, centerY - 35, centerX + 10, centerY - 30);
-    context.quadraticCurveTo(centerX + 24, centerY - 26, centerX + 19, centerY - 8);
-    context.quadraticCurveTo(centerX + 12, centerY - 17, centerX, centerY - 15);
-    context.quadraticCurveTo(centerX - 12, centerY - 17, centerX - 19, centerY - 8);
+    context.moveTo(centerX - 15, centerY - 12);
+    context.quadraticCurveTo(centerX - 18, centerY - 24, centerX - 7, centerY - 26);
+    context.quadraticCurveTo(centerX, centerY - 29, centerX + 7, centerY - 26);
+    context.quadraticCurveTo(centerX + 18, centerY - 24, centerX + 15, centerY - 12);
+    context.quadraticCurveTo(centerX + 9, centerY - 18, centerX, centerY - 17);
+    context.quadraticCurveTo(centerX - 9, centerY - 18, centerX - 15, centerY - 12);
     context.closePath();
     context.fill();
     context.stroke();
 
-    // Subtle Wig Curl Lines
+    // Subtle Center Part & Wave Lines
     context.strokeStyle = '#cbd5e1';
-    context.lineWidth = 1.2;
+    context.lineWidth = 1;
     context.beginPath();
-    context.arc(centerX - 7, centerY - 22, 5, Math.PI, 0);
-    context.arc(centerX + 7, centerY - 22, 5, Math.PI, 0);
+    context.arc(centerX - 5, centerY - 21, 3.5, Math.PI, 0);
+    context.arc(centerX + 5, centerY - 21, 3.5, Math.PI, 0);
     context.stroke();
 
-    // "COMPOSER" Label Below Portrait
-    context.fillStyle = '#d97706';
-    context.font = '900 9px sans-serif';
-    context.textAlign = 'center';
-    context.fillText('COMPOSER', centerX, centerY + 56);
+    // 4. Compact White Ruffled Cravat & Ribbon at Collar
+    context.fillStyle = '#ffffff';
+    context.strokeStyle = '#94a3b8';
+    context.lineWidth = 1.2;
+    context.beginPath();
+    context.moveTo(centerX - 7, centerY + 28);
+    context.lineTo(centerX + 7, centerY + 28);
+    context.lineTo(centerX + 10, centerY + 37);
+    context.lineTo(centerX - 10, centerY + 37);
+    context.closePath();
+    context.fill();
+    context.stroke();
 
+    // Small Black Velvet Bow Tie at Throat
+    context.fillStyle = '#0f172a';
+    context.beginPath();
+    context.moveTo(centerX, centerY + 29);
+    context.lineTo(centerX - 7, centerY + 26);
+    context.lineTo(centerX - 7, centerY + 32);
+    context.closePath();
+    context.fill();
+    context.beginPath();
+    context.moveTo(centerX, centerY + 29);
+    context.lineTo(centerX + 7, centerY + 26);
+    context.lineTo(centerX + 7, centerY + 32);
+    context.closePath();
+    context.fill();
+
+    
     context.restore();
 }
 
