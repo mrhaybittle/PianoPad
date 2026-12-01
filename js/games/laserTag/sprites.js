@@ -3,6 +3,51 @@ import { TILE_SIZE, ARENA_CENTER_X, ARENA_CENTER_Y } from './constants.js';
 import { gameState } from './state.js';
 import { hasLineOfSight } from './arena.js';
 import { getSuitColorForAvatar, normalizePitchClass, isPlayerActiveInRoom } from './utils.js';
+import { isImageAvatar } from '../../avatarHelper.js';
+
+const avatarImageCache = new Map();
+
+function getCachedAvatarImage(src) {
+    if (!isImageAvatar(src)) return null;
+    let entry = avatarImageCache.get(src);
+    if (!entry) {
+        const img = new Image();
+        entry = { img, loaded: false, error: false };
+        img.onload = () => { entry.loaded = true; };
+        img.onerror = () => { entry.error = true; };
+        img.src = src;
+        avatarImageCache.set(src, entry);
+    }
+    return entry.loaded && !entry.error ? entry.img : null;
+}
+
+function drawAvatarOnCanvas(ctx, avatarVal, cx, cy, sizePx, borderColor = '#ffffff') {
+    const img = getCachedAvatarImage(avatarVal);
+    if (img) {
+        const r = sizePx * 0.5;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(img, cx - r, cy - r, sizePx, sizePx);
+        ctx.restore();
+
+        ctx.save();
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = Math.max(2, sizePx * 0.05);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    } else {
+        const fallbackEmoji = isImageAvatar(avatarVal) ? '🏃' : (avatarVal || '🤖');
+        ctx.font = `${sizePx}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fallbackEmoji, cx, cy);
+    }
+}
 
 function drawHubBeaconSprite(ctx, sp, screenX, horizon, W, H) {
     const beamW = Math.max(8, (TILE_SIZE * 0.45 * H) / Math.max(60, sp.dist));
@@ -225,10 +270,7 @@ function drawPlayerSprite(ctx, sp, screenX, horizon, W, H, now) {
     ctx.shadowColor = auraColor;
     ctx.shadowBlur = Math.max(14, spriteH * 0.22);
     const largeAvatarSize = Math.max(38, Math.floor(spriteH * 0.86));
-    ctx.font = `${largeAvatarSize}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(sp.opp.avatar || '🤖', screenX, bodyCenterY);
+    drawAvatarOnCanvas(ctx, sp.opp.avatar || '🤖', screenX, bodyCenterY, largeAvatarSize, auraColor);
     ctx.restore();
 
     const pitchLabel = normalizePitchClass(sp.opp.noteTag || 'F#');
