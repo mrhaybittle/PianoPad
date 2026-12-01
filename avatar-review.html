@@ -428,6 +428,11 @@
         window.isVerifiedTeacher = false;
         window.verifiedTeacherName = "";
 
+        const TEACHER_FALLBACKS = {
+            "ghaybittle@erc.nsw.edu.au": "Mr H",
+            "mbonaccorso@erc.nsw.edu.au": "Mr B"
+        };
+
         function decodeJwtResponse(token) {
             const base64Url = token.split('.')[1];
             const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
@@ -449,12 +454,12 @@
                 const data = await res.json();
 
                 const isTeacherInSheet = Boolean(data.teachers && (data.teachers[profile.email] || data.teachers[email]));
-                const isFallbackTeacher = email === "ghaybittle@erc.nsw.edu.au";
+                const fallbackName = TEACHER_FALLBACKS[email] || "";
 
-                if (isTeacherInSheet || isFallbackTeacher) {
+                if (isTeacherInSheet || fallbackName) {
                     window.isVerifiedTeacher = true;
                     const teacherRecord = (data.teachers && (data.teachers[profile.email] || data.teachers[email])) || {};
-                    window.verifiedTeacherName = teacherRecord.name || profile.name || "Mr H";
+                    window.verifiedTeacherName = teacherRecord.name || fallbackName || profile.name || "Teacher";
 
                     document.getElementById("teacher-login-overlay").style.display = "none";
                     document.getElementById("teacher-welcome-text").textContent =
