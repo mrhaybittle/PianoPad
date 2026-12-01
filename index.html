@@ -48,6 +48,50 @@
             display: none !important;
         }
 
+        /* Custom Avatar Upload & Preview Styles */
+        .avatar-picker-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .avatar-preview-circle {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            border: 2px solid #4f46e5;
+            background: #0b0f19;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            flex-shrink: 0;
+            font-size: 1.4rem;
+        }
+        .avatar-preview-circle img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .btn-photo-upload {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px dashed #6366f1;
+            background: rgba(79, 70, 229, 0.16);
+            color: #c7d2fe;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        .btn-photo-upload:hover {
+            background: rgba(79, 70, 229, 0.28);
+            border-color: #818cf8;
+        }
+
         /* =========================================================
            PERSONALISED STUDENT STATS & COMPARISON DASHBOARD STYLES
            ========================================================= */
@@ -824,6 +868,7 @@
 
             const profile = decodeJwtResponse(response.credential);
             window.pianoPadUser.email = profile.email;
+            localStorage.setItem("pianopad_email", profile.email || "");
             const firstName = profile.given_name || profile.name.split(" ")[0];
             const surname = profile.family_name || "";
             window.pianoPadUser.firstName = firstName;
@@ -1207,6 +1252,31 @@
                 }
             }
 
+            // Automatically apply ./assets/images/my-head.png for teacher accounts
+            const avatarSelect = document.getElementById("student-join-avatar");
+            const avatarPreview = document.getElementById("avatar-preview-box");
+            const photoRow = document.getElementById("student-photo-upload-row");
+
+            if (window.pianoPadUser.isTeacher) {
+                const teacherHeadPath = "./assets/images/my-head.png";
+                if (avatarSelect) {
+                    if (!Array.from(avatarSelect.options).some(o => o.value === teacherHeadPath)) {
+                        const opt = document.createElement("option");
+                        opt.value = teacherHeadPath;
+                        opt.textContent = "🧑‍🏫 My Head (Teacher)";
+                        avatarSelect.prepend(opt);
+                    }
+                    avatarSelect.value = teacherHeadPath;
+                }
+                if (avatarPreview) {
+                    avatarPreview.innerHTML = `<img src="${teacherHeadPath}" alt="Teacher Avatar">`;
+                }
+                if (photoRow) {
+                    photoRow.style.display = "none";
+                }
+                localStorage.setItem("pianopad_avatar", teacherHeadPath);
+            }
+
             buildAndShowStudentDashboard();
 
             // Force canvas and key layout recalculation now that the UI is visible
@@ -1343,6 +1413,21 @@
         </div>
     </div>
 
+    <!-- Avatar Image Denied Alert Modal -->
+    <div class="modal-overlay" id="avatar-denied-modal" style="z-index: 10005;">
+        <div class="modal" style="max-width: 460px; text-align: center; border: 3px solid #ef4444; box-shadow: 0 0 25px rgba(239, 68, 68, 0.85); background-color: #1f2937;">
+            <h2 style="color: #ef4444; font-size: 1.45rem; display: flex; align-items: center; justify-content: center; gap: 10px; text-transform: uppercase; margin-bottom: 6px;">
+                🚫 AVATAR IMAGE DENIED
+            </h2>
+            <p style="font-size: 1rem; color: #f8fafc; font-weight: 600; margin: 14px 0;">
+                Your uploaded avatar image was denied by your teacher. Your emoji avatar remains active—please upload a clear, school-appropriate photo of your face or continue with an emoji.
+            </p>
+            <button type="button" style="width: 100%; padding: 13px; font-size: 1.05rem; justify-content: center; text-transform: uppercase; font-weight: 800; background: linear-gradient(to bottom, #ef4444, #991b1b); color: white; border: none; border-radius: 8px; cursor: pointer;" onclick="document.getElementById('avatar-denied-modal').classList.remove('open')">
+                OK - GOT IT
+            </button>
+        </div>
+    </div>
+
     <!-- Room & Class Join Modal -->
     <div class="modal-overlay" id="room-join-modal" style="z-index: 300;">
         <div class="modal" style="max-width: 420px; text-align: center;">
@@ -1351,24 +1436,38 @@
             <div style="display: flex; flex-direction: column; gap: 12px; margin: 15px 0;">
                 <input type="text" id="student-join-name" placeholder="Your First Name & Last Initial" style="padding:10px; border-radius:6px; border:1px solid #374151; background:#0b0f19; color:#fff; font-size: 0.9rem;">
                
-                <select id="student-join-avatar" style="padding:10px; border-radius:6px; border:1px solid #374151; background:#0b0f19; color:#fff; font-size: 0.9rem;">
-                    <option value="🏃" selected>🏃 Runner (Male)</option>
-                    <option value="🏃‍♀️">🏃‍♀️ Runner (Female)</option>
-                    <option value="🚴">🚴 Cyclist</option>
-                    <option value="🦊">🦊 Fox</option>
-                    <option value="🐯">🐯 Tiger</option>
-                    <option value="🤖">🤖 Robo-Opponent</option>
-                    <option value="🛸">🛸 Flying Saucer</option>
-                    <option value="🦄">🦄 Unicorn</option>
-                    <option value="🎹">🎹 Piano Master</option>
-                    <option value="🎧">🎧 DJ Beats</option>
-                    <option value="👨‍🎤">🎤 Rockstar</option>
-                    <option value="😎">😎 Cool Player</option>
-                    <option value="🐱">🐱 Cat</option>
-                    <option value="🐲">🐉 Dragon</option>
-                    <option value="🚀">🚀 Rocket</option>
-                    <option value="🥷">🥷 Ninja</option>
-                </select>
+                <div class="avatar-picker-row">
+                    <div class="avatar-preview-circle" id="avatar-preview-box">🏃</div>
+                    <select id="student-join-avatar" style="flex: 1; padding:10px; border-radius:6px; border:1px solid #374151; background:#0b0f19; color:#fff; font-size: 0.9rem;">
+                        <option value="🏃" selected>🏃 Runner (Male)</option>
+                        <option value="🏃‍♀️">🏃‍♀️ Runner (Female)</option>
+                        <option value="🚴">🚴 Cyclist</option>
+                        <option value="🦊">🦊 Fox</option>
+                        <option value="🐯">🐯 Tiger</option>
+                        <option value="🤖">🤖 Robo-Opponent</option>
+                        <option value="🛸">🛸 Flying Saucer</option>
+                        <option value="🦄">🦄 Unicorn</option>
+                        <option value="🎹">🎹 Piano Master</option>
+                        <option value="🎧">🎧 DJ Beats</option>
+                        <option value="👨‍🎤">🎤 Rockstar</option>
+                        <option value="😎">😎 Cool Player</option>
+                        <option value="🐱">🐱 Cat</option>
+                        <option value="🐲">🐉 Dragon</option>
+                        <option value="🚀">🚀 Rocket</option>
+                        <option value="🥷">🥷 Ninja</option>
+                    </select>
+                </div>
+
+                <!-- Student Photo / Selfie Upload for Teacher Approval -->
+                <div id="student-photo-upload-row" style="display: flex; flex-direction: column; gap: 5px; text-align: center;">
+                    <label class="btn-photo-upload" for="student-avatar-file-input">
+                        📷 Take Face Photo or Upload Image
+                    </label>
+                    <input type="file" id="student-avatar-file-input" accept="image/*" capture="user" style="display: none;">
+                    <div id="avatar-upload-status" style="font-size: 0.75rem; color: #94a3b8; font-weight: 600;">
+                        Photos require teacher approval before appearing in PianoPad.
+                    </div>
+                </div>
 
                 <select id="student-join-class" style="padding:10px; border-radius:6px; border:1px solid #374151; background:#0b0f19; color:#facc15; font-weight:700; font-size: 0.9rem;">
                     <option value="" disabled selected>Select Your Class</option>
@@ -1894,7 +1993,7 @@
     </div>
 
     <!-- Link your modularized JavaScript file here -->
-    <script type="module" src="./js/main.js?v=5"></script>
+    <script type="module" src="./js/main.js?v=6"></script>
    
 </body>
 </html>
