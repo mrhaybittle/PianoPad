@@ -1051,16 +1051,22 @@ function draw3DBall(ctx, ball, cam, theme) {
         ctx.restore();
     }
 
-    const rNorm = ball.radius * 0.85;
+    // Smoothly boost ball size near the foul line (2.6x at start, easing to 1.0x by z = 0.35)
+    const nearCameraT = Math.max(0, Math.min(1, 1 - (ball.z - 0.03) / 0.32));
+    const smoothNearT = nearCameraT * nearCameraT * (3 - 2 * nearCameraT);
+    const isPreRoll = game.phase === 'aiming' || game.phase === 'charging';
+    const visualBoost = isPreRoll ? 2.65 : 1 + 1.65 * smoothNearT;
+
+    const rNorm = ball.radius * 0.85 * visualBoost;
     const center = project3D(ball.x, ball.z, rNorm, cam);
     const ground = project3D(ball.x, ball.z, 0, cam);
-    const radiusPx = Math.max(5, 22 * center.scale);
+    const radiusPx = Math.max(5, 22 * center.scale * visualBoost);
 
     // 2. Ground contact shadow
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,0.38)';
     ctx.beginPath();
-    ctx.ellipse(ground.x, ground.y, radiusPx * 1.05, radiusPx * 0.35, 0, 0, Math.PI * 2);
+    ctx.ellipse(ground.x, ground.y, radiusPx * 1.05, radiusPx * 0.32, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -1105,7 +1111,7 @@ function draw3DBall(ctx, ball, cam, theme) {
 
         // Subtle rim outline so your head pops against the wood lane
         ctx.strokeStyle = ball.inGutter ? '#475569' : theme.accent;
-        ctx.lineWidth = Math.max(1.2, 2 * center.scale);
+        ctx.lineWidth = Math.max(1.5, 2.5 * center.scale);
         ctx.beginPath();
         ctx.arc(center.x, center.y, radiusPx, 0, Math.PI * 2);
         ctx.stroke();
