@@ -1,4 +1,4 @@
-import { state } from './state.js';
+import { state, saveRecords } from './state.js';
 import { DRUM_KIT } from './constants.js';
 import { ONE_BAR_PATTERNS, generate16BarPattern } from './patterns.js';
 import { triggerDrumSound } from './audio.js';
@@ -32,8 +32,14 @@ function processCalibrationMIDI(rawMidiNote) {
         updateCalibStepUI();
     } else {
         state.isCalibrating = false;
+        state.isKitCalibrated = true;
+        localStorage.setItem('drumabittle_calibrated', 'true');
+        saveRecords();
         document.getElementById('calib-modal').classList.remove('open');
-        statusEl.textContent = "Kit Calibration Complete! All drum parts mapped successfully.";
+        statusEl.textContent = "Kit Calibration Complete! All drum parts mapped & Recording unlocked.";
+        if (typeof window.onCalibrationFinishedForRecord === 'function') {
+            window.onCalibrationFinishedForRecord();
+        }
     }
 }
 
@@ -98,7 +104,7 @@ export async function importMidiFile(file, onImportedCallback) {
             hits: importedHits.map(([t, d]) => [Math.round((t / barDurationMs) * 2000), d])
         };
 
-        state.currentBPM = Math.max(40, Math.min(240, tempo));
+        state.currentBPM = Math.max(40, Math.min(500, tempo));
         state.speedFactor = state.currentBPM / 100;
         state.activeSongKey = "Custom Composed Beat";
         state.activeConfig = ONE_BAR_PATTERNS["Custom Composed Beat"];
