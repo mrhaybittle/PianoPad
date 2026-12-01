@@ -3,6 +3,7 @@ import { autoTransposeSong, parsePianoPad, getNoteFrequency } from './musicTheor
 import { arcadeState } from './miniGames.js';
 import { startNoteCraft, stopNoteCraft } from './games/noteCraft/notecraft.js';
 import { startLaserTag } from './games/laserTag.js';
+import { renderAvatarHtml } from './avatarHelper.js';
 
 export const ER_HOUSES = {
     Crown:     { name: 'Crown',     icon: '👑', color: '#facc15', textColor: '#000000' },
@@ -986,7 +987,7 @@ function showOpponentQuickEmote(emoteObj) {
 
     const postIncoming = document.getElementById('ko-post-opp-emote');
     if (postIncoming) {
-        postIncoming.innerHTML = `${koOpponentAvatar} ${koOpponentName} says: <span style="background:#ef4444; color:#fff; padding:2px 8px; border-radius:6px; font-weight:900;">${emoteObj.text}</span>`;
+        postIncoming.innerHTML = `${renderAvatarHtml(koOpponentAvatar || '🤖', 20)} ${koOpponentName} says: <span style="background:#ef4444; color:#fff; padding:2px 8px; border-radius:6px; font-weight:900;">${emoteObj.text}</span>`;
         postIncoming.style.display = 'block';
     }
 }
@@ -1006,7 +1007,7 @@ export function updateTugOfWarHUD(myAcc, oppAcc) {
     hud.style.display = 'flex';
 
     let leftLabel = sessionStudentName || 'You';
-    let leftAvatar = sessionStudentAvatar || '🏃';
+    let leftAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
     let leftScore = myAcc;
     let leftColor = '#22c55e';
 
@@ -1043,11 +1044,11 @@ export function updateTugOfWarHUD(myAcc, oppAcc) {
         }
     }
 
-    document.getElementById('tug-p1-avatar').textContent = leftAvatar;
+    document.getElementById('tug-p1-avatar').innerHTML = renderAvatarHtml(leftAvatar, 22);
     document.getElementById('tug-p1-name').textContent = leftLabel;
     document.getElementById('tug-p1-acc').textContent = `${leftScore.toFixed(1)}%`;
 
-    document.getElementById('tug-p2-avatar').textContent = rightAvatar;
+    document.getElementById('tug-p2-avatar').innerHTML = renderAvatarHtml(rightAvatar, 22);
     document.getElementById('tug-p2-name').textContent = rightLabel;
     document.getElementById('tug-p2-acc').textContent = `${rightScore.toFixed(1)}%`;
 
@@ -1385,7 +1386,7 @@ function buildStandingsHTML(rankedPlayers, mode = 'solo', playersObj = {}, nttGr
         return `
             <tr style="${p.id === localStudentId ? 'background:rgba(56,189,248,0.15);' : ''}">
                 <td style="font-weight:800; color:#facc15;">${rankBadge}</td>
-                <td style="font-weight:700;">${p.avatar || '🏃'} ${p.name}${teamBadge}${bountyTag}${streakTag}${kickBtn}</td>
+                <td style="font-weight:700;">${renderAvatarHtml(p.avatar || '🏃', 20)} ${p.name}${teamBadge}${bountyTag}${streakTag}${kickBtn}</td>
                 <td style="color:#22c55e; font-weight:800;">${p.wins || 0}W - ${p.losses || 0}L</td>
                 <td style="color:#38bdf8; font-weight:700;">${avgAcc}% avg</td>
             </tr>
@@ -1580,7 +1581,7 @@ function handleKnockoutHostUpdate(data) {
         
         bracketDiv.innerHTML = ranked.map(p => `
             <div class="lobby-player-card" style="position:relative;">
-                <span>${p.avatar || '🏃'}</span>
+                <span>${renderAvatarHtml(p.avatar || '🏃', 22)}</span>
                 <span>${p.name} (${p.studentClass || 'Class'})${isTeamMode ? getTeamBadgeHTML(p, mode, nttGroupHouses) : ''}</span>
                 <button type="button" onclick="kickKnockoutPlayer('${p.id}', '${p.name.replace(/'/g, "\\'")}')" style="position:absolute; top:4px; right:4px; background:#ef4444; color:#fff; border:none; border-radius:4px; width:20px; height:20px; font-size:0.7rem; cursor:pointer; display:flex; align-items:center; justify-content:center;" title="Remove Student">✖</button>
             </div>
@@ -1615,7 +1616,7 @@ function handleKnockoutHostUpdate(data) {
 
                 return `
                     <div style="background:#141824; border:1px solid ${done ? (p.nttCorrect ? '#22c55e' : '#ef4444') : '#334155'}; border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:center;">
-                        <span style="font-size:0.85rem; font-weight:700; color:#fff;">${p.avatar || '🏃'} ${p.name}${teamBadge}</span>
+                        <span style="font-size:0.85rem; font-weight:700; color:#fff;">${renderAvatarHtml(p.avatar || '🏃', 20)} ${p.name}${teamBadge}</span>
                         <span style="font-size:0.8rem;">${badgeHtml}</span>
                     </div>
                 `;
@@ -1705,7 +1706,7 @@ function handleKnockoutHostUpdate(data) {
                             ${isClose ? '<span class="photo-finish-badge">PHOTO FINISH 🔥</span>' : ''}
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-top:6px; font-size:0.85rem; font-weight:700;">
-                            <span>${p1.avatar} ${p1.name}${p1Team}${p1Emote}</span>
+                            <span>${renderAvatarHtml(p1.avatar || '🏃', 20)} ${p1.name}${p1Team}${p1Emote}</span>
                             <span style="color:${p1Done ? '#22c55e' : '#facc15'};">${p1Status}</span>
                         </div>
                         <div style="font-size:0.75rem; color:#9ca3af; margin-top:4px;">Target to Win: ≥ 80.0% Accuracy</div>
@@ -1736,11 +1737,11 @@ function handleKnockoutHostUpdate(data) {
                         </div>
                     </div>
                     <div style="display:flex; justify-content:space-between; margin-top:6px; font-size:0.85rem; font-weight:700;">
-                        <span>${p1.avatar} ${p1.name}${p1Team}${p1Emote}</span>
+                        <span>${renderAvatarHtml(p1.avatar || '🏃', 20)} ${p1.name}${p1Team}${p1Emote}</span>
                         <span style="color:${p1Done ? '#22c55e' : '#facc15'};">${p1Status}</span>
                     </div>
                     <div style="display:flex; justify-content:space-between; margin-top:4px; font-size:0.85rem; font-weight:700;">
-                        <span>${p2 ? p2.avatar + ' ' + p2.name + p2Team + p2Emote : '---'}</span>
+                        <span>${p2 ? `${renderAvatarHtml(p2.avatar || '🏃', 20)} ${p2.name}${p2Team}${p2Emote}` : '---'}</span>
                         <span style="color:${p2Done ? '#22c55e' : '#facc15'};">${p2Status}</span>
                     </div>
                 </div>
@@ -2063,6 +2064,16 @@ function handleKnockoutStudentUpdate(data) {
     const mode = data.tournamentMode || 'solo';
     const nttGroupHouses = data.nttGroupHouses !== false;
     const me = playersObj[localStudentId];
+
+    // Keep player's tournament avatar synced if their photo gets approved mid-tournament (or defaults to emoji if unapproved)
+    const latestLocalAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
+    if (me && me.avatar !== latestLocalAvatar && window.firebaseUpdate && window.firebaseRef && window.firebaseDb) {
+        window.firebaseUpdate(
+            window.firebaseRef(window.firebaseDb, `pianopad_tournaments/${koState.knockoutRoomCode}/players/${localStudentId}`),
+            { avatar: latestLocalAvatar }
+        ).catch(() => {});
+    }
+
     const ranked = getRankedKnockoutPlayers(playersObj);
     const myRankIdx = ranked.findIndex(p => p.id === localStudentId);
     const myPlaceText = myRankIdx >= 0 ? `Rank #${myRankIdx + 1} of ${ranked.length}` : 'Unranked';
@@ -2254,12 +2265,12 @@ function handleKnockoutStudentUpdate(data) {
             : (mode === 'sides'
                 ? `🧭 NORTH VS. SOUTH • ROUND ${data.round}`
                 : (mode === 'house' ? `🏰 HOUSE RELAY • ROUND ${data.round}` : `ROUND ${data.round} MATCHUP`));
-        document.getElementById('ko-vs-p1-avatar').textContent = sessionStudentAvatar || '🏃';
+        document.getElementById('ko-vs-p1-avatar').innerHTML = renderAvatarHtml(latestLocalAvatar, 54);
         document.getElementById('ko-vs-p1-name').textContent = sessionStudentName || 'You';
         document.getElementById('ko-vs-p1-rank').textContent = myTeamMeta
             ? `${myTeamMeta.icon} ${myTeamMeta.label || myTeamMeta.name}`
             : (myIsBounty ? `👑 #1 DEFENDING BOUNTY` : myPlaceText);
-        document.getElementById('ko-vs-p2-avatar').textContent = oppAvatar;
+        document.getElementById('ko-vs-p2-avatar').innerHTML = renderAvatarHtml(oppAvatar, 54);
         document.getElementById('ko-vs-p2-name').textContent = oppName;
         document.getElementById('ko-vs-p2-rank').textContent = oppRankText;
         document.getElementById('ko-vs-song-label').textContent = `Song: ${data.songTitle}`;
@@ -2415,7 +2426,7 @@ function renderKnockoutPostRoundComparison(me, res, myPlaceText) {
 
     const contenders = [
         {
-            label: `${me.avatar || '🏃'} ${me.name} (You)`,
+            label: `${renderAvatarHtml(me.avatar || '🏃', 20)} ${me.name} (You)`,
             score: Number(res.myScore || 0).toFixed(1),
             g: (myStats.perfect / myTot) * 100,
             o: (myStats.earlyLate / myTot) * 100,
@@ -2423,7 +2434,7 @@ function renderKnockoutPostRoundComparison(me, res, myPlaceText) {
             winner: res.won
         },
         {
-            label: `${res.oppAvatar || '🏃'} ${res.oppName}`,
+            label: `${renderAvatarHtml(res.oppAvatar || '🏃', 20)} ${res.oppName}`,
             score: Number(res.oppScore || 0).toFixed(1),
             g: (oppStats.perfect / oppTot) * 100,
             o: (oppStats.earlyLate / oppTot) * 100,
