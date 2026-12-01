@@ -10,6 +10,7 @@ import { initEyesFront, stopEyesFront, isEyesFrontFrozen, openEyesFrontPrompt } 
 import { initEyesFrontTester } from './eyesFrontTester.js';
 import { awardNoteCraftSongReward } from './games/noteCraft/notecraft.js';
 import { initDailyChallengeBridge, promptDailyChallenge, notifyDailySongComplete, notifyDailyStreak, notifyDailyTick, notifyDailyRecording } from './dailyChallenge.js';
+import { renderAvatarHtml, TEACHER_AVATAR_PATH, getStudentAvatarKey, compressAvatarFile, isImageAvatar } from './avatarHelper.js';
 
 
 let songList = [];
@@ -36,6 +37,7 @@ let currentStudentClass = "";
 let sessionStartTime = Date.now();
 let breakMarkerPositions = [];
 let sessionStudentAvatar = "🏃";
+let avatarListenerUnsubscribe = null;
 
 let showSheetMusic = localStorage.getItem('pianopad_sheet_music') !== 'false';
 const btnSheetToggle = document.getElementById('btn-sheet-toggle');
@@ -126,7 +128,10 @@ function updateMonitorWidget() {
     const activeClass = currentStudentClass || localStorage.getItem('pianopad_class') || "7G";
 
     if (studentEl) studentEl.textContent = sessionStudentName || localStorage.getItem('pianopad_name') || "Mr H";
-    if (avatarEl) avatarEl.textContent = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || "🏃";
+    if (avatarEl) {
+        const activeAv = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || "🏃";
+        avatarEl.innerHTML = renderAvatarHtml(activeAv, 18);
+    }
     if (classEl) classEl.textContent = activeClass;
     if (breaksEl) breaksEl.textContent = `Breaks: ${localTabSwitches}`;
     
@@ -224,14 +229,191 @@ function syncStudentToFirebase(statusOverride = null) {
 }
 
 function isAuthorizedTeacher() {
+    if (window.pianoPadUser?.isTeacher) return true;
     const activeName = (sessionStudentName || localStorage.getItem('pianopad_name') || '').trim();
     const email = (window.pianoPadUser?.email || localStorage.getItem('pianopad_email') || '').trim().toLowerCase();
     return /^mr\.?\s*[hbt]$/i.test(activeName) || email === 'ghaybittle@erc.nsw.edu.au';
 }
 
+function applyApprovedAvatarToUI(avatarDataUrl) {
+    if (!avatarDataUrl) return;
+    sessionStudentAvatar = avatarDataUrl;
+    localStorage.setItem('pianopad_avatar', avatarDataUrl);
+
+    const previewBox = document.getElementById('avatar-preview-box');
+    if (previewBox) {
+        previewBox.innerHTML = `<img src="${avatarDataUrl}" alt="Approved Avatar">`;
+    }
+
+    const avatarSelect = document.getElementById('student-join-avatar');
+    if (avatarSelect) {
+        const customOptVal = '__approved_photo__';
+        let opt = Array.from(avatarSelect.options).find(o => o.value === customOptVal);
+        if (!opt) {
+            opt = document.createElement('option');
+            opt.value = customOptVal;
+            opt.textContent = '📸 Approved Face Photo';
+            avatarSelect.prepend(opt);
+        }
+        avatarSelect.value = customOptVal;
+    }
+
+    updateMonitorWidget();
+    syncStudentToFirebase();
+}
+
+function attachAvatarApprovalListener() {
+    if (isAuthorizedTeacher()) {
+        sessionStudentAvatar = TEACHER_AVATAR_PATH;
+        localStorage.setItem('pianopad_avatar', TEACHER_AVATAR_PATH);
+        updateMonitorWidget();
+        return;
+    }
+
+    if (!window.firebaseOnValue || !window.firebaseRef || !window.firebaseDb) return;
+
+    const studentKey = getStudentAvatarKey(window.pianoPadUser, sessionStudentName || localStorage.getItem('pianopad_name'));
+    if (!studentKey || studentKey === 'unknown') return;
+
+    if (typeof avatarListenerUnsubscribe === 'function') {
+        avatarListenerUnsubscribe();
+        avatarListenerUnsubscribe = null;
+    }
+
+    const avatarRef = window.firebaseRef(window.firebaseDb, `avatars/${studentKey}`);
+    avatarListenerUnsubscribe = window.firebaseOnValue(avatarRef, (snapshot) => {
+        const val = snapshot.val();
+        if (!val) return;
+
+        const uploadStatusEl = document.getElementById('avatar-upload-status');
+
+        if (val.approvedDataUrl && val.status === 'approved') {
+            applyApprovedAvatarToUI(val.approvedDataUrl);
+            if (uploadStatusEl) {
+                uploadStatusEl.style.color = '#22c55e';
+                uploadStatusEl.textContent = '✅ Face photo approved and applied!';
+            }
+        } else if (val.status === 'pending') {
+            if (val.approvedDataUrl) {
+                applyApprovedAvatarToUI(val.approvedDataUrl);
+            }
+            if (uploadStatusEl) {
+                uploadStatusEl.style.color = '#facc15';
+                uploadStatusEl.textContent = '⏳ Photo sent! Waiting for teacher approval...';
+            }
+        } else if (val.status === 'denied') {
+            if (uploadStatusEl) {
+                uploadStatusEl.style.color = '#ef4444';
+                uploadStatusEl.textContent = '❌ Previous photo denied. You may upload a new one.';
+            }
+            const deniedModal = document.getElementById('avatar-denied-modal');
+            if (deniedModal) {
+                deniedModal.classList.add('open');
+            }
+            // Reset status to 'idle' in Firebase so the alert does not re-trigger on page refresh
+            if (window.firebaseUpdate) {
+                window.firebaseUpdate(avatarRef, { status: 'idle' }).catch(() => {});
+            }
+        }
+    });
+}
+
+function setupAvatarUploadHandlers() {
+    const fileInput = document.getElementById('student-avatar-file-input');
+    const avatarSelect = document.getElementById('student-join-avatar');
+    const previewBox = document.getElementById('avatar-preview-box');
+    const uploadStatusEl = document.getElementById('avatar-upload-status');
+
+    if (avatarSelect && previewBox) {
+        avatarSelect.addEventListener('change', () => {
+            const val = avatarSelect.value;
+            if (val === '__approved_photo__' && isImageAvatar(sessionStudentAvatar)) {
+                previewBox.innerHTML = `<img src="${sessionStudentAvatar}" alt="Avatar">`;
+            } else if (isImageAvatar(val)) {
+                previewBox.innerHTML = `<img src="${val}" alt="Avatar">`;
+            } else {
+                previewBox.textContent = val || '🏃';
+            }
+        });
+    }
+
+    if (fileInput) {
+        fileInput.addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+
+            if (uploadStatusEl) {
+                uploadStatusEl.style.color = '#38bdf8';
+                uploadStatusEl.textContent = 'Compressing and sending photo for approval...';
+            }
+
+            try {
+                const compressedDataUrl = await compressAvatarFile(file, 160, 0.8);
+
+                if (previewBox) {
+                    previewBox.innerHTML = `<img src="${compressedDataUrl}" alt="Pending Preview">`;
+                }
+
+                const studentName = (
+                    document.getElementById('student-join-name')?.value.trim() ||
+                    sessionStudentName ||
+                    localStorage.getItem('pianopad_name') ||
+                    'Student'
+                );
+                const studentClass = (
+                    document.getElementById('student-join-class')?.value ||
+                    currentStudentClass ||
+                    localStorage.getItem('pianopad_class') ||
+                    ''
+                );
+                const studentKey = getStudentAvatarKey(window.pianoPadUser, studentName);
+
+                if (window.firebaseUpdate && window.firebaseRef && window.firebaseDb) {
+                    const avatarRef = window.firebaseRef(window.firebaseDb, `avatars/${studentKey}`);
+                    await window.firebaseUpdate(avatarRef, {
+                        studentName: studentName,
+                        email: window.pianoPadUser?.email || localStorage.getItem('pianopad_email') || '',
+                        className: studentClass,
+                        status: 'pending',
+                        pendingDataUrl: compressedDataUrl,
+                        updatedAt: Date.now()
+                    });
+
+                    if (uploadStatusEl) {
+                        uploadStatusEl.style.color = '#facc15';
+                        uploadStatusEl.textContent = '⏳ Sent to teacher for approval! Your emoji stays active until accepted.';
+                    }
+                } else {
+                    if (uploadStatusEl) {
+                        uploadStatusEl.style.color = '#ef4444';
+                        uploadStatusEl.textContent = 'Database not connected yet. Try again in a moment.';
+                    }
+                }
+            } catch (err) {
+                console.error('Avatar upload error:', err);
+                if (uploadStatusEl) {
+                    uploadStatusEl.style.color = '#ef4444';
+                    uploadStatusEl.textContent = err.message || 'Could not process image.';
+                }
+            } finally {
+                e.target.value = '';
+            }
+        });
+    }
+}
+
+window.addEventListener('pianopad-auth-complete', () => {
+    if (isAuthorizedTeacher()) {
+        sessionStudentAvatar = TEACHER_AVATAR_PATH;
+        localStorage.setItem('pianopad_avatar', TEACHER_AVATAR_PATH);
+        updateMonitorWidget();
+    }
+    attachAvatarApprovalListener();
+});
+
 document.getElementById('btn-join-room').addEventListener('click', () => {
     const name = document.getElementById('student-join-name').value.trim();
-    const avatar = document.getElementById('student-join-avatar').value;
+    const avatarDropdownVal = document.getElementById('student-join-avatar').value;
     const chosenClass = document.getElementById('student-join-class').value;
     const roomSelect = document.getElementById('student-join-room');
     const room = (roomSelect && roomSelect.style.display === 'none') ? "Outside" : (roomSelect ? roomSelect.value : "Outside");
@@ -242,7 +424,13 @@ document.getElementById('btn-join-room').addEventListener('click', () => {
     }
     
     sessionStudentName = sanitizeName(name);
-    sessionStudentAvatar = avatar;
+    if (isAuthorizedTeacher()) {
+        sessionStudentAvatar = TEACHER_AVATAR_PATH;
+    } else if (avatarDropdownVal === '__approved_photo__' && isImageAvatar(sessionStudentAvatar)) {
+        // Keep existing approved photo data URL
+    } else {
+        sessionStudentAvatar = avatarDropdownVal;
+    }
     currentStudentClass = chosenClass;
     currentRoom = room;
 
@@ -255,6 +443,7 @@ document.getElementById('btn-join-room').addEventListener('click', () => {
 
     document.getElementById('room-join-modal').classList.remove('open');
     
+    attachAvatarApprovalListener();
     syncStudentToFirebase("active");
     updateMonitorWidget();
     loadStudentTickerStats(sessionStudentName);
@@ -1480,8 +1669,28 @@ window.addEventListener('keydown', (e) => {
     if (e.key === '(') {
         e.preventDefault();
         document.getElementById('student-join-name').value = sessionStudentName || localStorage.getItem('pianopad_name') || "";
-        if (localStorage.getItem('pianopad_avatar')) {
-            document.getElementById('student-join-avatar').value = localStorage.getItem('pianopad_avatar');
+        const avatarSelect = document.getElementById('student-join-avatar');
+        const previewBox = document.getElementById('avatar-preview-box');
+        const currentAv = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || "🏃";
+        if (avatarSelect) {
+            if (isImageAvatar(currentAv) && !isAuthorizedTeacher()) {
+                const customOptVal = '__approved_photo__';
+                let opt = Array.from(avatarSelect.options).find(o => o.value === customOptVal);
+                if (!opt) {
+                    opt = document.createElement('option');
+                    opt.value = customOptVal;
+                    opt.textContent = '📸 Approved Face Photo';
+                    avatarSelect.prepend(opt);
+                }
+                avatarSelect.value = customOptVal;
+            } else {
+                avatarSelect.value = currentAv;
+            }
+        }
+        if (previewBox) {
+            previewBox.innerHTML = isImageAvatar(currentAv)
+                ? `<img src="${currentAv}" alt="Avatar">`
+                : currentAv;
         }
         if (localStorage.getItem('pianopad_class')) {
             document.getElementById('student-join-class').value = localStorage.getItem('pianopad_class');
@@ -2612,8 +2821,9 @@ function processConfirmedClassUpload() {
 
     const fullClassCode = (yearVal === '7' || yearVal === '8') ? `${yearVal}${letterVal}` : `Year${yearVal}`;
     const studentName = (sessionStudentName || localStorage.getItem('pianopad_name') || 'Student').replace(/\s+/g, '');
-    const avatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '';
-    const fullFormattedName = `${fullClassCode}_${pendingExportFileName}_${studentName}_${avatar}`;
+    const rawAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '';
+    const avatarTag = isImageAvatar(rawAvatar) ? 'Photo' : rawAvatar;
+    const fullFormattedName = `${fullClassCode}_${pendingExportFileName}_${studentName}_${avatarTag}`;
 
     document.getElementById('class-select-modal').classList.remove('open');
 
@@ -2805,6 +3015,8 @@ async function postScoreToLeaderboard(accuracyNum) {
 }
 
 function initApp() {
+    setupAvatarUploadHandlers();
+
     initEyesFrontTester({
         isAuthorizedTeacher,
         getCurrentRoom: () => currentRoom || localStorage.getItem('pianopad_room') || 'G1'
@@ -2988,7 +3200,11 @@ function initApp() {
     const savedClass = localStorage.getItem('pianopad_class');
     const savedRoom = localStorage.getItem('pianopad_room');
     if (savedName) sessionStudentName = savedName;
-    if (savedAvatar) sessionStudentAvatar = savedAvatar;
+    if (isAuthorizedTeacher()) {
+        sessionStudentAvatar = TEACHER_AVATAR_PATH;
+    } else if (savedAvatar) {
+        sessionStudentAvatar = savedAvatar;
+    }
     if (savedClass) currentStudentClass = savedClass;
     if (savedRoom) currentRoom = savedRoom;
 
@@ -2999,7 +3215,28 @@ function initApp() {
 
     const roomSelect = document.getElementById('student-join-room');
     document.getElementById('student-join-name').value = savedName || "";
-    if (savedAvatar) document.getElementById('student-join-avatar').value = savedAvatar;
+    const avatarSelect = document.getElementById('student-join-avatar');
+    const previewBox = document.getElementById('avatar-preview-box');
+    if (avatarSelect && sessionStudentAvatar) {
+        if (isImageAvatar(sessionStudentAvatar) && !isAuthorizedTeacher()) {
+            const customOptVal = '__approved_photo__';
+            let opt = Array.from(avatarSelect.options).find(o => o.value === customOptVal);
+            if (!opt) {
+                opt = document.createElement('option');
+                opt.value = customOptVal;
+                opt.textContent = '📸 Approved Face Photo';
+                avatarSelect.prepend(opt);
+            }
+            avatarSelect.value = customOptVal;
+        } else {
+            avatarSelect.value = sessionStudentAvatar;
+        }
+    }
+    if (previewBox) {
+        previewBox.innerHTML = isImageAvatar(sessionStudentAvatar)
+            ? `<img src="${sessionStudentAvatar}" alt="Avatar">`
+            : (sessionStudentAvatar || '🏃');
+    }
     if (savedClass) document.getElementById('student-join-class').value = savedClass;
 
     if (isOOS) {
@@ -3016,8 +3253,12 @@ function initApp() {
 
     if (window.firebaseSet) {
         syncStudentToFirebase();
+        attachAvatarApprovalListener();
     } else {
-        window.addEventListener('firebase-initialized', () => syncStudentToFirebase(), { once: true });
+        window.addEventListener('firebase-initialized', () => {
+            syncStudentToFirebase();
+            attachAvatarApprovalListener();
+        }, { once: true });
     }
 
     setInterval(updateMonitorWidget, 1000);
