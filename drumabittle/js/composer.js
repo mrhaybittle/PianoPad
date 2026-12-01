@@ -7,13 +7,22 @@ const canvas = document.getElementById('sheet-canvas');
 const statusEl = document.getElementById('status');
 
 export function applyCustomHitsToTimeline() {
-    ONE_BAR_PATTERNS["Custom Composed Beat"].hits = state.customComposedHits.map(h => [h.slot * 125, h.drumId]);
+    const subs = state.composeSubdivisions || 16;
+    const stepMs = 2000 / subs; // 125ms for 16th notes, 62.5ms for 32nd notes
+    ONE_BAR_PATTERNS["Custom Composed Beat"].hits = state.customComposedHits.map(h => [h.slot * stepMs, h.drumId]);
     state.activeSongKey = "Custom Composed Beat";
     state.activeConfig = ONE_BAR_PATTERNS["Custom Composed Beat"];
     state.activeSongTimeline = generate16BarPattern(state.activeConfig, state.isFillZoneMode);
     updateExportButtonsVisibility();
     drawSheetMusic(0);
 }
+
+// Bridge so the Record button in index.html can push 32nd-note hits into the app state
+window.loadRecorded32ndHitsIntoApp = function(hitsArray) {
+    state.composeSubdivisions = 32;
+    state.customComposedHits = hitsArray; // Array of { slot: 0..31, drumId: 'snare' }
+    applyCustomHitsToTimeline();
+};
 
 export function initComposerEvents() {
     canvas.addEventListener('mousemove', (e) => {
