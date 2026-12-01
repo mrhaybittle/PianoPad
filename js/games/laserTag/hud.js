@@ -14,6 +14,53 @@ import {
     castRay
 } from './arena.js';
 import { getSuitColorForAvatar, normalizePitchClass, isPlayerActiveInRoom } from './utils.js';
+import { isImageAvatar } from '../../avatarHelper.js';
+
+const hudAvatarCache = new Map();
+
+function getCachedHudAvatar(src) {
+    if (!isImageAvatar(src)) return null;
+    let entry = hudAvatarCache.get(src);
+    if (!entry) {
+        const img = new Image();
+        entry = { img, loaded: false, error: false };
+        img.onload = () => { entry.loaded = true; };
+        img.onerror = () => { entry.error = true; };
+        img.src = src;
+        hudAvatarCache.set(src, entry);
+    }
+    return entry.loaded && !entry.error ? entry.img : null;
+}
+
+function drawHudAvatar(ctx, avatarVal, cx, cy, sizePx, borderColor = null) {
+    const img = getCachedHudAvatar(avatarVal);
+    if (img) {
+        const r = sizePx * 0.5;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(img, cx - r, cy - r, sizePx, sizePx);
+        ctx.restore();
+
+        if (borderColor) {
+            ctx.save();
+            ctx.strokeStyle = borderColor;
+            ctx.lineWidth = Math.max(1.5, sizePx * 0.06);
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        }
+    } else {
+        const fallback = isImageAvatar(avatarVal) ? '🏃' : (avatarVal || '🤖');
+        ctx.font = `${sizePx}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fallback, cx, cy);
+    }
+}
 
 export function drawShapedMapTile(ctx, x, y, w, h, tileType) {
     const theme = WALL_THEMES[tileType] || WALL_THEMES[1];
@@ -696,8 +743,7 @@ export function renderMinimapAndTopHud(ctx, W, H, now, activePlayers) {
                 ctx.stroke();
             }
 
-            ctx.font = '10px sans-serif';
-            ctx.fillText(opp.avatar || '🔴', ox, oy);
+            drawHudAvatar(ctx, opp.avatar || '🔴', ox, oy, 11, oppColor);
 
             ctx.fillStyle = isRevenge ? '#ef4444' : '#facc15';
             ctx.font = 'bold 7.5px sans-serif';
@@ -834,6 +880,8 @@ export function renderSpectatorOverheadView(ctx, W, H, dt, now) {
             ctx.lineWidth = 5;
             ctx.stroke();
         }
+
+        drawHudAvatar(ctx, opp.avatar || '🏃', opp.x, opp.y, 44, oppColor);
 
         const oppLives = opp.lives !== undefined ? Number(opp.lives) : 3;
         ctx.fillStyle = '#ffffff';
@@ -977,8 +1025,7 @@ export function renderMvpPodiumOverlay(ctx, W, H) {
         ctx.font = '900 11px sans-serif';
         ctx.fillText(c.title, c.x, cy - 42);
 
-        ctx.font = '38px sans-serif';
-        ctx.fillText(c.p.avatar || '🤖', c.x, cy + 4);
+        drawHudAvatar(ctx, c.p.avatar || '🤖', c.x, cy + 4, 44, c.color);
 
         ctx.fillStyle = '#ffffff';
         ctx.font = '900 14px sans-serif';
