@@ -77,3 +77,22 @@ export const SPARE_CALLS = {
     '7-pin': { label: 'Corner 7-Pin', keyNote: 'c2' },
     '5-pin': { label: 'Center 5-Pin', keyNote: 'g2' }
 };
+// js/games/chordBowl/chordBowlAssets.js
+
+export const CUSTOM_BALL_IMAGE_SRC = './assets/images/my-head.png';
+
+const customBallImg = new Image();
+let customBallLoaded = false;
+
+customBallImg.onload = () => {
+    customBallLoaded = true;
+};
+customBallImg.onerror = () => {
+    console.warn('Custom bowling ball head image failed to load:', CUSTOM_BALL_IMAGE_SRC);
+    customBallLoaded = false;
+};
+customBallImg.src = CUSTOM_BALL_IMAGE_SRC;
+
+export function getCustomBallImage() {
+    return customBallLoaded ? customBallImg : null;
+}
