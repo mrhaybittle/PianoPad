@@ -48,6 +48,24 @@ function drawNotationHead(context, x, y, headType, color) {
     context.restore();
 }
 
+function drawSubdivisionFlags(context, stemX, stemTopY, step32, color) {
+    // 0 flags = quarter note, 1 = 8th, 2 = 16th, 3 = 32nd note
+    const flagCount = (step32 % 8 === 0) ? 0 : (step32 % 4 === 0) ? 1 : (step32 % 2 === 0) ? 2 : 3;
+    if (flagCount === 0) return;
+
+    context.save();
+    context.strokeStyle = color;
+    context.lineWidth = 1.8;
+    for (let f = 0; f < flagCount; f++) {
+        const fy = stemTopY + f * 4.5;
+        context.beginPath();
+        context.moveTo(stemX, fy);
+        context.quadraticCurveTo(stemX + 8, fy + 2, stemX + 6, fy + 7);
+        context.stroke();
+    }
+    context.restore();
+}
+
 export function drawSheetMusic(elapsedMs) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -55,10 +73,12 @@ export function drawSheetMusic(elapsedMs) {
     const lineSpacing = 14;
 
     if (state.isComposeMode) {
+        const subs = state.composeSubdivisions || 16;
         const startX = 140;
         const endX = canvas.width - 60;
-        const slotWidth = (endX - startX) / 16;
+        const slotWidth = (endX - startX) / subs;
 
+        // 5 Staff Lines
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1.5;
         for (let i = -2; i <= 2; i++) {
@@ -69,6 +89,21 @@ export function drawSheetMusic(elapsedMs) {
             ctx.stroke();
         }
 
+        // Subdivision Grid Lines (16th or 32nd note columns)
+        const beatStep = subs / 4; // 4 for 16ths, 8 for 32nds
+        for (let s = 1; s < subs; s++) {
+            const gx = startX + s * slotWidth;
+            const isBeat = (s % beatStep === 0);
+            const isSixteenth = (subs === 32 && s % 2 === 0);
+            ctx.strokeStyle = isBeat ? '#cbd5e1' : (isSixteenth ? '#e2e8f0' : '#f1f5f9');
+            ctx.lineWidth = isBeat ? 1.4 : 0.8;
+            ctx.beginPath();
+            ctx.moveTo(gx, centerY - 2.3 * lineSpacing);
+            ctx.lineTo(gx, centerY + 2.3 * lineSpacing);
+            ctx.stroke();
+        }
+
+        // Left & Right Barlines
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 3.5;
         ctx.beginPath();
@@ -80,11 +115,22 @@ export function drawSheetMusic(elapsedMs) {
         ctx.lineTo(endX, centerY + 2.5 * lineSpacing);
         ctx.stroke();
 
+        // Percussion Clef
         ctx.fillStyle = '#334155';
         ctx.fillRect(40, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
         ctx.fillRect(48, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
 
-        if (state.hoverSlot >= 0 && state.hoverSlot < 16) {
+        // Subdivision Mode Badge
+        ctx.fillStyle = subs === 32 ? '#dc2626' : '#64748b';
+        ctx.font = '800 11px sans-serif';
+        ctx.fillText(
+            subs === 32 ? 'GRID: 32ND-NOTE RESOLUTION (32 STEPS/BAR)' : 'GRID: 16TH-NOTE RESOLUTION (16 STEPS/BAR)',
+            startX,
+            centerY - 3.0 * lineSpacing
+        );
+
+        // Hover Slot Highlight
+        if (state.hoverSlot >= 0 && state.hoverSlot < subs) {
             const hX = startX + state.hoverSlot * slotWidth;
             ctx.fillStyle = 'rgba(59, 130, 246, 0.15)';
             ctx.fillRect(hX, centerY - 3.5 * lineSpacing, slotWidth, lineSpacing * 7);
@@ -93,6 +139,7 @@ export function drawSheetMusic(elapsedMs) {
             ctx.strokeRect(hX, centerY - 3.5 * lineSpacing, slotWidth, lineSpacing * 7);
         }
 
+        // Composed / Recorded Hits
         state.customComposedHits.forEach((hit) => {
             const drum = DRUM_KIT.find(d => d.id === hit.drumId);
             if (!drum) return;
@@ -101,12 +148,19 @@ export function drawSheetMusic(elapsedMs) {
             let noteY = centerY - (drum.lineIndex - 2.0) * lineSpacing;
             if (drum.lineIndex === -1) noteY = centerY + 3 * lineSpacing;
 
+            const stemX = noteX + 5;
+            const stemTopY = noteY - 28;
+
             ctx.strokeStyle = drum.color;
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(noteX + 5, noteY);
-            ctx.lineTo(noteX + 5, noteY - 28);
+            ctx.moveTo(stemX, noteY);
+            ctx.lineTo(stemX, stemTopY);
             ctx.stroke();
+
+            // Convert slot to 32nd-note index for accurate flagging
+            const step32 = subs === 32 ? hit.slot : hit.slot * 2;
+            drawSubdivisionFlags(ctx, stemX, stemTopY, step32, drum.color);
 
             drawNotationHead(ctx, noteX, noteY, drum.head, drum.color);
         });
@@ -137,6 +191,7 @@ export function drawSheetMusic(elapsedMs) {
             }
         }
 
+        // 5 Staff Lines
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1.5;
         for (let i = -2; i <= 2; i++) {
@@ -147,6 +202,7 @@ export function drawSheetMusic(elapsedMs) {
             ctx.stroke();
         }
 
+        // Barlines
         ctx.strokeStyle = '#334155';
         for (let bar = 0; bar <= 16; bar++) {
             const barTimeMs = (bar * barMs) - barOffsetLeadMs;
@@ -175,6 +231,7 @@ export function drawSheetMusic(elapsedMs) {
             }
         }
 
+        // Percussion Clef
         ctx.fillStyle = '#334155';
         ctx.fillRect(40, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
         ctx.fillRect(48, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
@@ -206,6 +263,8 @@ export function drawSheetMusic(elapsedMs) {
         ctx.stroke();
         ctx.restore();
 
+        // Active Timeline Notes
+        const thirtySecondBaseMs = barMs / 32;
         state.activeSongTimeline.forEach(note => {
             const drum = DRUM_KIT.find(d => d.id === note.drumId);
             if (!drum) return;
@@ -224,12 +283,21 @@ export function drawSheetMusic(elapsedMs) {
                     else if (note.gameStatus === 'miss') noteColor = '#ef4444';
                 }
 
+                const stemX = noteX + 5;
+                const stemTopY = noteY - 28;
+
                 ctx.strokeStyle = noteColor;
                 ctx.lineWidth = 2;
                 ctx.beginPath();
-                ctx.moveTo(noteX + 5, noteY);
-                ctx.lineTo(noteX + 5, noteY - 28);
+                ctx.moveTo(stemX, noteY);
+                ctx.lineTo(stemX, stemTopY);
                 ctx.stroke();
+
+                // Show 32nd-note flags if note falls on a 32nd-note subdivision
+                const step32 = Math.round((note.timeMs % barMs) / thirtySecondBaseMs);
+                if (step32 % 2 === 1) {
+                    drawSubdivisionFlags(ctx, stemX, stemTopY, step32, noteColor);
+                }
 
                 drawNotationHead(ctx, noteX, noteY, drum.head, noteColor);
             }
@@ -242,12 +310,13 @@ export function getCanvasSlotAndPos(e) {
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
 
+    const subs = state.composeSubdivisions || 16;
     const startX = 140;
     const endX = canvas.width - 60;
-    const slotWidth = (endX - startX) / 16;
+    const slotWidth = (endX - startX) / subs;
 
     let slot = Math.floor((mouseX - startX) / slotWidth);
-    slot = Math.max(0, Math.min(15, slot));
+    slot = Math.max(0, Math.min(subs - 1, slot));
 
     return { rect, mouseX, mouseY, slot, slotWidth, startX };
 }
