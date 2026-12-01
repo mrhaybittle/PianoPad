@@ -1010,6 +1010,15 @@
           }
         }
 
+        // Direct hook called by midi.js when Part 10 of 10 completes
+        window.onCalibrationFinishedForRecord = function() {
+          isKitCalibrated = true;
+          if (pendingRecordAfterCalib) {
+            pendingRecordAfterCalib = false;
+            startCountInAndRecord();
+          }
+        };
+
         function stopRecordingAndNotate() {
           clearInterval(countInTimer);
           clearInterval(recordMetronomeTimer);
@@ -1029,6 +1038,28 @@
           const songSelect = document.getElementById('song-select');
           if (songSelect) songSelect.value = 'Custom Composed Beat';
 
+          // Map MIDI numbers back to drumId strings for composer.js / Play / WAV / MIDI export
+          const midiToDrumId = {
+            36: 'kick',
+            38: 'snare',
+            42: 'closedHiHat',
+            43: 'floorTom',
+            44: 'hiHatPedal',
+            46: 'openHiHat',
+            47: 'tom2',
+            48: 'tom1',
+            49: 'crash',
+            51: 'ride'
+          };
+
+          const bar0Hits = recordedNotes
+            .filter(n => n.bar === 0 && midiToDrumId[n.midi])
+            .map(n => ({ slot: n.step32, drumId: midiToDrumId[n.midi] }));
+
+          if (typeof window.loadRecorded32ndHitsIntoApp === 'function') {
+            window.loadRecorded32ndHitsIntoApp(bar0Hits);
+          }
+
           // Highlight recorded bars in the 16-bar grid
           document.querySelectorAll('.bar-box').forEach((box, idx) => {
             box.classList.toggle('active', idx === 0);
@@ -1037,7 +1068,6 @@
           const barText = document.getElementById('bar-progress-text');
           if (barText) barText.textContent = `Recorded ${totalBars} Bar${totalBars > 1 ? 's' : ''} (32nd-Note Grid)`;
 
-          // Expose recorded 32nd-note data globally & draw 32nd-note sheet notation
           window.lastRecorded32ndPerformance = {
             subdivision: 32,
             bars: totalBars,
@@ -1046,6 +1076,7 @@
 
           render32ndNoteSheet(recordedNotes, totalBars);
 
+          document.getElementById('btn-export-wav').style.display = 'inline-flex';
           document.getElementById('btn-export-midi').style.display = 'inline-flex';
           document.getElementById('btn-share-code').style.display = 'inline-flex';
 
