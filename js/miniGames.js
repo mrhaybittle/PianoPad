@@ -1,6 +1,7 @@
 import { initAudio, playErrorClackSound, playTone } from './audio.js';
 import { getNoteFrequency, noteToPitch, pitchToNote, parsePianoPad, autoTransposeSong } from './musicTheory.js';
 import { APPS_SCRIPT_URL } from './config.js';
+import { renderAvatarHtml } from './avatarHelper.js';
 import { startRhythmEcho, handleRhythmEchoInput } from './games/rhythmEcho.js';
 import { startNoteSniper, handleNoteSniperInput } from './games/noteSniper.js';
 import { startFlappyPitch, handleFlappyPitchInput, stopFlappyPitch } from './games/flappyPitch.js';
@@ -804,8 +805,9 @@ export function initSinglePlayerSprint() {
     bridge.resetGameStats();
 
     const { sessionStudentAvatar } = bridge.getState();
+    const activeAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
     playersList = [
-        { id: 'p1', name: 'YOU', avatar: sessionStudentAvatar || '🏃', pxProgress: 0, finishTime: null, finished: false, isLocal: true, clearedHurdles: [] },
+        { id: 'p1', name: 'YOU', avatar: activeAvatar, pxProgress: 0, finishTime: null, finished: false, isLocal: true, clearedHurdles: [] },
         { id: 'bot', name: 'ROBO-OPPONENT', avatar: '🤖', pxProgress: 0, finishTime: null, finished: false, isBot: true, clearedHurdles: [] }
     ];
     localPlayerIdRoom = 'p1';
@@ -843,7 +845,7 @@ function renderLobbyGrid(gridElementId) {
     playersList.forEach((player) => {
         const card = document.createElement('div');
         card.className = 'lobby-player-card';
-        card.innerHTML = `<span>${player.avatar}</span><span>${player.name}</span>`;
+        card.innerHTML = `<span>${renderAvatarHtml(player.avatar || '🏃', 22)}</span><span>${player.name}</span>`;
         grid.appendChild(card);
     });
 }
@@ -858,12 +860,13 @@ async function showHostSetup(hostName) {
     document.getElementById('generated-room-code-display').textContent = `Join Code: ${activeBattleRoomCode}`;
 
     const { sessionStudentAvatar, currentSongTitle } = bridge.getState();
+    const hostAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || AVATARS[0];
     isSprintHost = true;
     localPlayerIdRoom = 'p1';
-    playersList = [{ id: 'p1', name: hostName, avatar: sessionStudentAvatar || AVATARS[0], pxProgress: 0, finishTime: null, stats: { perfect: 0, earlyLate: 0, miss: 0 }, finished: false, isLocal: true, clearedHurdles: [] }];
+    playersList = [{ id: 'p1', name: hostName, avatar: hostAvatar, pxProgress: 0, finishTime: null, stats: { perfect: 0, earlyLate: 0, miss: 0 }, finished: false, isLocal: true, clearedHurdles: [] }];
     renderLobbyGrid('lobby-players-grid');
 
-    const url = `${APPS_SCRIPT_URL}?action=CREATE_ROOM&roomCode=${activeBattleRoomCode}&hostName=${encodeURIComponent(hostName)}&songTitle=${encodeURIComponent(currentSongTitle)}&songCode=${encodeURIComponent(document.getElementById('song-select').value)}&t=${Date.now()}`;
+    const url = `${APPS_SCRIPT_URL}?action=CREATE_ROOM&roomCode=${activeBattleRoomCode}&hostName=${encodeURIComponent(hostName)}&hostAvatar=${encodeURIComponent(hostAvatar)}&songTitle=${encodeURIComponent(currentSongTitle)}&songCode=${encodeURIComponent(document.getElementById('song-select').value)}&t=${Date.now()}`;
     await bridge.sendJSONP(url);
     startGoogleAppsScriptPolling(activeBattleRoomCode, true);
 }
@@ -888,7 +891,7 @@ async function showJoinSetup(racerName, roomCode) {
     activeBattleRoomCode = roomCode;
     localPlayerIdRoom = 'p' + (Date.now() % 10000);
     const { sessionStudentAvatar } = bridge.getState();
-    const playerAvatar = sessionStudentAvatar || AVATARS[Math.floor(Math.random() * AVATARS.length)];
+    const playerAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || AVATARS[Math.floor(Math.random() * AVATARS.length)];
     document.getElementById('status').textContent = `Connecting to room ${roomCode}...`;
 
     let res = null;
@@ -925,6 +928,9 @@ function startGoogleAppsScriptPolling(roomCode, isHost) {
         const res = await bridge.sendJSONP(`${APPS_SCRIPT_URL}?action=GET_ROOM&roomCode=${roomCode}&t=${Date.now()}`);
         if (!res || !res.players) return;
 
+        const { sessionStudentAvatar } = bridge.getState();
+        const myLatestAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
+
         playersList = res.players.map(remotePlayer => {
             const localMatch = playersList.find(p => p.id === remotePlayer.id);
             const isLocal = remotePlayer.id === localPlayerIdRoom;
@@ -935,6 +941,7 @@ function startGoogleAppsScriptPolling(roomCode, isHost) {
 
             return {
                 ...remotePlayer,
+                avatar: isLocal ? myLatestAvatar : (remotePlayer.avatar || '🏃'),
                 pxProgress: isLocal && localMatch ? Math.max(Number(localMatch.pxProgress || 0), Number(remotePlayer.pxProgress || 0)) : Number(remotePlayer.pxProgress || 0),
                 finishTime: (isLocal && localMatch && localMatch.finishTime) ? localMatch.finishTime : (hasValidTime ? remotePlayer.finishTime : null),
                 isLocal,
@@ -1004,9 +1011,10 @@ async function pushPlayerState() {
     if (!activeBattleRoomCode) return;
     const localPlayer = playersList.find(p => p.id === localPlayerIdRoom);
     if (!localPlayer) return;
-    const { gameStats } = bridge.getState();
+    const { gameStats, sessionStudentAvatar } = bridge.getState();
+    const activeAvatar = sessionStudentAvatar || localPlayer.avatar || '🏃';
     const stats = localPlayer.stats || gameStats;
-    const url = `${APPS_SCRIPT_URL}?action=UPDATE_PLAYER&roomCode=${activeBattleRoomCode}&playerId=${localPlayerIdRoom}&pxProgress=${localPlayer.pxProgress}&finishTime=${localPlayer.finishTime || ''}&finished=${localPlayer.finished}&perfect=${stats.perfect}&earlyLate=${stats.earlyLate}&miss=${stats.miss}&t=${Date.now()}`;
+    const url = `${APPS_SCRIPT_URL}?action=UPDATE_PLAYER&roomCode=${activeBattleRoomCode}&playerId=${localPlayerIdRoom}&avatar=${encodeURIComponent(activeAvatar)}&pxProgress=${localPlayer.pxProgress}&finishTime=${localPlayer.finishTime || ''}&finished=${localPlayer.finished}&perfect=${stats.perfect}&earlyLate=${stats.earlyLate}&miss=${stats.miss}&t=${Date.now()}`;
     await bridge.sendJSONP(url);
 }
 
@@ -1078,12 +1086,12 @@ function renderSprintLanes() {
 
         const label = document.createElement('div');
         label.className = 'lane-label';
-        label.textContent = `${player.name} (${player.avatar})`;
+        label.innerHTML = `${renderAvatarHtml(player.avatar || '🏃', 18)} ${player.name}`;
 
         const avatar = document.createElement('div');
         avatar.className = 'runner-avatar';
         avatar.id = `avatar-${player.id}`;
-        avatar.textContent = player.avatar;
+        avatar.innerHTML = renderAvatarHtml(player.avatar || '🏃', 26);
 
         const scrollTrack = document.createElement('div');
         scrollTrack.className = 'runner-track-scroll';
@@ -1154,7 +1162,7 @@ function finishSprintRace() {
     let tableRows = sortedResults.map((p, idx) => {
         const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
         const timeLabel = p.finishTime ? `${p.finishTime}s` : 'DNF';
-        return `<tr><td style="font-weight:800;">${medal}</td><td>${p.avatar} ${p.name}</td><td style="color:#22c55e; font-weight:700;">${timeLabel}</td></tr>`;
+        return `<tr><td style="font-weight:800;">${medal}</td><td>${renderAvatarHtml(p.avatar || '🏃', 20)} ${p.name}</td><td style="color:#22c55e; font-weight:700;">${timeLabel}</td></tr>`;
     }).join('');
 
     document.getElementById('game-summary-text').innerHTML = `
@@ -1213,7 +1221,8 @@ function renderSongBattleResults() {
     }
 
     battleResultsShown = true;
-    const { currentSongTitle, sessionStudentName } = bridge.getState();
+    const { currentSongTitle, sessionStudentName, sessionStudentAvatar } = bridge.getState();
+    const myLatestAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
     const localPlayer = playersList.find(p => p.id === localPlayerIdRoom);
     if (localPlayer && localPlayer.stats) {
         const tot = localPlayer.stats.perfect + localPlayer.stats.earlyLate + localPlayer.stats.miss;
@@ -1234,7 +1243,8 @@ function renderSongBattleResults() {
     const battlePayload = sortedRanked.map(p => {
         const pStats = p.stats || { perfect: 0, earlyLate: 0, miss: 0 };
         const accuracyPct = ((pStats.perfect + pStats.earlyLate * 0.5) / Math.max(1, pStats.perfect + pStats.earlyLate + pStats.miss)) * 100;
-        return { name: p.name, score: accuracyPct.toFixed(1), avatar: p.avatar || '🏃', id: p.id };
+        const resolvedAvatar = p.id === localPlayerIdRoom ? myLatestAvatar : (p.avatar || '🏃');
+        return { name: p.name, score: accuracyPct.toFixed(1), avatar: resolvedAvatar, id: p.id };
     });
 
     if (isSprintHost) bridge.postBattleToSpreadsheet(battlePayload);
@@ -1249,6 +1259,7 @@ function handleSprintInput(noteStr) {
     if (!localPlayer || localPlayer.finished) return;
 
     const { gameStats, sessionStudentAvatar } = bridge.getState();
+    const myAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
     const canvas = document.getElementById('waterfall-canvas');
     const hurdleNotes = ['G', 'E', 'C', 'F', 'A', 'D', 'B', 'C', 'E', 'G'];
     let nearHurdleIndex = -1;
@@ -1280,7 +1291,10 @@ function handleSprintInput(noteStr) {
             if (avatarEl) {
                 avatarEl.textContent = '🤸';
                 avatarEl.classList.add('jumping');
-                setTimeout(() => { avatarEl.classList.remove('jumping'); avatarEl.textContent = sessionStudentAvatar || '🏃'; }, 450);
+                setTimeout(() => {
+                    avatarEl.classList.remove('jumping');
+                    avatarEl.innerHTML = renderAvatarHtml(myAvatar, 26);
+                }, 450);
             }
             document.getElementById('status').textContent = `🤸 Jumped Hurdle ${expectedHurdleNote}! Boost +2!`;
             bridge.spawnConfetti(canvas.width / 2, canvas.height / 2, '#22c55e');
@@ -1304,7 +1318,7 @@ function handleSprintInput(noteStr) {
         sprintKeystrokeCount++;
         const avatarEl = document.getElementById(`avatar-${localPlayer.id}`);
         if (avatarEl && !avatarEl.classList.contains('jumping')) {
-            avatarEl.textContent = (sprintKeystrokeCount % 2 === 0) ? '🏃‍♂️' : (sessionStudentAvatar || '🏃');
+            avatarEl.innerHTML = renderAvatarHtml(myAvatar, 26);
         }
         localPlayer.pxProgress = sprintKeystrokeCount * 36;
         updateMultiplayerLanesUI();
