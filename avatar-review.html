@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PianoPad 26 — Avatar Approval Queue</title>
+
+    <!-- Google Identity Services -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+    <style>
+        :root {
+            --bg-dark: #0b0f19;
+            --bg-card: #111827;
+            --bg-panel: #1f2937;
+            --border-subtle: rgba(255, 255, 255, 0.12);
+            --accent-indigo: #4f46e5;
+            --accent-sky: #38bdf8;
+            --accent-green: #22c55e;
+            --accent-red: #ef4444;
+            --accent-gold: #facc15;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background: radial-gradient(circle at top, #1e1b4b 0%, var(--bg-dark) 55%);
+            color: var(--text-main);
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            min-height: 100vh;
+        }
+
+        /* Teacher Login Overlay */
+        #teacher-login-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(7, 10, 19, 0.96);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .login-box {
+            background: var(--bg-panel);
+            border: 1px solid rgba(129, 140, 248, 0.35);
+            border-radius: 16px;
+            padding: 36px;
+            max-width: 420px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+        }
+
+        .login-box h2 {
+            margin: 0 0 10px 0;
+            color: var(--accent-sky);
+            font-size: 1.5rem;
+        }
+
+        .login-box p {
+            color: #cbd5e1;
+            font-size: 0.9rem;
+            margin: 0 0 22px 0;
+        }
+
+        #login-status {
+            margin-top: 16px;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        /* Main Layout */
+        .page-container {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 24px 20px 60px;
+        }
+
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            padding-bottom: 18px;
+            border-bottom: 1px solid var(--border-subtle);
+            margin-bottom: 24px;
+        }
+
+        .brand-title {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .brand-title img {
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid var(--accent-gold);
+        }
+
+        .brand-title h1 {
+            margin: 0;
+            font-size: 1.55rem;
+            font-weight: 900;
+            background: linear-gradient(90deg, #38bdf8, #a855f7, #facc15);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .brand-subtitle {
+            margin: 3px 0 0 0;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .btn-nav {
+            background: rgba(56, 189, 248, 0.15);
+            color: #e0f2fe;
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            padding: 9px 15px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+
+        .btn-nav:hover {
+            background: rgba(56, 189, 248, 0.28);
+        }
+
+        /* Tabs & Counters */
+        .tabs-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 22px;
+        }
+
+        .tab-buttons {
+            display: flex;
+            gap: 10px;
+        }
+
+        .tab-btn {
+            background: var(--bg-panel);
+            color: #cbd5e1;
+            border: 1px solid var(--border-subtle);
+            padding: 10px 18px;
+            border-radius: 10px;
+            font-weight: 800;
+            font-size: 0.9rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.15s ease;
+        }
+
+        .tab-btn.active {
+            background: var(--accent-indigo);
+            color: #ffffff;
+            border-color: #818cf8;
+            box-shadow: 0 4px 15px rgba(79, 70, 229, 0.4);
+        }
+
+        .count-pill {
+            background: rgba(0, 0, 0, 0.35);
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 900;
+        }
+
+        .bulk-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        /* Cards Grid */
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 18px;
+        }
+
+        .avatar-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+            transition: transform 0.18s ease, border-color 0.18s ease;
+        }
+
+        .avatar-card:hover {
+            transform: translateY(-3px);
+            border-color: rgba(129, 140, 248, 0.55);
+        }
+
+        .card-header-meta {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+        }
+
+        .class-badge {
+            background: rgba(250, 204, 21, 0.16);
+            color: var(--accent-gold);
+            border: 1px solid rgba(250, 204, 21, 0.4);
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 800;
+        }
+
+        .time-badge {
+            font-size: 0.74rem;
+            color: var(--text-muted);
+        }
+
+        .avatar-compare-wrap {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            margin: 6px 0 14px;
+        }
+
+        .avatar-img-large {
+            width: 124px;
+            height: 124px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 3px solid var(--accent-sky);
+            box-shadow: 0 8px 22px rgba(56, 189, 248, 0.3);
+            background: #0b0f19;
+        }
+
+        .avatar-img-old {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid #64748b;
+            opacity: 0.85;
+        }
+
+        .student-name {
+            font-size: 1.15rem;
+            font-weight: 900;
+            color: #ffffff;
+            margin: 0 0 3px 0;
+        }
+
+        .student-email {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            margin: 0 0 16px 0;
+            word-break: break-all;
+        }
+
+        .card-btn-row {
+            display: flex;
+            gap: 10px;
+            width: 100%;
+            margin-top: auto;
+        }
+
+        .btn-accept, .btn-deny, .btn-revoke {
+            flex: 1;
+            padding: 11px 14px;
+            border: none;
+            border-radius: 9px;
+            font-weight: 900;
+            font-size: 0.92rem;
+            cursor: pointer;
+            transition: transform 0.12s ease, opacity 0.12s ease;
+        }
+
+        .btn-accept {
+            background: linear-gradient(135deg, #22c55e, #16a34a);
+            color: #052e16;
+            box-shadow: 0 4px 14px rgba(34, 197, 94, 0.35);
+        }
+
+        .btn-deny, .btn-revoke {
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+            color: #ffffff;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35);
+        }
+
+        .btn-accept:hover, .btn-deny:hover, .btn-revoke:hover {
+            transform: translateY(-1px);
+            opacity: 0.94;
+        }
+
+        .empty-state {
+            grid-column: 1 / -1;
+            background: rgba(17, 24, 39, 0.7);
+            border: 1px dashed rgba(255, 255, 255, 0.18);
+            border-radius: 16px;
+            padding: 48px 20px;
+            text-align: center;
+            color: var(--text-muted);
+        }
+
+        .empty-state h3 {
+            margin: 0 0 6px 0;
+            color: #e2e8f0;
+            font-size: 1.15rem;
+        }
+
+        #toast-banner {
+            position: fixed;
+            bottom: 22px;
+            right: 22px;
+            background: #1f2937;
+            border: 1px solid var(--accent-sky);
+            color: #ffffff;
+            padding: 12px 18px;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 0.88rem;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6);
+            display: none;
+            z-index: 2000;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Teacher Google Sign-In Gate -->
+    <div id="teacher-login-overlay">
+        <div class="login-box">
+            <h2>🛡️ Teacher Avatar Moderation</h2>
+            <p>Sign in with your school teacher Google account to review and approve PianoPad student avatars.</p>
+
+            <div id="g_id_onload"
+                 data-client_id="347443869956-06i22bi46rc22koj50ufj9hu13ooufb6.apps.googleusercontent.com"
+                 data-callback="handleTeacherLogin"
+                 data-auto_prompt="false">
+            </div>
+            <div class="g_id_signin"
+                 data-type="standard"
+                 data-size="large"
+                 data-theme="outline"
+                 data-text="sign_in_with"
+                 data-shape="rectangular"
+                 data-logo_alignment="left"
+                 style="display: flex; justify-content: center;">
+            </div>
+
+            <div id="login-status">Waiting for teacher sign-in...</div>
+        </div>
+    </div>
+
+    <div class="page-container">
+        <header>
+            <div class="brand-title">
+                <img src="./assets/images/my-head.png" alt="Teacher Headshot" onerror="this.style.display='none'">
+                <div>
+                    <h1>PianoPad Avatar Review</h1>
+                    <p class="brand-subtitle" id="teacher-welcome-text">Approve or deny student face photos before they appear in PianoPad.</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <a href="./index.html" class="btn-nav">🎹 Back to PianoPad</a>
+            </div>
+        </header>
+
+        <div class="tabs-bar">
+            <div class="tab-buttons">
+                <button type="button" class="tab-btn active" id="tab-pending">
+                    ⏳ Pending Approval <span class="count-pill" id="pending-count">0</span>
+                </button>
+                <button type="button" class="tab-btn" id="tab-approved">
+                    ✅ Approved Avatars <span class="count-pill" id="approved-count">0</span>
+                </button>
+            </div>
+
+            <div class="bulk-actions" id="pending-bulk-actions" style="display: none;">
+                <button type="button" class="btn-accept" style="padding: 8px 14px; font-size: 0.82rem;" id="btn-accept-all">
+                    Accept All Pending
+                </button>
+            </div>
+        </div>
+
+        <div class="cards-grid" id="avatar-cards-grid">
+            <div class="empty-state">
+                <h3>Sign in to load student avatar submissions</h3>
+                <p>Pending student photos will appear here automatically in real time.</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-banner"></div>
+
+    <script>
+        const GAS_URL = "https://script.google.com/macros/s/AKfycbzJ59p9HAgRFTiJou8zYat4cvo96Yu4rMh3qIyOdDMhUCgh7m-zYltyDvIro-HCYnbT/exec";
+        window.isVerifiedTeacher = false;
+        window.verifiedTeacherName = "";
+
+        function decodeJwtResponse(token) {
+            const base64Url = token.split('.')[1];
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+            const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(c =>
+                '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
+            ).join(''));
+            return JSON.parse(jsonPayload);
+        }
+
+        async function handleTeacherLogin(response) {
+            const statusEl = document.getElementById("login-status");
+            statusEl.textContent = "Verifying teacher permissions...";
+
+            try {
+                const profile = decodeJwtResponse(response.credential);
+                const email = (profile.email || "").trim().toLowerCase();
+
+                const res = await fetch(GAS_URL);
+                const data = await res.json();
+
+                const isTeacherInSheet = Boolean(data.teachers && (data.teachers[profile.email] || data.teachers[email]));
+                const isFallbackTeacher = email === "ghaybittle@erc.nsw.edu.au";
+
+                if (isTeacherInSheet || isFallbackTeacher) {
+                    window.isVerifiedTeacher = true;
+                    const teacherRecord = (data.teachers && (data.teachers[profile.email] || data.teachers[email])) || {};
+                    window.verifiedTeacherName = teacherRecord.name || profile.name || "Mr H";
+
+                    document.getElementById("teacher-login-overlay").style.display = "none";
+                    document.getElementById("teacher-welcome-text").textContent =
+                        `Signed in as ${window.verifiedTeacherName} — Live moderation queue active.`;
+
+                    window.dispatchEvent(new Event("teacher-verified"));
+                } else {
+                    statusEl.innerHTML = "<span style='color:#ef4444; font-weight:700;'>Access Denied: Only authorized teacher accounts can review student avatars.</span>";
+                }
+            } catch (err) {
+                console.error("Teacher verification error:", err);
+                statusEl.innerHTML = "<span style='color:#ef4444;'>Error verifying teacher account. Please try again.</span>";
+            }
+        }
+    </script>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import {
+            getDatabase,
+            ref,
+            update,
+            onValue
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBAJSw8QFuzMoCXqZY2wmO3Nmy2Fdy6Q4U",
+            authDomain: "haysync-9b816.firebaseapp.com",
+            databaseURL: "https://haysync-9b816-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "haysync-9b816",
+            storageBucket: "haysync-9b816.firebasestorage.app",
+            messagingSenderId: "717730658604",
+            appId: "1:717730658604:web:e09a312b2ac7c8426e9489"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app, firebaseConfig.databaseURL);
+
+        let allAvatars = {};
+        let currentTab = "pending";
+
+        const gridEl = document.getElementById("avatar-cards-grid");
+        const pendingCountEl = document.getElementById("pending-count");
+        const approvedCountEl = document.getElementById("approved-count");
+        const tabPendingBtn = document.getElementById("tab-pending");
+        const tabApprovedBtn = document.getElementById("tab-approved");
+        const bulkActionsEl = document.getElementById("pending-bulk-actions");
+        const toastEl = document.getElementById("toast-banner");
+
+        function showToast(msg, borderColor = "#38bdf8") {
+            toastEl.textContent = msg;
+            toastEl.style.borderColor = borderColor;
+            toastEl.style.display = "block";
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => {
+                toastEl.style.display = "none";
+            }, 3200);
+        }
+
+        function formatRelativeTime(ts) {
+            if (!ts) return "Just now";
+            const diffSec = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+            if (diffSec < 60) return `${diffSec}s ago`;
+            const diffMin = Math.floor(diffSec / 60);
+            if (diffMin < 60) return `${diffMin}m ago`;
+            const diffHr = Math.floor(diffMin / 60);
+            if (diffHr < 24) return `${diffHr}h ago`;
+            return new Date(ts).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+        }
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        async function acceptAvatar(studentKey) {
+            const record = allAvatars[studentKey];
+            if (!record || !record.pendingDataUrl) return;
+
+            const avatarRef = ref(db, `avatars/${studentKey}`);
+            await update(avatarRef, {
+                status: "approved",
+                approvedDataUrl: record.pendingDataUrl,
+                pendingDataUrl: "",
+                reviewedAt: Date.now(),
+                reviewedBy: window.verifiedTeacherName || "Teacher"
+            });
+
+            showToast(`✅ Approved ${record.studentName || studentKey}'s avatar!`, "#22c55e");
+        }
+
+        async function denyAvatar(studentKey) {
+            const record = allAvatars[studentKey];
+            if (!record) return;
+
+            const avatarRef = ref(db, `avatars/${studentKey}`);
+            await update(avatarRef, {
+                status: "denied",
+                pendingDataUrl: "",
+                reviewedAt: Date.now(),
+                reviewedBy: window.verifiedTeacherName || "Teacher"
+            });
+
+            showToast(`🚫 Denied ${record.studentName || studentKey}'s image (Alert sent to student).`, "#ef4444");
+        }
+
+        async function revokeApprovedAvatar(studentKey) {
+            const record = allAvatars[studentKey];
+            if (!record) return;
+
+            const avatarRef = ref(db, `avatars/${studentKey}`);
+            await update(avatarRef, {
+                status: "denied",
+                approvedDataUrl: "",
+                pendingDataUrl: "",
+                reviewedAt: Date.now()
+            });
+
+            showToast(`🗑️ Removed ${record.studentName || studentKey}'s avatar.`, "#ef4444");
+        }
+
+        function renderCards() {
+            if (!window.isVerifiedTeacher) return;
+
+            const entries = Object.entries(allAvatars || {});
+            const pendingList = entries
+                .filter(([, v]) => v && v.status === "pending" && v.pendingDataUrl)
+                .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+
+            const approvedList = entries
+                .filter(([, v]) => v && v.approvedDataUrl)
+                .sort((a, b) => (b[1].reviewedAt || b[1].updatedAt || 0) - (a[1].reviewedAt || a[1].updatedAt || 0));
+
+            pendingCountEl.textContent = pendingList.length;
+            approvedCountEl.textContent = approvedList.length;
+
+            bulkActionsEl.style.display = (currentTab === "pending" && pendingList.length > 1) ? "flex" : "none";
+
+            gridEl.innerHTML = "";
+
+            if (currentTab === "pending") {
+                if (pendingList.length === 0) {
+                    gridEl.innerHTML = `
+                        <div class="empty-state">
+                            <h3>🎉 All caught up!</h3>
+                            <p>No student avatar photos are waiting for approval right now.</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                pendingList.forEach(([key, item]) => {
+                    const card = document.createElement("div");
+                    card.className = "avatar-card";
+
+                    const compareHtml = item.approvedDataUrl
+                        ? `<div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
+                               <img src="${item.approvedDataUrl}" class="avatar-img-old" alt="Current">
+                               <span style="font-size:0.65rem; color:#94a3b8;">Current</span>
+                           </div>
+                           <span style="color:#64748b; font-weight:900;">→</span>
+                           <div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
+                               <img src="${item.pendingDataUrl}" class="avatar-img-large" alt="New Submission">
+                               <span style="font-size:0.68rem; color:#38bdf8; font-weight:700;">New</span>
+                           </div>`
+                        : `<img src="${item.pendingDataUrl}" class="avatar-img-large" alt="Pending Avatar">`;
+
+                    card.innerHTML = `
+                        <div class="card-header-meta">
+                            <span class="class-badge">${escapeHtml(item.className || "Class")}</span>
+                            <span class="time-badge">${formatRelativeTime(item.updatedAt)}</span>
+                        </div>
+                        <div class="avatar-compare-wrap">${compareHtml}</div>
+                        <h3 class="student-name">${escapeHtml(item.studentName || key)}</h3>
+                        <p class="student-email">${escapeHtml(item.email || "")}</p>
+                        <div class="card-btn-row">
+                            <button type="button" class="btn-accept" data-action="accept" data-key="${escapeHtml(key)}">✅ Accept</button>
+                            <button type="button" class="btn-deny" data-action="deny" data-key="${escapeHtml(key)}">🚫 Deny</button>
+                        </div>
+                    `;
+                    gridEl.appendChild(card);
+                });
+            } else {
+                if (approvedList.length === 0) {
+                    gridEl.innerHTML = `
+                        <div class="empty-state">
+                            <h3>No approved avatars yet</h3>
+                            <p>Approved student photos will appear here.</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                approvedList.forEach(([key, item]) => {
+                    const card = document.createElement("div");
+                    card.className = "avatar-card";
+                    card.innerHTML = `
+                        <div class="card-header-meta">
+                            <span class="class-badge">${escapeHtml(item.className || "Class")}</span>
+                            <span class="time-badge" style="color:#22c55e;">Approved</span>
+                        </div>
+                        <div class="avatar-compare-wrap">
+                            <img src="${item.approvedDataUrl}" class="avatar-img-large" style="border-color:#22c55e;" alt="Approved Avatar">
+                        </div>
+                        <h3 class="student-name">${escapeHtml(item.studentName || key)}</h3>
+                        <p class="student-email">${escapeHtml(item.email || "")}</p>
+                        <div class="card-btn-row">
+                            <button type="button" class="btn-revoke" data-action="revoke" data-key="${escapeHtml(key)}">🗑️ Remove Photo</button>
+                        </div>
+                    `;
+                    gridEl.appendChild(card);
+                });
+            }
+        }
+
+        gridEl.addEventListener("click", async (e) => {
+            const btn = e.target.closest("button[data-action]");
+            if (!btn) return;
+            const action = btn.dataset.action;
+            const key = btn.dataset.key;
+            btn.disabled = true;
+
+            try {
+                if (action === "accept") await acceptAvatar(key);
+                else if (action === "deny") await denyAvatar(key);
+                else if (action === "revoke") await revokeApprovedAvatar(key);
+            } catch (err) {
+                console.error("Moderation action failed:", err);
+                showToast("Error updating Firebase. Check permissions.", "#ef4444");
+                btn.disabled = false;
+            }
+        });
+
+        document.getElementById("btn-accept-all").addEventListener("click", async () => {
+            const pendingKeys = Object.entries(allAvatars || {})
+                .filter(([, v]) => v && v.status === "pending" && v.pendingDataUrl)
+                .map(([k]) => k);
+
+            for (const key of pendingKeys) {
+                await acceptAvatar(key);
+            }
+        });
+
+        tabPendingBtn.addEventListener("click", () => {
+            currentTab = "pending";
+            tabPendingBtn.classList.add("active");
+            tabApprovedBtn.classList.remove("active");
+            renderCards();
+        });
+
+        tabApprovedBtn.addEventListener("click", () => {
+            currentTab = "approved";
+            tabApprovedBtn.classList.add("active");
+            tabPendingBtn.classList.remove("active");
+            renderCards();
+        });
+
+        function startAvatarQueueListener() {
+            const avatarsRef = ref(db, "avatars");
+            onValue(avatarsRef, (snapshot) => {
+                allAvatars = snapshot.val() || {};
+                renderCards();
+            });
+        }
+
+        if (window.isVerifiedTeacher) {
+            startAvatarQueueListener();
+        } else {
+            window.addEventListener("teacher-verified", startAvatarQueueListener, { once: true });
+        }
+    </script>
+</body>
+</html>
