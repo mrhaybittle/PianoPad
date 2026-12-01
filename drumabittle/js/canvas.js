@@ -4,6 +4,19 @@ import { DRUM_KIT } from './constants.js';
 const canvas = document.getElementById('sheet-canvas');
 const ctx = canvas.getContext('2d');
 
+// Preload Composer Head Cutout (checks images/composer-head.png first, falls back to root composer-head.png)
+const composerHeadImg = new Image();
+composerHeadImg.src = 'images/composer-head.png';
+composerHeadImg.onload = () => {
+    if (state.isComposeMode) drawSheetMusic(0);
+};
+composerHeadImg.onerror = () => {
+    if (!composerHeadImg.dataset.retried) {
+        composerHeadImg.dataset.retried = 'true';
+        composerHeadImg.src = 'composer-head.png';
+    }
+};
+
 export function resizeCanvas() {
     canvas.width = canvas.parentElement.clientWidth;
     canvas.height = canvas.parentElement.clientHeight;
@@ -66,6 +79,112 @@ function drawSubdivisionFlags(context, stemX, stemTopY, step32, color) {
     context.restore();
 }
 
+function drawComposerMaestro(context, centerX, centerY) {
+    context.save();
+
+    // 1. Back Layer of Classical Powdered Wig (Rolled side curls behind ears)
+    context.fillStyle = '#f1f5f9';
+    context.strokeStyle = '#64748b';
+    context.lineWidth = 1.6;
+
+    [-25, 25].forEach(sideX => {
+        [-4, 7, 18].forEach((offsetY, idx) => {
+            context.beginPath();
+            context.ellipse(
+                centerX + sideX,
+                centerY + offsetY,
+                8.5 - idx * 0.5,
+                6.5,
+                sideX < 0 ? -0.2 : 0.2,
+                0,
+                Math.PI * 2
+            );
+            context.fill();
+            context.stroke();
+        });
+    });
+
+    // Black Velvet Wig Ribbon Tie at Bottom
+    context.fillStyle = '#0f172a';
+    context.beginPath();
+    context.moveTo(centerX, centerY + 30);
+    context.lineTo(centerX - 12, centerY + 39);
+    context.lineTo(centerX - 8, centerY + 43);
+    context.closePath();
+    context.fill();
+
+    context.beginPath();
+    context.moveTo(centerX, centerY + 30);
+    context.lineTo(centerX + 12, centerY + 39);
+    context.lineTo(centerX + 8, centerY + 43);
+    context.closePath();
+    context.fill();
+
+    // Classical White Ruffled Cravat / Collar
+    context.fillStyle = '#ffffff';
+    context.strokeStyle = '#94a3b8';
+    context.lineWidth = 1.4;
+    context.beginPath();
+    context.moveTo(centerX - 14, centerY + 31);
+    context.lineTo(centerX + 14, centerY + 31);
+    context.lineTo(centerX + 18, centerY + 46);
+    context.lineTo(centerX - 18, centerY + 46);
+    context.closePath();
+    context.fill();
+    context.stroke();
+
+    // 2. High-Resolution Cutout Photo of Your Head
+    if (composerHeadImg.complete && composerHeadImg.naturalWidth > 0) {
+        const aspect = composerHeadImg.naturalWidth / composerHeadImg.naturalHeight;
+        const drawH = 56;
+        const drawW = Math.min(54, drawH * aspect);
+        context.drawImage(
+            composerHeadImg,
+            centerX - drawW / 2,
+            centerY - drawH / 2 + 2,
+            drawW,
+            drawH
+        );
+    } else {
+        // Fallback placeholder if image is still loading
+        context.fillStyle = '#eab696';
+        context.beginPath();
+        context.ellipse(centerX, centerY + 2, 18, 24, 0, 0, Math.PI * 2);
+        context.fill();
+    }
+
+    // 3. Top Front Pompadour / Powdered Wig Hairline (Sits naturally across top of forehead)
+    context.fillStyle = '#f8fafc';
+    context.strokeStyle = '#64748b';
+    context.lineWidth = 1.6;
+    context.beginPath();
+    context.moveTo(centerX - 19, centerY - 8);
+    context.quadraticCurveTo(centerX - 24, centerY - 26, centerX - 10, centerY - 30);
+    context.quadraticCurveTo(centerX, centerY - 35, centerX + 10, centerY - 30);
+    context.quadraticCurveTo(centerX + 24, centerY - 26, centerX + 19, centerY - 8);
+    context.quadraticCurveTo(centerX + 12, centerY - 17, centerX, centerY - 15);
+    context.quadraticCurveTo(centerX - 12, centerY - 17, centerX - 19, centerY - 8);
+    context.closePath();
+    context.fill();
+    context.stroke();
+
+    // Subtle Wig Curl Lines
+    context.strokeStyle = '#cbd5e1';
+    context.lineWidth = 1.2;
+    context.beginPath();
+    context.arc(centerX - 7, centerY - 22, 5, Math.PI, 0);
+    context.arc(centerX + 7, centerY - 22, 5, Math.PI, 0);
+    context.stroke();
+
+    // "COMPOSER" Label Below Portrait
+    context.fillStyle = '#d97706';
+    context.font = '900 9px sans-serif';
+    context.textAlign = 'center';
+    context.fillText('COMPOSER', centerX, centerY + 56);
+
+    context.restore();
+}
+
 export function drawSheetMusic(elapsedMs) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -90,7 +209,7 @@ export function drawSheetMusic(elapsedMs) {
         }
 
         // Subdivision Grid Lines (16th or 32nd note columns)
-        const beatStep = subs / 4; // 4 for 16ths, 8 for 32nds
+        const beatStep = subs / 4;
         for (let s = 1; s < subs; s++) {
             const gx = startX + s * slotWidth;
             const isBeat = (s % beatStep === 0);
@@ -117,8 +236,11 @@ export function drawSheetMusic(elapsedMs) {
 
         // Percussion Clef
         ctx.fillStyle = '#334155';
-        ctx.fillRect(40, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
-        ctx.fillRect(48, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
+        ctx.fillRect(34, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
+        ctx.fillRect(42, centerY - 2 * lineSpacing, 4, lineSpacing * 4);
+
+        // Composer Portrait (You in a classical Mozart wig!) just before Bar 1
+        drawComposerMaestro(ctx, 94, centerY);
 
         // Subdivision Mode Badge
         ctx.fillStyle = subs === 32 ? '#dc2626' : '#64748b';
@@ -158,7 +280,6 @@ export function drawSheetMusic(elapsedMs) {
             ctx.lineTo(stemX, stemTopY);
             ctx.stroke();
 
-            // Convert slot to 32nd-note index for accurate flagging
             const step32 = subs === 32 ? hit.slot : hit.slot * 2;
             drawSubdivisionFlags(ctx, stemX, stemTopY, step32, drum.color);
 
@@ -293,7 +414,6 @@ export function drawSheetMusic(elapsedMs) {
                 ctx.lineTo(stemX, stemTopY);
                 ctx.stroke();
 
-                // Show 32nd-note flags if note falls on a 32nd-note subdivision
                 const step32 = Math.round((note.timeMs % barMs) / thirtySecondBaseMs);
                 if (step32 % 2 === 1) {
                     drawSubdivisionFlags(ctx, stemX, stemTopY, step32, noteColor);
