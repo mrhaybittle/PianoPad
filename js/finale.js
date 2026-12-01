@@ -220,10 +220,11 @@ export function showGrandFinale(standings, isHost, titleText) {
         if (p) {
             const delay = spot.rank === 1 ? 2800 : (spot.rank === 2 ? 1800 : 800);
             const scoreText = p.score !== undefined ? `${p.score}%` : (p.avgAcc ? `${p.avgAcc}%` : '');
+            const avatarSize = spot.rank === 1 ? 72 : 58;
 
             podiumContainer.innerHTML += `
                 <div class="pedestal-wrap" id="ped-wrap-${spot.rank}" style="transition-delay: ${delay}ms;">
-                    <div class="pedestal-avatar">${p.avatar || '🏃'}</div>
+                    <div class="pedestal-avatar">${renderAvatarHtml(p.avatar || '🏃', avatarSize)}</div>
                     <div class="pedestal-name">${p.name}</div>
                     <div class="pedestal-score">${scoreText}</div>
                     <div class="pedestal ${spot.class}">${spot.label}</div>
@@ -247,7 +248,7 @@ export function showGrandFinale(standings, isHost, titleText) {
             hmContainer.innerHTML += `
                 <div class="hm-card">
                     <div class="hm-rank">#${idx + 4} Rank</div>
-                    <div class="hm-name">${p.avatar || '🏃'} ${p.name}</div>
+                    <div class="hm-name">${renderAvatarHtml(p.avatar || '🏃', 20)} ${p.name}</div>
                     <div class="hm-score">${scoreText}</div>
                 </div>
             `;
