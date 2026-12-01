@@ -1,5 +1,6 @@
 import { audioCtx, initAudio } from './audio.js';
 import { getNoteFrequency } from './musicTheory.js';
+import { renderAvatarHtml } from './avatarHelper.js';
 
 let fanfareLoopOscs = [];
 let fanfareGain = null;
