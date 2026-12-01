@@ -5,7 +5,13 @@
 
 import { initAudio, playTone } from '../audio.js';
 import { getNoteFrequency } from '../musicTheory.js';
-import { CHORD_BOWL_THEMES, BALL_WEIGHTS, PENTATONIC_SCALES, SPARE_CALLS } from './chordBowl/chordBowlAssets.js';
+import {
+    CHORD_BOWL_THEMES,
+    BALL_WEIGHTS,
+    PENTATONIC_SCALES,
+    SPARE_CALLS,
+    getCustomBallImage
+} from './chordBowl/chordBowlAssets.js';
 import {
     createTenPins,
     stepBallAndPins,
@@ -1032,6 +1038,7 @@ function draw3DPin(ctx, pin, cam, theme, spareHintIdx) {
 }
 
 function draw3DBall(ctx, ball, cam, theme) {
+    // 1. Motion trail
     for (let i = 0; i < ball.trail.length; i++) {
         const pt = project3D(ball.trail[i].x, ball.trail[i].z, 0.02, cam);
         const ratio = (i + 1) / ball.trail.length;
@@ -1049,6 +1056,7 @@ function draw3DBall(ctx, ball, cam, theme) {
     const ground = project3D(ball.x, ball.z, 0, cam);
     const radiusPx = Math.max(5, 22 * center.scale);
 
+    // 2. Ground contact shadow
     ctx.save();
     ctx.fillStyle = 'rgba(0,0,0,0.38)';
     ctx.beginPath();
@@ -1056,33 +1064,80 @@ function draw3DBall(ctx, ball, cam, theme) {
     ctx.fill();
     ctx.restore();
 
+    const headImg = getCustomBallImage();
+
     ctx.save();
-    const grad = ctx.createRadialGradient(
-        center.x - radiusPx * 0.32,
-        center.y - radiusPx * 0.32,
-        radiusPx * 0.12,
-        center.x,
-        center.y,
-        radiusPx
-    );
-    grad.addColorStop(0, '#93c5fd');
-    grad.addColorStop(0.35, ball.inGutter ? '#475569' : theme.ballPrimary);
-    grad.addColorStop(1, ball.inGutter ? '#1e293b' : theme.ballSecondary);
-
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(center.x, center.y, radiusPx, 0, Math.PI * 2);
-    ctx.fill();
-
-    const rot = ball.rollRotation;
-    ctx.fillStyle = theme.ballHole;
-    for (let h = 0; h < 3; h++) {
-        const a = rot + h * 2.09;
-        const hx = center.x + Math.cos(a) * radiusPx * 0.34;
-        const hy = center.y + Math.sin(a) * radiusPx * 0.28;
+    if (headImg) {
+        // 3A. Custom Head Ball: clip to circle, spin, and add 3D spherical shading
         ctx.beginPath();
-        ctx.arc(hx, hy, Math.max(1.3, radiusPx * 0.13), 0, Math.PI * 2);
+        ctx.arc(center.x, center.y, radiusPx, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+
+        ctx.translate(center.x, center.y);
+        ctx.rotate(ball.rollRotation * 0.35);
+
+        const imgAspect = headImg.width / headImg.height;
+        let drawW = radiusPx * 2;
+        let drawH = radiusPx * 2;
+        if (imgAspect > 1) {
+            drawW = drawH * imgAspect;
+        } else {
+            drawH = drawW / imgAspect;
+        }
+        ctx.drawImage(headImg, -drawW / 2, -drawH / 2, drawW, drawH);
+
+        // Reset transform inside clip to apply 3D lighting & specular highlight
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const shadeGrad = ctx.createRadialGradient(
+            center.x - radiusPx * 0.32,
+            center.y - radiusPx * 0.32,
+            radiusPx * 0.15,
+            center.x,
+            center.y,
+            radiusPx
+        );
+        shadeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+        shadeGrad.addColorStop(0.65, 'rgba(0, 0, 0, 0.05)');
+        shadeGrad.addColorStop(1, ball.inGutter ? 'rgba(15, 23, 42, 0.72)' : 'rgba(0, 0, 0, 0.45)');
+        ctx.fillStyle = shadeGrad;
+        ctx.fillRect(center.x - radiusPx, center.y - radiusPx, radiusPx * 2, radiusPx * 2);
+
+        // Subtle rim outline so your head pops against the wood lane
+        ctx.strokeStyle = ball.inGutter ? '#475569' : theme.accent;
+        ctx.lineWidth = Math.max(1.2, 2 * center.scale);
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, radiusPx, 0, Math.PI * 2);
+        ctx.stroke();
+    } else {
+        // 3B. Fallback standard bowling ball
+        const grad = ctx.createRadialGradient(
+            center.x - radiusPx * 0.32,
+            center.y - radiusPx * 0.32,
+            radiusPx * 0.12,
+            center.x,
+            center.y,
+            radiusPx
+        );
+        grad.addColorStop(0, '#93c5fd');
+        grad.addColorStop(0.35, ball.inGutter ? '#475569' : theme.ballPrimary);
+        grad.addColorStop(1, ball.inGutter ? '#1e293b' : theme.ballSecondary);
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, radiusPx, 0, Math.PI * 2);
         ctx.fill();
+
+        const rot = ball.rollRotation;
+        ctx.fillStyle = theme.ballHole;
+        for (let h = 0; h < 3; h++) {
+            const a = rot + h * 2.09;
+            const hx = center.x + Math.cos(a) * radiusPx * 0.34;
+            const hy = center.y + Math.sin(a) * radiusPx * 0.28;
+            ctx.beginPath();
+            ctx.arc(hx, hy, Math.max(1.3, radiusPx * 0.13), 0, Math.PI * 2);
+            ctx.fill();
+        }
     }
     ctx.restore();
 }
