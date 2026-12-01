@@ -198,6 +198,233 @@
                     </div>
                 </div>
             </div>
+
+            <!-- ANIMATED DRUMMER WIDGET (Bottom Right) -->
+            <div id="drummer-widget">
+                <div class="char-switcher">
+                    <button type="button" class="char-btn active" onclick="setCharacter('80s-male', this)">80s Rocker</button>
+                    <button type="button" class="char-btn" onclick="setCharacter('80s-female', this)">80s Glam</button>
+                    <button type="button" class="char-btn" onclick="setCharacter('70s-funk', this)">70s Funk</button>
+                </div>
+
+                <svg id="drummer-svg" viewBox="0 0 330 280" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <pattern id="zebra-pat" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(20)">
+                            <rect width="14" height="14" fill="#f8fafc"/>
+                            <path d="M0 3 Q7 0 14 3 L14 7 Q7 4 0 7 Z" fill="#18181b"/>
+                        </pattern>
+                        <pattern id="funk-pat" width="16" height="16" patternUnits="userSpaceOnUse">
+                            <rect width="16" height="16" fill="#f97316"/>
+                            <circle cx="8" cy="8" r="5" fill="none" stroke="#facc15" stroke-width="2.5"/>
+                            <circle cx="0" cy="0" r="3" fill="#ef4444"/>
+                        </pattern>
+                    </defs>
+
+                    <!-- LAYER 1: THRONE & LEGS -->
+                    <g id="layer-legs">
+                        <rect x="160" y="185" width="10" height="68" fill="#64748b" class="ink-thin"/>
+                        <path d="M138 258 L165 242 L192 258" fill="none" stroke="#475569" stroke-width="4" stroke-linecap="round"/>
+
+                        <g id="leg-viewer-left">
+                            <path id="pants-left" d="M146 170 L108 184 L98 242 L116 244 L124 196 L152 188 Z" fill="url(#zebra-pat)" class="ink"/>
+                            <path id="shoe-left" d="M86 242 Q98 235 118 242 L120 253 L84 253 Z" fill="#18181b" class="ink"/>
+                            <path d="M88 249 L118 249" stroke="#ffffff" stroke-width="2"/>
+                        </g>
+
+                        <g id="leg-viewer-right">
+                            <path id="pants-right" d="M184 170 L222 184 L232 242 L214 244 L206 196 L178 188 Z" fill="url(#zebra-pat)" class="ink"/>
+                            <path id="shoe-right" d="M212 242 Q232 235 244 242 L246 253 L210 253 Z" fill="#18181b" class="ink"/>
+                            <path d="M212 249 L242 249" stroke="#ffffff" stroke-width="2"/>
+                        </g>
+                    </g>
+
+                    <!-- LAYER 2: TORSO & HEAD -->
+                    <g id="torso-group">
+                        <!-- 80s MALE -->
+                        <g id="char-80s-male">
+                            <path d="M131 64 Q118 96 126 122 L204 122 Q212 96 199 64 Z" fill="#4a2e16" class="ink"/>
+                            <path d="M126 95 L120 116 M204 95 L210 116" stroke="#29180a" stroke-width="2"/>
+                            <path d="M138 110 L192 110 L188 176 L142 176 Z" fill="#ff2a85" class="ink"/>
+                            <path d="M138 110 L155 110 L153 176 L140 176 Z" fill="#2563eb" class="ink"/>
+                            <path d="M175 110 L192 110 L190 176 L177 176 Z" fill="#2563eb" class="ink"/>
+                            <rect x="142" y="128" width="9" height="10" fill="#1d4ed8" class="ink-thin"/>
+                            <rect x="179" y="128" width="9" height="10" fill="#1d4ed8" class="ink-thin"/>
+                            <polygon points="155,110 148,122 155,126" fill="#60a5fa" class="ink-thin"/>
+                            <polygon points="175,110 182,122 175,126" fill="#60a5fa" class="ink-thin"/>
+                            <circle cx="143" cy="115" r="1.5" fill="#e2e8f0"/>
+                            <circle cx="187" cy="115" r="1.5" fill="#e2e8f0"/>
+                            <rect x="156" y="96" width="18" height="18" rx="4" fill="#f6c39c" class="ink"/>
+                            <path d="M156 102 Q165 108 174 102" fill="#d99b6c"/>
+                            <path d="M142 66 Q142 105 165 105 Q188 105 188 66 Z" fill="#f6c39c" class="ink"/>
+                            <path d="M138 72 L131 52 L146 57 L153 40 L165 53 L177 40 L184 57 L199 52 L192 72 Z" fill="#6b4423" class="ink"/>
+                            <rect x="141" y="64" width="48" height="8" rx="2" fill="#facc15" class="ink-thin"/>
+                            <line x1="141" y1="68" x2="189" y2="68" stroke="#ef4444" stroke-width="2"/>
+                            <rect x="145" y="73" width="17" height="11" rx="2" fill="#0f172a" class="ink-thin"/>
+                            <rect x="168" y="73" width="17" height="11" rx="2" fill="#0f172a" class="ink-thin"/>
+                            <line x1="148" y1="75" x2="153" y2="81" stroke="#38bdf8" stroke-width="1.5"/>
+                            <line x1="171" y1="75" x2="176" y2="81" stroke="#38bdf8" stroke-width="1.5"/>
+                            <line x1="162" y1="76" x2="168" y2="76" class="ink-thin"/>
+                            <path d="M165 79 L163 86 L167 86" fill="none" stroke="#b47b52" stroke-width="1.5"/>
+                            <path d="M154 91 Q165 100 176 91 Z" fill="#ffffff" class="ink-thin"/>
+                        </g>
+
+                        <!-- 80s FEMALE -->
+                        <g id="char-80s-female" style="display:none;">
+                            <path d="M124 118 Q102 86 120 52 Q135 28 165 33 Q195 28 210 52 Q228 86 206 118 Z" fill="#ec4899" class="ink"/>
+                            <path d="M130 50 Q148 30 165 42 Q182 30 200 50" fill="none" stroke="#06b6d4" stroke-width="6" stroke-linecap="round"/>
+                            <path d="M122 76 Q114 62 126 52 M208 76 Q216 62 204 52" fill="none" stroke="#a855f7" stroke-width="4" stroke-linecap="round"/>
+                            <path d="M138 112 L192 112 L185 164 L145 164 Z" fill="#a3e635" class="ink"/>
+                            <polyline points="150,136 160,126 165,138 175,126 180,136" fill="none" stroke="#ec4899" stroke-width="3" stroke-linecap="round"/>
+                            <circle cx="143" cy="115" r="2" fill="#facc15"/>
+                            <circle cx="187" cy="115" r="2" fill="#facc15"/>
+                            <rect x="146" y="164" width="38" height="12" fill="#f6c39c" class="ink"/>
+                            <rect x="144" y="170" width="42" height="6" fill="#18181b"/>
+                            <rect x="157" y="96" width="16" height="18" rx="4" fill="#f6c39c" class="ink"/>
+                            <circle cx="142" cy="88" r="4" fill="none" stroke="#facc15" stroke-width="2"/>
+                            <circle cx="188" cy="88" r="4" fill="none" stroke="#facc15" stroke-width="2"/>
+                            <path d="M144 66 Q144 103 165 103 Q186 103 186 66 Z" fill="#f6c39c" class="ink"/>
+                            <rect x="143" y="63" width="44" height="8" rx="2" fill="#f59e0b" class="ink-thin"/>
+                            <circle cx="152" cy="67" r="1.5" fill="#18181b"/>
+                            <circle cx="165" cy="67" r="1.5" fill="#18181b"/>
+                            <circle cx="178" cy="67" r="1.5" fill="#18181b"/>
+                            <ellipse cx="154" cy="79" rx="4" ry="2.5" fill="#06b6d4"/>
+                            <ellipse cx="176" cy="79" rx="4" ry="2.5" fill="#06b6d4"/>
+                            <circle cx="154" cy="79" r="2.5" fill="#0f172a"/>
+                            <circle cx="176" cy="79" r="2.5" fill="#0f172a"/>
+                            <path d="M155 90 Q165 98 175 90 Z" fill="#ffffff" class="ink-thin"/>
+                        </g>
+
+                        <!-- 70s FUNK -->
+                        <g id="char-70s-funk" style="display:none;">
+                            <circle cx="165" cy="66" r="36" fill="#271c19" class="ink"/>
+                            <path d="M135 54 Q142 36 165 34 Q188 36 195 54" fill="none" stroke="#44332d" stroke-width="3" stroke-linecap="round"/>
+                            <path d="M138 110 L192 110 L188 176 L142 176 Z" fill="url(#funk-pat)" class="ink"/>
+                            <polygon points="154,110 176,110 165,138" fill="#8d5524" class="ink-thin"/>
+                            <polygon points="154,110 142,126 159,128" fill="#fde047" class="ink-thin"/>
+                            <polygon points="176,110 188,126 171,128" fill="#fde047" class="ink-thin"/>
+                            <path d="M156 114 Q165 130 174 114" fill="none" stroke="#facc15" stroke-width="2.2"/>
+                            <circle cx="165" cy="124" r="3.5" fill="#facc15" class="ink-thin"/>
+                            <rect x="156" y="96" width="18" height="18" rx="4" fill="#8d5524" class="ink"/>
+                            <path d="M144 68 Q144 104 165 104 Q186 104 186 68 Z" fill="#8d5524" class="ink"/>
+                            <rect x="143" y="63" width="44" height="7" rx="2" fill="#10b981" class="ink-thin"/>
+                            <line x1="143" y1="66.5" x2="187" y2="66.5" stroke="#facc15" stroke-width="2"/>
+                            <circle cx="154" cy="78" r="7.5" fill="#312e81" class="ink-thin"/>
+                            <circle cx="176" cy="78" r="7.5" fill="#312e81" class="ink-thin"/>
+                            <line x1="161.5" y1="78" x2="168.5" y2="78" class="ink-thin"/>
+                            <path d="M153 89 Q165 84 177 89" fill="none" stroke="#18181b" stroke-width="2.8" stroke-linecap="round"/>
+                            <path d="M155 92 Q165 100 175 92 Z" fill="#ffffff" class="ink-thin"/>
+                        </g>
+                    </g>
+
+                    <!-- LAYER 3: ARMS & STICKS (BEHIND DRUMS) -->
+                    <g id="layer-arms">
+                        <g id="arm-viewer-left" style="transform: rotate(-32deg);">
+                            <path id="skin-arm-left" d="M138 114 L114 136 L98 112" fill="none" stroke="#f6c39c" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M138 114 L114 136 L98 112" fill="none" stroke="#18181b" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.15;"/>
+                            <rect x="92" y="107" width="12" height="9" rx="3" fill="#06b6d4" class="ink-thin"/>
+                            <line x1="98" y1="112" x2="128" y2="58" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
+                            <circle cx="129" cy="56" r="2.8" fill="#92400e"/>
+                        </g>
+
+                        <g id="arm-viewer-right" style="transform: rotate(32deg);">
+                            <path id="skin-arm-right" d="M192 114 L216 136 L232 112" fill="none" stroke="#f6c39c" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M192 114 L216 136 L232 112" fill="none" stroke="#18181b" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.15;"/>
+                            <rect x="226" y="107" width="12" height="9" rx="3" fill="#06b6d4" class="ink-thin"/>
+                            <line x1="232" y1="112" x2="202" y2="58" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
+                            <circle cx="201" cy="56" r="2.8" fill="#92400e"/>
+                        </g>
+
+                        <g id="countin-spark">
+                            <line x1="165" y1="42" x2="165" y2="30" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+                            <line x1="152" y1="48" x2="142" y2="40" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+                            <line x1="178" y1="48" x2="188" y2="40" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+                            <text x="165" y="25" text-anchor="middle" font-family="Impact, sans-serif" font-size="13" fill="#eab308" stroke="#18181b" stroke-width="0.7">CLICK!</text>
+                        </g>
+                    </g>
+
+                    <!-- LAYER 4: DRUM KIT (AUDIENCE VIEW + FIXED STANDS) -->
+                    <g id="layer-drumkit">
+                        <g id="static-hardware">
+                            <line x1="86" y1="108" x2="86" y2="256" stroke="#94a3b8" stroke-width="4" class="ink-thin"/>
+                            <path d="M70 256 L86 240 L102 256" fill="none" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+                            <line x1="242" y1="125" x2="242" y2="256" stroke="#94a3b8" stroke-width="4" class="ink-thin"/>
+                            <line x1="242" y1="125" x2="236" y2="104" stroke="#94a3b8" stroke-width="3.5" class="ink-thin"/>
+                            <path d="M226 256 L242 240 L258 256" fill="none" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+                            <line x1="262" y1="138" x2="262" y2="256" stroke="#94a3b8" stroke-width="3.5" class="ink-thin"/>
+                            <path d="M248 256 L262 242 L276 256" fill="none" stroke="#475569" stroke-width="3" stroke-linecap="round"/>
+                            <rect x="246" y="246" width="14" height="9" rx="2" fill="#db2777" class="ink-thin"/>
+                            <line x1="212" y1="194" x2="212" y2="256" stroke="#94a3b8" stroke-width="4" class="ink-thin"/>
+                            <path d="M196 256 L212 240 L228 256" fill="none" stroke="#475569" stroke-width="3.5" stroke-linecap="round"/>
+                            <line x1="95" y1="194" x2="92" y2="256" stroke="#64748b" stroke-width="3.5" stroke-linecap="round"/>
+                            <line x1="129" y1="194" x2="132" y2="256" stroke="#64748b" stroke-width="3.5" stroke-linecap="round"/>
+                            <line x1="128" y1="234" x2="116" y2="258" stroke="#334155" stroke-width="4.5" stroke-linecap="round"/>
+                            <line x1="202" y1="234" x2="214" y2="258" stroke="#334155" stroke-width="4.5" stroke-linecap="round"/>
+                        </g>
+
+                        <g id="head-tom2" class="dynamic-head">
+                            <rect x="130" y="136" width="32" height="28" rx="3" fill="#d97706" class="ink"/>
+                            <ellipse cx="146" cy="136" rx="16" ry="5" fill="#fef3c7" class="ink-thin"/>
+                            <rect x="135" y="142" width="3" height="16" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                            <rect x="154" y="142" width="3" height="16" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                        </g>
+
+                        <g id="head-tom1" class="dynamic-head">
+                            <rect x="168" y="138" width="32" height="26" rx="3" fill="#ca8a04" class="ink"/>
+                            <ellipse cx="184" cy="138" rx="16" ry="5" fill="#fef3c7" class="ink-thin"/>
+                            <rect x="173" y="143" width="3" height="15" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                            <rect x="192" y="143" width="3" height="15" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                        </g>
+
+                        <g id="cymbal-ride" class="dynamic-head">
+                            <ellipse cx="86" cy="108" rx="32" ry="7.5" fill="#0284c7" transform="rotate(-10 86 108)" class="ink"/>
+                            <ellipse cx="86" cy="107" rx="14" ry="3" fill="#38bdf8" transform="rotate(-10 86 107)"/>
+                            <circle cx="86" cy="105" r="3" fill="#e2e8f0" class="ink-thin"/>
+                        </g>
+
+                        <g id="cymbal-crash" class="dynamic-head">
+                            <ellipse cx="236" cy="104" rx="28" ry="7" fill="#06b6d4" transform="rotate(10 236 104)" class="ink"/>
+                            <ellipse cx="236" cy="103" rx="12" ry="2.5" fill="#67e8f9" transform="rotate(10 236 103)"/>
+                            <circle cx="236" cy="101" r="3" fill="#e2e8f0" class="ink-thin"/>
+                        </g>
+
+                        <g id="cymbal-hh" class="dynamic-head">
+                            <ellipse cx="262" cy="151" rx="22" ry="5" fill="#7e22ce" class="ink"/>
+                            <ellipse id="hh-top-cymbal" cx="262" cy="145" rx="22" ry="5" fill="#a855f7" class="ink"/>
+                            <rect x="260" y="139" width="4" height="5" fill="#cbd5e1" class="ink-thin"/>
+                        </g>
+
+                        <g id="head-tom3" class="dynamic-head">
+                            <rect x="92" y="168" width="40" height="36" rx="4" fill="#ea580c" class="ink"/>
+                            <ellipse cx="112" cy="168" rx="20" ry="6" fill="#fef3c7" class="ink-thin"/>
+                            <rect x="98" y="175" width="3.5" height="22" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                            <rect x="110" y="175" width="3.5" height="22" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                            <rect x="122" y="175" width="3.5" height="22" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                        </g>
+
+                        <g id="head-snare" class="dynamic-head">
+                            <rect x="190" y="172" width="44" height="22" rx="3" fill="#16a34a" class="ink"/>
+                            <ellipse cx="212" cy="172" rx="22" ry="6" fill="#fefce8" class="ink-thin"/>
+                            <rect x="196" y="176" width="3.5" height="14" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                            <rect x="210" y="176" width="3.5" height="14" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                            <rect x="224" y="176" width="3.5" height="14" rx="1" fill="#e2e8f0" class="ink-thin"/>
+                        </g>
+
+                        <g id="head-kick" class="dynamic-head">
+                            <circle cx="165" cy="216" r="40" fill="#dc2626" class="ink"/>
+                            <circle cx="165" cy="216" r="33" fill="#fef3c7" class="ink-thin"/>
+                            <circle cx="165" cy="179" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <circle cx="165" cy="253" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <circle cx="128" cy="216" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <circle cx="202" cy="216" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <circle cx="139" cy="190" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <circle cx="191" cy="190" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <circle cx="139" cy="242" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <circle cx="191" cy="242" r="2.5" fill="#e2e8f0" class="ink-thin"/>
+                            <text x="165" y="222" text-anchor="middle" font-family="Impact, sans-serif" font-size="16" fill="#18181b" letter-spacing="1.5">ROCK</text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
         </div>
 
         <div class="status-bar" id="status">Welcome to Drum-a-Bit-tle! Use QWERTY keys (A, S, J, K, U, I, O, E, P) or strike pads to play.</div>
@@ -350,5 +577,184 @@
     </div>
 
     <script type="module" src="js/main.js"></script>
+
+    <!-- DRUMMER ANIMATION & AUTO-SYNC CONTROLLER -->
+    <script>
+      (function() {
+        const armViewerLeft  = document.getElementById('arm-viewer-left');
+        const armViewerRight = document.getElementById('arm-viewer-right');
+        const legViewerLeft  = document.getElementById('leg-viewer-left');
+        const legViewerRight = document.getElementById('leg-viewer-right');
+        const torso          = document.getElementById('torso-group');
+        const hhTop          = document.getElementById('hh-top-cymbal');
+        const countInSpark   = document.getElementById('countin-spark');
+
+        let resetTimerLeft, resetTimerRight;
+
+        function resetViewerLeftArm()  { armViewerLeft.style.transform  = 'rotate(-32deg)'; }
+        function resetViewerRightArm() { armViewerRight.style.transform = 'rotate(32deg)'; }
+
+        window.playCountIn = function() {
+          clearTimeout(resetTimerLeft);
+          clearTimeout(resetTimerRight);
+          armViewerLeft.style.transform  = 'rotate(26deg) translate(16px, -14px)';
+          armViewerRight.style.transform = 'rotate(-26deg) translate(-16px, -14px)';
+          torso.style.transform          = 'translateY(-3px)';
+          countInSpark.style.opacity     = '1';
+
+          setTimeout(() => {
+            resetViewerLeftArm();
+            resetViewerRightArm();
+            torso.style.transform      = 'translateY(0)';
+            countInSpark.style.opacity = '0';
+          }, 160);
+        };
+
+        window.triggerDrumHit = function(midiNote) {
+          torso.style.transform = 'translateY(2px)';
+          setTimeout(() => torso.style.transform = 'translateY(0)', 80);
+
+          switch (midiNote) {
+            case 36: // KICK
+              legViewerLeft.style.transform = 'translateY(6px)';
+              bounceElement('head-kick', 1.07, 0);
+              setTimeout(() => legViewerLeft.style.transform = 'translateY(0)', 110);
+              break;
+            case 38: // SNARE
+              clearTimeout(resetTimerRight);
+              armViewerRight.style.transform = 'translate(-8px, 28px) rotate(-132deg)';
+              bounceElement('head-snare', 1.08, 0);
+              resetTimerRight = setTimeout(resetViewerRightArm, 140);
+              break;
+            case 46: // OPEN HI-HAT
+              clearTimeout(resetTimerRight);
+              hhTop.setAttribute('cy', '141');
+              armViewerRight.style.transform = 'translate(24px, 14px) rotate(-112deg)';
+              bounceElement('cymbal-hh', 1.06, 4);
+              resetTimerRight = setTimeout(resetViewerRightArm, 140);
+              break;
+            case 44: // CLOSED HI-HAT PEDAL
+              hhTop.setAttribute('cy', '147');
+              legViewerRight.style.transform = 'translateY(6px)';
+              bounceElement('cymbal-hh', 1.03, 0);
+              setTimeout(() => legViewerRight.style.transform = 'translateY(0)', 110);
+              break;
+            case 49: // CRASH CYMBAL
+              clearTimeout(resetTimerRight);
+              armViewerRight.style.transform = 'rotate(8deg) translateX(8px)';
+              bounceElement('cymbal-crash', 1.09, 8);
+              resetTimerRight = setTimeout(resetViewerRightArm, 150);
+              break;
+            case 48: // TOM 1
+              clearTimeout(resetTimerRight);
+              armViewerRight.style.transform = 'translate(-22px, 10px) rotate(-108deg)';
+              bounceElement('head-tom1', 1.08, 0);
+              resetTimerRight = setTimeout(resetViewerRightArm, 140);
+              break;
+            case 47: // TOM 2
+              clearTimeout(resetTimerLeft);
+              armViewerLeft.style.transform = 'translate(22px, 10px) rotate(108deg)';
+              bounceElement('head-tom2', 1.08, 0);
+              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+              break;
+            case 43: // TOM 3 / FLOOR TOM
+              clearTimeout(resetTimerLeft);
+              armViewerLeft.style.transform = 'translate(-12px, 26px) rotate(130deg)';
+              bounceElement('head-tom3', 1.08, 0);
+              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+              break;
+            case 51: // RIDE CYMBAL
+              clearTimeout(resetTimerLeft);
+              armViewerLeft.style.transform = 'rotate(-8deg) translateX(-10px)';
+              bounceElement('cymbal-ride', 1.08, -7);
+              resetTimerLeft = setTimeout(resetViewerLeftArm, 140);
+              break;
+          }
+        };
+
+        function bounceElement(id, scale, tilt) {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.style.transform = `scale(${scale}) rotate(${tilt}deg)`;
+          setTimeout(() => el.style.transform = 'scale(1) rotate(0deg)', 95);
+        }
+
+        window.setCharacter = function(charId, btn) {
+          document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('active'));
+          if (btn) btn.classList.add('active');
+
+          document.getElementById('char-80s-male').style.display   = charId === '80s-male' ? 'inline' : 'none';
+          document.getElementById('char-80s-female').style.display = charId === '80s-female' ? 'inline' : 'none';
+          document.getElementById('char-70s-funk').style.display   = charId === '70s-funk' ? 'inline' : 'none';
+
+          const skinLeft  = document.getElementById('skin-arm-left');
+          const skinRight = document.getElementById('skin-arm-right');
+          const pantsL    = document.getElementById('pants-left');
+          const pantsR    = document.getElementById('pants-right');
+
+          if (charId === '70s-funk') {
+            skinLeft.setAttribute('stroke', '#8d5524');
+            skinRight.setAttribute('stroke', '#8d5524');
+            pantsL.setAttribute('fill', '#7c3aed');
+            pantsR.setAttribute('fill', '#7c3aed');
+          } else if (charId === '80s-female') {
+            skinLeft.setAttribute('stroke', '#f6c39c');
+            skinRight.setAttribute('stroke', '#f6c39c');
+            pantsL.setAttribute('fill', '#a3e635');
+            pantsR.setAttribute('fill', '#a3e635');
+          } else {
+            skinLeft.setAttribute('stroke', '#f6c39c');
+            skinRight.setAttribute('stroke', '#f6c39c');
+            pantsL.setAttribute('fill', 'url(#zebra-pat)');
+            pantsR.setAttribute('fill', 'url(#zebra-pat)');
+          }
+        };
+
+        // AUTO-SYNC WITH EXISTING DRUM-A-BIT-TLE PADS & COUNT-IN
+        const padMidiMap = {
+          'pad-kick': 36,
+          'pad-snare': 38,
+          'pad-floorTom': 43,
+          'pad-tom3': 43,
+          'pad-hiHatPedal': 44,
+          'pad-openHiHat': 46,
+          'pad-closedHiHat': 44,
+          'pad-tom2': 47,
+          'pad-tom1': 48,
+          'pad-crash': 49,
+          'pad-ride': 51
+        };
+
+        const drumStage = document.getElementById('drum-stage');
+        if (drumStage) {
+          const padObserver = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+              if (m.type === 'attributes' && m.attributeName === 'class') {
+                const target = m.target;
+                if (target.classList.contains('active') && padMidiMap[target.id]) {
+                  window.triggerDrumHit(padMidiMap[target.id]);
+                }
+              }
+            }
+          });
+          padObserver.observe(drumStage, { subtree: true, attributes: true, attributeFilter: ['class'] });
+        }
+
+        // Sync Hi-Hat Open/Closed pill clicks
+        document.getElementById('pill-open')?.addEventListener('click', () => hhTop.setAttribute('cy', '141'));
+        document.getElementById('pill-closed')?.addEventListener('click', () => hhTop.setAttribute('cy', '147'));
+
+        // Sync Count-In stick taps whenever countin-text updates
+        const countInEl = document.getElementById('countin-text');
+        if (countInEl) {
+          const countObserver = new MutationObserver(() => {
+            if (countInEl.textContent.trim().length > 0) {
+              window.playCountIn();
+            }
+          });
+          countObserver.observe(countInEl, { childList: true, characterData: true, subtree: true });
+        }
+      })();
+    </script>
 </body>
 </html>
