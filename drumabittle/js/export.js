@@ -57,12 +57,13 @@ export function exportComposedBeatWav(statusEl) {
     if (state.customComposedHits.length === 0) return;
 
     initAudio();
+    const subs = state.composeSubdivisions || 16;
     const barDurationSec = (60 / state.currentBPM) * 4;
     const sampleRate = state.audioCtx.sampleRate;
     const offlineCtx = new OfflineAudioContext(2, sampleRate * barDurationSec, sampleRate);
 
     state.customComposedHits.forEach(hit => {
-        const hitTimeSec = hit.slot * (barDurationSec / 16);
+        const hitTimeSec = hit.slot * (barDurationSec / subs);
         triggerDrumSound(hit.drumId, hitTimeSec, offlineCtx);
     });
 
@@ -89,8 +90,9 @@ export function exportComposedBeatMidi(statusEl) {
     track.channel = 9;
     track.name = "Drums";
 
+    const subs = state.composeSubdivisions || 16;
     const barDurationSec = (60 / state.currentBPM) * 4;
-    const slotDurationSec = barDurationSec / 16;
+    const slotDurationSec = barDurationSec / subs;
 
     state.customComposedHits.forEach(hit => {
         const drumObj = DRUM_KIT.find(d => d.id === hit.drumId);
@@ -120,6 +122,7 @@ export function exportComposedBeatMidi(statusEl) {
 export function encodeBeatCode() {
     const payload = {
         bpm: state.currentBPM,
+        subs: state.composeSubdivisions || 16,
         hits: state.customComposedHits.map(h => [h.slot, h.drumId])
     };
     return 'DB1:' + btoa(JSON.stringify(payload));
@@ -132,8 +135,10 @@ export function decodeBeatCode(rawCode) {
     if (!parsed || !Array.isArray(parsed.hits)) {
         throw new Error('Invalid beat code format');
     }
+    state.composeSubdivisions = parsed.subs || 16;
     return {
         bpm: parsed.bpm || 100,
+        subs: parsed.subs || 16,
         hits: parsed.hits.map(item => ({ slot: item[0], drumId: item[1] }))
     };
 }
