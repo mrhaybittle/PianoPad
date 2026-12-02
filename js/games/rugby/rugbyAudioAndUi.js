@@ -1,4 +1,194 @@
-// js/games/rugby/rugbyAudioAndUi.js — replace buildRugbyMarkup() with this version
+// js/games/rugby/rugbyAudioAndUi.js
+import { audioCtx } from '../../audio.js';
+
+export function ensureSportsFonts() {
+  if (document.getElementById('erc-sports-fonts')) return;
+  const link = document.createElement('link');
+  link.id = 'erc-sports-fonts';
+  link.rel = 'stylesheet';
+  link.href = 'https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@500;600;700;800&display=swap';
+  document.head.appendChild(link);
+}
+
+function getCtx() {
+  if (!audioCtx) return null;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+export function playPassSound() {
+  try {
+    const c = getCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(250, now);
+    osc.frequency.exponentialRampToValueAtTime(380, now + 0.09);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(gain);
+    gain.connect(c.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  } catch (e) {}
+}
+
+export function playTryFanfare(isHomeTry) {
+  try {
+    const c = getCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const notes = isHomeTry
+      ? [523.25, 659.25, 783.99, 1046.50]
+      : [392.00, 349.23, 311.13, 261.63];
+
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.09;
+      const dur = idx === notes.length - 1 ? 0.55 : 0.22;
+      const osc = c.createOscillator();
+      const osc2 = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      osc2.frequency.setValueAtTime(freq * 0.5, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.22, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      osc.connect(gain);
+      osc2.connect(gain);
+      gain.connect(c.destination);
+      osc.start(start);
+      osc2.start(start);
+      osc.stop(start + dur + 0.02);
+      osc2.stop(start + dur + 0.02);
+    });
+  } catch (e) {}
+}
+
+export function playConversionKickSound(madeGoal) {
+  try {
+    const c = getCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = madeGoal ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime(madeGoal ? 330 : 180, now);
+    osc.frequency.exponentialRampToValueAtTime(madeGoal ? 660 : 70, now + 0.28);
+    gain.gain.setValueAtTime(0.25, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(gain);
+    gain.connect(c.destination);
+    osc.start(now);
+    osc.stop(now + 0.31);
+  } catch (e) {}
+}
+
+export function playRefWhistle(style = 'short') {
+  try {
+    const c = getCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const totalDur = style === 'long' ? 0.54 : 0.28;
+
+    const oscA = c.createOscillator();
+    const oscB = c.createOscillator();
+    const trillLfo = c.createOscillator();
+    const trillDepth = c.createGain();
+    const masterGain = c.createGain();
+
+    oscA.type = 'sine';
+    oscB.type = 'triangle';
+    oscA.frequency.setValueAtTime(2760, now);
+    oscB.frequency.setValueAtTime(2830, now);
+
+    trillLfo.type = 'sine';
+    trillLfo.frequency.setValueAtTime(34, now);
+    trillDepth.gain.setValueAtTime(0.03, now);
+
+    masterGain.gain.setValueAtTime(0.001, now);
+    masterGain.gain.linearRampToValueAtTime(0.095, now + 0.018);
+    masterGain.gain.setValueAtTime(0.085, now + totalDur - 0.08);
+    masterGain.gain.exponentialRampToValueAtTime(0.001, now + totalDur);
+
+    trillLfo.connect(trillDepth);
+    trillDepth.connect(masterGain.gain);
+
+    oscA.connect(masterGain);
+    oscB.connect(masterGain);
+    masterGain.connect(c.destination);
+
+    trillLfo.start(now);
+    oscA.start(now);
+    oscB.start(now);
+    trillLfo.stop(now + totalDur + 0.02);
+    oscA.stop(now + totalDur + 0.02);
+    oscB.stop(now + totalDur + 0.02);
+  } catch (e) {}
+}
+
+export function playKickSound(kind) {
+  try {
+    const c = getCtx();
+    if (!c) return;
+    const now = c.currentTime;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(kind === 'bomb' || kind === 'kickoff' ? 190 : 145, now);
+    osc.frequency.exponentialRampToValueAtTime(kind === 'bomb' || kind === 'kickoff' ? 75 : 52, now + 0.2);
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    osc.connect(gain);
+    gain.connect(c.destination);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  } catch (e) {}
+}
+
+export function playTackleHitSound() {
+  try {
+    const c = getCtx();
+    if (!c) return;
+    const now = c.currentTime;
+
+    const subOsc = c.createOscillator();
+    const subGain = c.createGain();
+    subOsc.type = 'sawtooth';
+    subOsc.frequency.setValueAtTime(165, now);
+    subOsc.frequency.exponentialRampToValueAtTime(36, now + 0.25);
+    subGain.gain.setValueAtTime(0.48, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+    subOsc.connect(subGain);
+    subGain.connect(c.destination);
+    subOsc.start(now);
+    subOsc.stop(now + 0.28);
+
+    const bufferSize = Math.floor(c.sampleRate * 0.16);
+    const noiseBuffer = c.createBuffer(1, bufferSize, c.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+    }
+    const noise = c.createBufferSource();
+    noise.buffer = noiseBuffer;
+    const filter = c.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(920, now);
+    filter.frequency.exponentialRampToValueAtTime(180, now + 0.16);
+    const noiseGain = c.createGain();
+    noiseGain.gain.setValueAtTime(0.5, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(c.destination);
+    noise.start(now);
+  } catch (e) {}
+}
+
 export function buildRugbyMarkup() {
   return `
     <style>
@@ -117,7 +307,6 @@ export function buildRugbyMarkup() {
         background: #0284c7; color: #ffffff; border-color: #7dd3fc;
         box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
       }
-      /* Distinct high-contrast HOST vs JOIN buttons */
       .erc-host-action-btn {
         border: 2px solid #6ee7b7 !important;
         border-radius: 9px;
@@ -393,7 +582,6 @@ export function buildRugbyMarkup() {
           </div>
         </div>
 
-        <!-- Match Format + High-Contrast HOST / JOIN Bar -->
         <div class="erc-mp-bar">
           <div class="erc-mp-row">
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
@@ -422,7 +610,6 @@ export function buildRugbyMarkup() {
             </div>
           </div>
 
-          <!-- Live 5v5 10-Player Lobby Roster (Shows Humans vs Auto-CPU Fill-Ins) -->
           <div id="erc-5v5-roster-strip" class="erc-5v5-roster-strip">
             <div class="erc-5v5-side-box">
               <div class="font-sports" style="font-weight:800; color:#67e8f9; text-transform:uppercase;">Home Team (5 Slots • Empty = Auto-CPU)</div>
@@ -450,7 +637,6 @@ export function buildRugbyMarkup() {
               </div>
             </div>
 
-            <!-- 5 Auto-Selected Squad Players with Login Name Included & "Change Player" button under each -->
             <div id="erc-squad-selector" style="margin-top:7px;">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <span class="font-sports" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#fde047;">
@@ -479,7 +665,7 @@ export function buildRugbyMarkup() {
             <div class="pokie-window">
               <div style="pointer-events:none; position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); height:30px; border-top:1px solid rgba(252,211,77,0.35); border-bottom:1px solid rgba(252,211,77,0.35); background:rgba(251,191,36,0.05);"></div>
               <div id="erc-pokie-name" class="font-sports" style="position:relative; z-index:2; font-style:italic; font-weight:800; font-size:15px; color:#ffffff; text-transform:uppercase;">SPINNING...</div>
-              <div id="erc-pokie-sub" style="position:relative; z-index:2; font-size:10.5px; color:#fde68a; margin-top:1px;">Randomising opponent...</div>
+              <div id="erc-pokie-sub" class="font-sports" style="position:relative; z-index:2; font-size:10.5px; color:#fde68a; margin-top:1px;">Randomising opponent...</div>
             </div>
             <div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
               <span id="erc-opponent-reel-hint" style="font-size:10px; color:#94a3b8;">Spins when team changes</span>
