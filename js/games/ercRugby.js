@@ -2,7 +2,12 @@
 import { initAudio, playTone, playErrorClackSound } from '../audio.js';
 import { getNoteFrequency } from '../musicTheory.js';
 import { TEAMS, WOLFHUND_FACES, PIANO_FREQS, LANES, LANE_NOTES, NOTE_TO_INDEX, getWolfhoundFaceCanvas } from './rugby/rugbyDataAndSprites.js';
-import { TEAM_ROSTERS, pickDefaultSquadForTeam, getSquadPlayerName } from './rugby/rugbyRosters.js';
+import {
+  TEAM_ROSTERS,
+  injectLoginPlayerIntoRoster,
+  pickDefaultSquadForTeam,
+  getSquadPlayerName
+} from './rugby/rugbyRosters.js';
 import {
   ensureSportsFonts,
   playPassSound,
@@ -228,7 +233,14 @@ export function startErcRugby(bridge, autoStart = false) {
 
   const sessionInfo = bridgeRef && bridgeRef.getState ? bridgeRef.getState() : {};
   const localPlayerId = sessionInfo.localStudentId || ('rugby_' + Math.random().toString(36).slice(2, 8));
-  const localPlayerName = sessionInfo.sessionStudentName || window.pianoPadUser?.generatedName || 'Player';
+  const localPlayerName = (
+    sessionInfo.sessionStudentName ||
+    window.pianoPadUser?.name ||
+    window.pianoPadUser?.displayName ||
+    window.pianoPadUser?.generatedName ||
+    'Player'
+  ).trim();
+  const localUserProfile = { id: localPlayerId, name: localPlayerName };
 
   const state = {
     phase: 'menu',
@@ -238,7 +250,7 @@ export function startErcRugby(bridge, autoStart = false) {
     maxTackles: 6,
     homeTeam: TEAMS[0],
     awayTeam: TEAMS[1],
-    homeSquad: pickDefaultSquadForTeam(TEAMS[0].id, 5),
+    homeSquad: pickDefaultSquadForTeam(TEAMS[0].id, 5, localUserProfile),
     awaySquad: pickDefaultSquadForTeam(TEAMS[1].id, 5),
     openSquadPickerSlot: null,
     homeScore: 0,
@@ -246,12 +258,17 @@ export function startErcRugby(bridge, autoStart = false) {
     matchTime: 120,
 
     multiplayer: {
-      mode: 'solo',
-      role: 'home',
+      mode: 'solo',          // 'solo' | 'host' | 'join'
+      matchFormat: '1v1',    // '1v1' | '5v5'
+      role: 'home',          // 'home' | 'away'
+      myLaneIdx: 2,          // 0..4 in 5v5 mode
       roomCode: '',
       connected: false,
       guestJoined: false,
       hostStarted: false,
+      homeSlots: [null, null, null, null, null],
+      awaySlots: [null, null, null, null, null],
+      slotInputs: {},        // { [playerId]: { leftHeld, rightHeld } }
       unsubscribe: null,
       lastSnapshotPush: 0,
       lastProcessedInputSeq: 0
@@ -392,6 +409,123 @@ export function startErcRugby(bridge, autoStart = false) {
     state.kick3D.curveAccelX = 0;
   }
 
+  function is5v5Mode() {
+    return state.multiplayer.matchFormat === '5v5' && state.multiplayer.mode !== 'solo';
+  }
+
+  function isSlotHuman(side, laneIdx) {
+    if (state.multiplayer.mode === 'solo') {
+      return side === 'home';
+    }
+    if (state.multiplayer.matchFormat === '1v1') {
+      if (side === 'home') return true;
+      return state.multiplayer.guestJoined;
+    }
+    const slots = side === 'home' ? state.multiplayer.homeSlots : state.multiplayer.awaySlots;
+    return Boolean(Array.isArray(slots) && slots[laneIdx] && slots[laneIdx].id);
+  }
+
+  function getHumanLaneIndices(side) {
+    const slots = side === 'home' ? state.multiplayer.homeSlots : state.multiplayer.awaySlots;
+    if (!Array.isArray(slots)) return [];
+    const out = [];
+    for (let i = 0; i < 5; i++) {
+      if (slots[i] && slots[i].id) out.push(i);
+    }
+    return out;
+  }
+
+  function getSteerForPlayerSlot(side, laneIdx, fallbackLocalSteer) {
+    if (!is5v5Mode()) {
+      if (side === 'home' && state.multiplayer.role === 'home') return fallbackLocalSteer;
+      return 0;
+    }
+    const slots = side === 'home' ? state.multiplayer.homeSlots : state.multiplayer.awaySlots;
+    const occupant = slots?.[laneIdx];
+    if (!occupant) return 0;
+    if (occupant.id === localPlayerId) return fallbackLocalSteer;
+    const remote = state.multiplayer.slotInputs[occupant.id];
+    if (!remote) return 0;
+    return (remote.rightHeld ? 1 : 0) - (remote.leftHeld ? 1 : 0);
+  }
+
+  function claimFirstOpenSlot(slotsArray, playerObj) {
+    const next = Array.isArray(slotsArray) && slotsArray.length === 5
+      ? [...slotsArray]
+      : [null, null, null, null, null];
+    const existingIdx = next.findIndex((s) => s && s.id === playerObj.id);
+    if (existingIdx !== -1) {
+      next[existingIdx] = playerObj;
+      return { slots: next, laneIdx: existingIdx };
+    }
+    const order = [2, 1, 3, 0, 4];
+    for (const idx of order) {
+      if (!next[idx]) {
+        next[idx] = playerObj;
+        return { slots: next, laneIdx: idx };
+      }
+    }
+    return { slots: next, laneIdx: -1 };
+  }
+
+  function syncSquadNamesWithSlots() {
+    const applySlotsToSquad = (slots, squad, teamId) => {
+      const base = Array.isArray(squad) && squad.length === 5
+        ? [...squad]
+        : pickDefaultSquadForTeam(teamId, 5);
+      if (!Array.isArray(slots)) return base;
+      for (let i = 0; i < 5; i++) {
+        const occ = slots[i];
+        if (occ && occ.name) {
+          base[i] = {
+            id: `HUMAN-${occ.id}`,
+            name: occ.id === localPlayerId ? `${occ.name} (You)` : occ.name,
+            rawName: occ.name,
+            positionCode: base[i]?.positionCode || 'HB',
+            positionFull: 'Live Player',
+            roleGroup: 'Halves',
+            squadTier: 'Live Squad',
+            isLocalUser: occ.id === localPlayerId
+          };
+        }
+      }
+      return base;
+    };
+
+    if (is5v5Mode()) {
+      state.homeSquad = applySlotsToSquad(state.multiplayer.homeSlots, state.homeSquad, state.homeTeam.id);
+      state.awaySquad = applySlotsToSquad(state.multiplayer.awaySlots, state.awaySquad, state.awayTeam.id);
+    }
+  }
+
+  function render5v5LobbyRoster() {
+    if (!containerEl) return;
+    const strip = containerEl.querySelector('#erc-5v5-roster-strip');
+    const homePills = containerEl.querySelector('#erc-5v5-home-pills');
+    const awayPills = containerEl.querySelector('#erc-5v5-away-pills');
+    if (!strip || !homePills || !awayPills) return;
+
+    const showStrip = state.multiplayer.matchFormat === '5v5' && state.multiplayer.mode !== 'solo';
+    strip.style.display = showStrip ? 'grid' : 'none';
+    if (!showStrip) return;
+
+    const buildPills = (targetEl, slots) => {
+      targetEl.innerHTML = '';
+      for (let i = 0; i < 5; i++) {
+        const occ = Array.isArray(slots) ? slots[i] : null;
+        const pill = document.createElement('span');
+        pill.className = `erc-slot-pill ${occ ? 'human' : 'cpu'}`;
+        pill.textContent = occ
+          ? `${LANE_NOTES[i]}: ${occ.name}`
+          : `${LANE_NOTES[i]}: 🤖 CPU`;
+        targetEl.appendChild(pill);
+      }
+    };
+
+    buildPills(homePills, state.multiplayer.homeSlots);
+    buildPills(awayPills, state.multiplayer.awaySlots);
+  }
+
   function getRugbyRoomRef(roomCode) {
     if (!window.firebaseDb || !window.firebaseRef || !roomCode) return null;
     return window.firebaseRef(window.firebaseDb, `pianopad_tournaments/${roomCode}/rugby`);
@@ -419,6 +553,9 @@ export function startErcRugby(bridge, autoStart = false) {
     state.multiplayer.connected = false;
     state.multiplayer.guestJoined = false;
     state.multiplayer.hostStarted = false;
+    state.multiplayer.homeSlots = [null, null, null, null, null];
+    state.multiplayer.awaySlots = [null, null, null, null, null];
+    state.multiplayer.slotInputs = {};
     state.multiplayer.lastProcessedInputSeq = 0;
   }
 
@@ -426,44 +563,53 @@ export function startErcRugby(bridge, autoStart = false) {
     if (!containerEl) return;
     const mp = state.multiplayer;
     const soloBtn = containerEl.querySelector('#erc-mp-solo-btn');
+    const mode1v1Btn = containerEl.querySelector('#erc-mp-1v1-btn');
+    const mode5v5Btn = containerEl.querySelector('#erc-mp-5v5-btn');
     const hostBtn = containerEl.querySelector('#erc-mp-host-btn');
     const joinBtn = containerEl.querySelector('#erc-mp-join-btn');
     const codeInput = containerEl.querySelector('#erc-mp-code-input');
     const statusEl = containerEl.querySelector('#erc-mp-status');
+    const sidePicker = containerEl.querySelector('#erc-5v5-side-picker');
+    const sideHomeBtn = containerEl.querySelector('#erc-side-home-btn');
+    const sideAwayBtn = containerEl.querySelector('#erc-side-away-btn');
     const teamLabel = containerEl.querySelector('#erc-team-select-label');
     const oppTitle = containerEl.querySelector('#erc-opponent-panel-title');
     const oppHint = containerEl.querySelector('#erc-opponent-reel-hint');
     const respinBtn = containerEl.querySelector('#erc-respin-btn');
 
     soloBtn?.classList.toggle('active-mp', mp.mode === 'solo');
-    hostBtn?.classList.toggle('active-mp', mp.mode === 'host');
-    joinBtn?.classList.toggle('active-mp', mp.mode === 'join');
+    mode1v1Btn?.classList.toggle('active-mp', mp.mode !== 'solo' && mp.matchFormat === '1v1');
+    mode5v5Btn?.classList.toggle('active-mp', mp.mode !== 'solo' && mp.matchFormat === '5v5');
+    hostBtn?.classList.toggle('active-role', mp.mode === 'host');
+    joinBtn?.classList.toggle('active-role', mp.mode === 'join');
+
+    if (sidePicker) {
+      sidePicker.style.display = mp.mode !== 'solo' && mp.matchFormat === '5v5' ? 'flex' : 'none';
+    }
+    sideHomeBtn?.classList.toggle('active-mp', mp.role === 'home');
+    sideAwayBtn?.classList.toggle('active-mp', mp.role === 'away');
 
     if (codeInput && mp.roomCode) {
       codeInput.value = mp.roomCode;
     }
+
+    const totalHumans =
+      (mp.homeSlots || []).filter(Boolean).length + (mp.awaySlots || []).filter(Boolean).length;
+    const cpuFillCount = Math.max(0, 10 - totalHumans);
 
     if (statusEl) {
       if (mp.mode === 'solo') {
         statusEl.style.background = 'rgba(15, 23, 42, 0.75)';
         statusEl.style.border = '1px solid rgba(148, 163, 184, 0.35)';
         statusEl.style.color = '#e2e8f0';
-        statusEl.style.fontWeight = '600';
-      } else if (mp.connected && (mp.mode === 'join' || mp.guestJoined)) {
-        statusEl.style.background = 'rgba(16, 185, 129, 0.24)';
+      } else if (mp.connected) {
+        statusEl.style.background = 'rgba(16, 185, 129, 0.22)';
         statusEl.style.border = '1.5px solid #34d399';
         statusEl.style.color = '#6ee7b7';
-        statusEl.style.fontWeight = '800';
-      } else if (mp.connected) {
+      } else {
         statusEl.style.background = 'rgba(251, 191, 36, 0.18)';
         statusEl.style.border = '1.5px solid #fbbf24';
         statusEl.style.color = '#fde68a';
-        statusEl.style.fontWeight = '700';
-      } else {
-        statusEl.style.background = 'rgba(15, 23, 42, 0.75)';
-        statusEl.style.border = '1px solid rgba(148, 163, 184, 0.35)';
-        statusEl.style.color = '#cbd5e1';
-        statusEl.style.fontWeight = '600';
       }
     }
 
@@ -472,39 +618,54 @@ export function startErcRugby(bridge, autoStart = false) {
       if (oppTitle) oppTitle.textContent = 'Computer Opponent (Pokie Reel)';
       if (oppHint) oppHint.textContent = 'Spins when team changes';
       if (respinBtn) respinBtn.style.display = 'inline-block';
-      if (statusEl) statusEl.textContent = 'Mode: 1P vs Computer';
+      if (statusEl) statusEl.textContent = `Mode: 1P vs Computer • Playing as ${localPlayerName}`;
     } else if (mp.mode === 'host') {
-      if (teamLabel) teamLabel.textContent = 'Player 1 Team (Home — You)';
-      if (oppTitle) oppTitle.textContent = 'Player 2 Team (Away — Guest)';
-      if (oppHint) oppHint.textContent = mp.guestJoined ? '🟢 P2 linked!' : 'Waiting for P2 to join...';
+      const fmtLabel = mp.matchFormat === '5v5'
+        ? `5v5 (${totalHumans}/10 Humans • ${cpuFillCount} Auto-CPU)`
+        : '1v1';
+      if (teamLabel) teamLabel.textContent = `Home Team (${mp.role === 'home' ? 'Your Squad' : 'Host Squad'})`;
+      if (oppTitle) oppTitle.textContent = mp.matchFormat === '5v5' ? 'Away Team (5v5 Squad)' : 'Player 2 Team (Away)';
+      if (oppHint) oppHint.textContent = mp.connected ? `🟢 Room ${mp.roomCode} Live` : 'Click HOST MATCH to open room';
       if (respinBtn) respinBtn.style.display = 'none';
       if (statusEl) {
         statusEl.textContent = mp.connected
-          ? (mp.guestJoined
-              ? `🟢 LINKED • Room ${mp.roomCode} (P1 Host + P2 Guest Connected!)`
-              : `🟡 HOST ACTIVE • Room ${mp.roomCode} (Waiting for P2 to join...)`)
-          : `Ready to create Room ${mp.roomCode || '---'}`;
+          ? `🟢 HOSTING ${fmtLabel} • Room ${mp.roomCode} • Your Slot: ${LANE_NOTES[mp.myLaneIdx]}`
+          : `Click HOST MATCH to create Room ${mp.roomCode || '---'}`;
       }
     } else {
-      if (teamLabel) teamLabel.textContent = 'Player 2 Team (Away — You)';
-      if (oppTitle) oppTitle.textContent = 'Player 1 Team (Home — Host)';
-      if (oppHint) oppHint.textContent = mp.connected ? '🟢 Synced with Host!' : 'Opposing team synced from Host';
+      const fmtLabel = mp.matchFormat === '5v5'
+        ? `5v5 (${totalHumans}/10 Humans • ${cpuFillCount} Auto-CPU)`
+        : '1v1';
+      if (teamLabel) teamLabel.textContent = mp.role === 'away' ? 'Away Team (Your Squad)' : 'Home Team (Your Squad)';
+      if (oppTitle) oppTitle.textContent = mp.role === 'away' ? 'Home Team (Host)' : 'Away Team';
+      if (oppHint) oppHint.textContent = mp.connected ? '🟢 Synced with Host!' : 'Enter Room Code to Join';
       if (respinBtn) respinBtn.style.display = 'none';
       if (statusEl) {
         statusEl.textContent = mp.connected
-          ? `🟢 LINKED • Room ${mp.roomCode} (Connected to Host • Controls Away Team Only)`
-          : 'Type Host Room Code to auto-link';
+          ? `🟠 JOINED ${fmtLabel} • Room ${mp.roomCode} • You play ${mp.role.toUpperCase()} (${LANE_NOTES[mp.myLaneIdx]})`
+          : 'Click JOIN MATCH, enter Room Code & click LINK ROOM';
       }
     }
+
+    render5v5LobbyRoster();
   }
 
   function ensureSquadsPopulated() {
     if (!Array.isArray(state.homeSquad) || state.homeSquad.length !== 5) {
-      state.homeSquad = pickDefaultSquadForTeam(state.homeTeam.id, 5);
+      state.homeSquad = pickDefaultSquadForTeam(
+        state.homeTeam.id,
+        5,
+        state.multiplayer.role === 'home' ? localUserProfile : null
+      );
     }
     if (!Array.isArray(state.awaySquad) || state.awaySquad.length !== 5) {
-      state.awaySquad = pickDefaultSquadForTeam(state.awayTeam.id, 5);
+      state.awaySquad = pickDefaultSquadForTeam(
+        state.awayTeam.id,
+        5,
+        state.multiplayer.role === 'away' ? localUserProfile : null
+      );
     }
+    syncSquadNamesWithSlots();
   }
 
   function getActiveEditableSquad() {
@@ -533,7 +694,7 @@ export function startErcRugby(bridge, autoStart = false) {
     ensureSquadsPopulated();
     const activeTeam = getActiveEditableTeam();
     const activeSquad = getActiveEditableSquad();
-    const rosterPool = Array.isArray(TEAM_ROSTERS[activeTeam.id]) ? TEAM_ROSTERS[activeTeam.id] : [];
+    const rosterPool = injectLoginPlayerIntoRoster(activeTeam.id, localPlayerName, localPlayerId);
 
     cardsContainer.innerHTML = '';
 
@@ -547,7 +708,7 @@ export function startErcRugby(bridge, autoStart = false) {
       const isPickerOpen = state.openSquadPickerSlot === idx;
 
       const card = document.createElement('div');
-      card.className = 'erc-squad-slot-card';
+      card.className = 'erc-squad-slot-card' + (playerObj.isLocalUser ? ' is-me-slot' : '');
 
       const header = document.createElement('div');
       header.className = 'erc-squad-slot-header';
@@ -558,7 +719,7 @@ export function startErcRugby(bridge, autoStart = false) {
 
       const posTag = document.createElement('span');
       posTag.className = 'erc-squad-pos-tag';
-      posTag.textContent = playerObj.positionCode || 'NRL';
+      posTag.textContent = playerObj.isLocalUser ? 'YOU' : (playerObj.positionCode || 'NRL');
 
       header.appendChild(pill);
       header.appendChild(posTag);
@@ -621,10 +782,15 @@ export function startErcRugby(bridge, autoStart = false) {
             syncHudAndLegend();
 
             if (state.multiplayer.mode === 'join') {
-              await sendGuestInputToHost({ type: 'squadUpdate', squad: state.awaySquad });
+              await sendGuestInputToHost({
+                type: 'squadUpdate',
+                side: state.multiplayer.role,
+                squad: state.multiplayer.role === 'away' ? state.awaySquad : state.homeSquad
+              });
               if (state.multiplayer.connected && state.multiplayer.roomCode) {
                 try {
-                  await writeRoomPatch(state.multiplayer.roomCode, { awaySquad: state.awaySquad });
+                  const patchKey = state.multiplayer.role === 'away' ? 'awaySquad' : 'homeSquad';
+                  await writeRoomPatch(state.multiplayer.roomCode, { [patchKey]: updatedSquad });
                 } catch (err) {}
               }
             } else if (state.multiplayer.mode === 'host' && state.multiplayer.connected && state.multiplayer.roomCode) {
@@ -657,8 +823,11 @@ export function startErcRugby(bridge, autoStart = false) {
     const oppTeam = state.multiplayer.role === 'away' ? state.homeTeam : state.awayTeam;
     containerEl.querySelector('#erc-pokie-name').textContent = oppTeam.name;
     containerEl.querySelector('#erc-pokie-sub').textContent = oppTeam.chant;
+    const modeTag = state.multiplayer.matchFormat === '5v5' && state.multiplayer.mode !== 'solo'
+      ? '5v5 (Auto-CPU Fill)'
+      : '5-Player Squads (C–G)';
     containerEl.querySelector('#erc-matchup-summary').textContent =
-      `${state.homeTeam.name} (Home) vs ${state.awayTeam.name} (Away) • 5-Player Squads (C–G)`;
+      `${state.homeTeam.name} (Home) vs ${state.awayTeam.name} (Away) • ${modeTag}`;
     renderSquadSelectorUi();
 
     const squadEl = containerEl.querySelector('#erc-wolfhound-squad');
@@ -704,6 +873,9 @@ export function startErcRugby(bridge, autoStart = false) {
         guestInput: {
           seq,
           fromId: localPlayerId,
+          fromName: localPlayerName,
+          side: mp.role,
+          laneIdx: mp.myLaneIdx,
           ...inputPayload
         }
       });
@@ -716,8 +888,12 @@ export function startErcRugby(bridge, autoStart = false) {
     if (!inp || !inp.seq || inp.seq <= state.multiplayer.lastProcessedInputSeq) return;
     state.multiplayer.lastProcessedInputSeq = inp.seq;
 
+    const senderSide = inp.side === 'home' ? 'home' : 'away';
+    const senderLane = typeof inp.laneIdx === 'number' ? inp.laneIdx : 2;
+
     if (inp.type === 'squadUpdate' && Array.isArray(inp.squad) && inp.squad.length === 5) {
-      state.awaySquad = inp.squad;
+      if (senderSide === 'home') state.homeSquad = inp.squad;
+      else state.awaySquad = inp.squad;
       renderSquadSelectorUi();
       return;
     }
@@ -725,13 +901,16 @@ export function startErcRugby(bridge, autoStart = false) {
     if (inp.type === 'teamSelect' && inp.teamId) {
       const picked = TEAMS.find((t) => t.id === inp.teamId);
       if (picked) {
-        if (picked.id === state.homeTeam.id) {
-          const fallback = TEAMS.find((t) => t.id !== state.homeTeam.id) || TEAMS[1];
-          state.awayTeam = fallback;
+        if (senderSide === 'away') {
+          state.awayTeam = picked.id === state.homeTeam.id
+            ? (TEAMS.find((t) => t.id !== state.homeTeam.id) || TEAMS[1])
+            : picked;
+          state.awaySquad = pickDefaultSquadForTeam(state.awayTeam.id, 5);
         } else {
-          state.awayTeam = picked;
+          state.homeTeam = picked;
+          state.homeSquad = pickDefaultSquadForTeam(state.homeTeam.id, 5, localUserProfile);
         }
-        state.awaySquad = pickDefaultSquadForTeam(state.awayTeam.id, 5);
+        syncSquadNamesWithSlots();
         state.openSquadPickerSlot = null;
         syncTeamSelectionToUi();
         syncHudAndLegend();
@@ -751,6 +930,17 @@ export function startErcRugby(bridge, autoStart = false) {
     }
 
     if (inp.type === 'steer') {
+      if (is5v5Mode() && inp.fromId) {
+        if (!state.multiplayer.slotInputs[inp.fromId]) {
+          state.multiplayer.slotInputs[inp.fromId] = { leftHeld: false, rightHeld: false };
+        }
+        if (inp.dir === 'leftDown') state.multiplayer.slotInputs[inp.fromId].leftHeld = true;
+        else if (inp.dir === 'leftUp') state.multiplayer.slotInputs[inp.fromId].leftHeld = false;
+        else if (inp.dir === 'rightDown') state.multiplayer.slotInputs[inp.fromId].rightHeld = true;
+        else if (inp.dir === 'rightUp') state.multiplayer.slotInputs[inp.fromId].rightHeld = false;
+        return;
+      }
+
       if (inp.dir === 'leftDown') {
         state.moveInput.leftHeld = true;
         state.moveInput.leftTapTimer = 0.22;
@@ -766,12 +956,13 @@ export function startErcRugby(bridge, autoStart = false) {
     }
 
     if (inp.type === 'noteDown' && inp.note) {
-      if (state.playState === 'conversionKick' && !state.conversion.isHomeKick) {
-        submitConversionStrike();
+      if (state.playState === 'conversionKick') {
+        const canKickConv = (state.conversion.isHomeKick && senderSide === 'home') || (!state.conversion.isHomeKick && senderSide === 'away');
+        if (canKickConv) submitConversionStrike();
         return;
       }
 
-      if (state.kick3D.active && state.kick3D.aiming && state.kick3D.kickingSide === 'away') {
+      if (state.kick3D.active && state.kick3D.aiming && state.kick3D.kickingSide === senderSide) {
         if (performance.now() - (state.kick3D.aimStartedAt || 0) > 85) {
           release3DKickStrike();
         }
@@ -779,7 +970,7 @@ export function startErcRugby(bridge, autoStart = false) {
       }
 
       const clean = normalizeMidiNote(inp.note);
-      if (state.playState === 'kickoff3D' && state.kick3D.kickingSide === 'away' && !state.kick3D.aiming) {
+      if (state.playState === 'kickoff3D' && state.kick3D.kickingSide === senderSide && !state.kick3D.aiming) {
         state.kick3D.aiming = true;
         state.kick3D.holdMidi = clean;
         state.kick3D.aimStartedAt = performance.now();
@@ -788,18 +979,26 @@ export function startErcRugby(bridge, autoStart = false) {
         state.kick3D.powerDir = 1;
         return;
       }
-      if (state.possession === 'away' && !state.kick3D.active && !state.kickBall.active && !state.passState.active) {
+
+      const activeRoster = senderSide === 'home' ? state.homePlayers : state.awayPlayers;
+
+      if (state.possession === senderSide && !state.kick3D.active && !state.kickBall.active && !state.passState.active) {
+        // In 5v5, only the active ball-carrier can pass or kick
+        if (is5v5Mode() && state.carrierIndex !== senderLane) {
+          return;
+        }
+
         if (inp.kickKind) {
           if (state.playState === 'retreating') return;
           if (!releasePlayTheBall()) return;
-          const kicker = state.awayPlayers[state.carrierIndex];
+          const kicker = activeRoster[state.carrierIndex];
           if (kicker) {
             state.kick3D.active = true;
             state.kick3D.aiming = true;
             state.kick3D.landed = false;
             state.kick3D.kind = inp.kickKind;
-            state.kick3D.kickingSide = 'away';
-            state.kick3D.receiverSide = 'home';
+            state.kick3D.kickingSide = senderSide;
+            state.kick3D.receiverSide = senderSide === 'home' ? 'away' : 'home';
             state.kick3D.holdMidi = clean;
             state.kick3D.aimStartedAt = performance.now();
             state.kick3D.aimElapsed = 0;
@@ -813,22 +1012,25 @@ export function startErcRugby(bridge, autoStart = false) {
             state.kick3D.z = 0.03;
             state.kick3D.flightProgress = 0;
             state.kick3D.flightElapsed = 0;
-            state.awayPlayers.forEach((att, idx) => {
-              att.offsideOnKick = idx !== state.carrierIndex && att.y > kicker.y;
+            activeRoster.forEach((att, idx) => {
+              att.offsideOnKick = senderSide === 'home'
+                ? (idx !== state.carrierIndex && att.y < kicker.y)
+                : (idx !== state.carrierIndex && att.y > kicker.y);
             });
           }
           return;
         }
+
         const m = clean.toUpperCase().match(/^([A-G])(#?)/);
         if (m && m[2] !== '#' && NOTE_TO_INDEX[m[1]] !== undefined) {
           const targetIdx = NOTE_TO_INDEX[m[1]];
           if (state.playState === 'retreating') return;
           if (!releasePlayTheBall()) return;
-          const passer = state.awayPlayers[state.carrierIndex];
+          const passer = activeRoster[state.carrierIndex];
           if (targetIdx === state.carrierIndex && passer) {
-            passer.vy = 0.22;
+            passer.vy = senderSide === 'home' ? -0.22 : 0.22;
           } else if (passer) {
-            const receiver = state.awayPlayers[targetIdx];
+            const receiver = activeRoster[targetIdx];
             playPassSound();
             state.passState.active = true;
             state.passState.fromIdx = state.carrierIndex;
@@ -840,20 +1042,27 @@ export function startErcRugby(bridge, autoStart = false) {
             state.passState.progress = 0;
             state.passState.elapsed = 0;
             state.passState.duration = 0.14 + Math.abs(targetIdx - state.carrierIndex) * 0.05;
-            state.passState.isForwardPass = receiver.y < passer.y - 0.006;
+            state.passState.isForwardPass = senderSide === 'home'
+              ? (receiver.y < passer.y - 0.006)
+              : false;
           }
         }
-      } else if (state.possession === 'home') {
-        const m = clean.toUpperCase().match(/^([A-G])(#?)/);
-        if (m && m[2] !== '#' && NOTE_TO_INDEX[m[1]] !== undefined) {
-          state.selectedDefenderIdx = NOTE_TO_INDEX[m[1]];
+      } else if (state.possession !== senderSide) {
+        if (is5v5Mode()) {
+          const def = activeRoster[senderLane];
+          if (def) def.pursuitTimer = 0.85;
+        } else {
+          const m = clean.toUpperCase().match(/^([A-G])(#?)/);
+          if (m && m[2] !== '#' && NOTE_TO_INDEX[m[1]] !== undefined) {
+            state.selectedDefenderIdx = NOTE_TO_INDEX[m[1]];
+          }
         }
       }
       return;
     }
 
     if (inp.type === 'noteUp') {
-      if (state.kick3D.active && state.kick3D.aiming && state.kick3D.kickingSide === 'away') {
+      if (state.kick3D.active && state.kick3D.aiming && state.kick3D.kickingSide === senderSide) {
         release3DKickStrike();
       }
     }
@@ -885,6 +1094,9 @@ export function startErcRugby(bridge, autoStart = false) {
       playState: state.playState,
       possession: state.possession,
       tackleCount: state.tackleCount,
+      matchFormat: mp.matchFormat,
+      homeSlots: mp.homeSlots,
+      awaySlots: mp.awaySlots,
       homeTeamId: state.homeTeam.id,
       awayTeamId: state.awayTeam.id,
       homeSquad: state.homeSquad,
@@ -925,7 +1137,24 @@ export function startErcRugby(bridge, autoStart = false) {
 
   function applyHostSnapshotOnGuest(snap) {
     if (!snap || state.multiplayer.mode !== 'join') return;
-    state.multiplayer.role = 'away';
+
+    if (snap.matchFormat) state.multiplayer.matchFormat = snap.matchFormat;
+    if (Array.isArray(snap.homeSlots) && snap.homeSlots.length === 5) {
+      state.multiplayer.homeSlots = snap.homeSlots;
+      const myHomeIdx = snap.homeSlots.findIndex((s) => s && s.id === localPlayerId);
+      if (myHomeIdx !== -1) {
+        state.multiplayer.role = 'home';
+        state.multiplayer.myLaneIdx = myHomeIdx;
+      }
+    }
+    if (Array.isArray(snap.awaySlots) && snap.awaySlots.length === 5) {
+      state.multiplayer.awaySlots = snap.awaySlots;
+      const myAwayIdx = snap.awaySlots.findIndex((s) => s && s.id === localPlayerId);
+      if (myAwayIdx !== -1) {
+        state.multiplayer.role = 'away';
+        state.multiplayer.myLaneIdx = myAwayIdx;
+      }
+    }
 
     if (snap.homeTeamId) {
       state.homeTeam = TEAMS.find((t) => t.id === snap.homeTeamId) || state.homeTeam;
@@ -1002,13 +1231,18 @@ export function startErcRugby(bridge, autoStart = false) {
       detachMultiplayerRoom();
       state.multiplayer.mode = 'solo';
       state.multiplayer.role = 'home';
+      state.multiplayer.myLaneIdx = 2;
       state.multiplayer.roomCode = '';
+      state.homeSquad = pickDefaultSquadForTeam(state.homeTeam.id, 5, localUserProfile);
       updateMultiplayerUi();
       syncTeamSelectionToUi();
       return;
     }
 
+    const preservedFormat = state.multiplayer.matchFormat || '1v1';
+    const preferredJoinSide = state.multiplayer.role || 'away';
     detachMultiplayerRoom();
+    state.multiplayer.matchFormat = preservedFormat;
 
     try {
       if (mode === 'host') {
@@ -1018,16 +1252,28 @@ export function startErcRugby(bridge, autoStart = false) {
         }
         state.multiplayer.mode = 'host';
         state.multiplayer.role = 'home';
+        state.multiplayer.myLaneIdx = 2;
         state.multiplayer.roomCode = code;
         if (codeInput) codeInput.value = code;
+
+        const initHomeSlots = [null, null, { id: localPlayerId, name: localPlayerName }, null, null];
+        const initAwaySlots = [null, null, null, null, null];
+        state.multiplayer.homeSlots = initHomeSlots;
+        state.multiplayer.awaySlots = initAwaySlots;
+        syncSquadNamesWithSlots();
 
         const roomRef = getRugbyRoomRef(code);
         await window.firebaseSet(roomRef, {
           roomCode: code,
+          matchFormat: state.multiplayer.matchFormat,
           hostId: localPlayerId,
           hostName: localPlayerName,
           homeTeamId: state.homeTeam.id,
           awayTeamId: state.awayTeam.id,
+          homeSquad: state.homeSquad,
+          awaySquad: state.awaySquad,
+          homeSlots: initHomeSlots,
+          awaySlots: initAwaySlots,
           guestJoined: false,
           started: false,
           guestInput: null,
@@ -1045,6 +1291,14 @@ export function startErcRugby(bridge, autoStart = false) {
             const justLinked = !state.multiplayer.guestJoined && Boolean(val.guestJoined);
             state.multiplayer.connected = true;
             state.multiplayer.guestJoined = Boolean(val.guestJoined);
+            if (Array.isArray(val.homeSlots) && val.homeSlots.length === 5) {
+              state.multiplayer.homeSlots = val.homeSlots;
+            }
+            if (Array.isArray(val.awaySlots) && val.awaySlots.length === 5) {
+              state.multiplayer.awaySlots = val.awaySlots;
+            }
+            syncSquadNamesWithSlots();
+
             if (justLinked) {
               const guestLabel = val.guestName ? val.guestName : 'Player 2';
               addCallout(`🟢 LINKED WITH ${String(guestLabel).toUpperCase()}!`, 0.5, 0.35, '#34d399');
@@ -1078,6 +1332,10 @@ export function startErcRugby(bridge, autoStart = false) {
         }
 
         const roomRef = getRugbyRoomRef(rawCode);
+        let assignedSide = preferredJoinSide;
+        let assignedLane = 2;
+        let updatedHomeSlots = [null, null, null, null, null];
+        let updatedAwaySlots = [null, null, null, null, null];
 
         if (window.firebaseGet) {
           const checkSnap = await window.firebaseGet(roomRef);
@@ -1088,22 +1346,76 @@ export function startErcRugby(bridge, autoStart = false) {
             }
             return;
           }
+          state.multiplayer.matchFormat = existing.matchFormat || state.multiplayer.matchFormat;
           if (existing.homeTeamId) {
             state.homeTeam = TEAMS.find((t) => t.id === existing.homeTeamId) || state.homeTeam;
             if (state.awayTeam.id === state.homeTeam.id) {
               state.awayTeam = TEAMS.find((t) => t.id !== state.homeTeam.id) || TEAMS[1];
             }
           }
+          if (Array.isArray(existing.homeSquad) && existing.homeSquad.length === 5) {
+            state.homeSquad = existing.homeSquad;
+          }
+          if (Array.isArray(existing.awaySquad) && existing.awaySquad.length === 5) {
+            state.awaySquad = existing.awaySquad;
+          }
+
+          updatedHomeSlots = Array.isArray(existing.homeSlots) && existing.homeSlots.length === 5
+            ? [...existing.homeSlots]
+            : [null, null, null, null, null];
+          updatedAwaySlots = Array.isArray(existing.awaySlots) && existing.awaySlots.length === 5
+            ? [...existing.awaySlots]
+            : [null, null, null, null, null];
+
+          const playerRecord = { id: localPlayerId, name: localPlayerName };
+
+          if (state.multiplayer.matchFormat === '5v5') {
+            if (assignedSide === 'home') {
+              const res = claimFirstOpenSlot(updatedHomeSlots, playerRecord);
+              if (res.laneIdx !== -1) {
+                updatedHomeSlots = res.slots;
+                assignedLane = res.laneIdx;
+              } else {
+                const fallback = claimFirstOpenSlot(updatedAwaySlots, playerRecord);
+                updatedAwaySlots = fallback.slots;
+                assignedSide = 'away';
+                assignedLane = fallback.laneIdx !== -1 ? fallback.laneIdx : 2;
+              }
+            } else {
+              const res = claimFirstOpenSlot(updatedAwaySlots, playerRecord);
+              if (res.laneIdx !== -1) {
+                updatedAwaySlots = res.slots;
+                assignedLane = res.laneIdx;
+              } else {
+                const fallback = claimFirstOpenSlot(updatedHomeSlots, playerRecord);
+                updatedHomeSlots = fallback.slots;
+                assignedSide = 'home';
+                assignedLane = fallback.laneIdx !== -1 ? fallback.laneIdx : 2;
+              }
+            }
+          } else {
+            assignedSide = 'away';
+            assignedLane = 2;
+            updatedAwaySlots[2] = playerRecord;
+          }
         }
 
         state.multiplayer.mode = 'join';
-        state.multiplayer.role = 'away';
+        state.multiplayer.role = assignedSide;
+        state.multiplayer.myLaneIdx = assignedLane;
+        state.multiplayer.homeSlots = updatedHomeSlots;
+        state.multiplayer.awaySlots = updatedAwaySlots;
         state.multiplayer.roomCode = rawCode;
+        syncSquadNamesWithSlots();
 
         await writeRoomPatch(rawCode, {
           guestJoined: true,
           guestId: localPlayerId,
           guestName: localPlayerName,
+          homeSlots: updatedHomeSlots,
+          awaySlots: updatedAwaySlots,
+          homeSquad: state.homeSquad,
+          awaySquad: state.awaySquad,
           awayTeamId: state.awayTeam.id,
           updatedAt: Date.now()
         });
@@ -1118,6 +1430,13 @@ export function startErcRugby(bridge, autoStart = false) {
             }
             state.multiplayer.connected = true;
             state.multiplayer.hostStarted = Boolean(val.started);
+            if (val.matchFormat) state.multiplayer.matchFormat = val.matchFormat;
+            if (Array.isArray(val.homeSlots) && val.homeSlots.length === 5) {
+              state.multiplayer.homeSlots = val.homeSlots;
+            }
+            if (Array.isArray(val.awaySlots) && val.awaySlots.length === 5) {
+              state.multiplayer.awaySlots = val.awaySlots;
+            }
             if (val.homeTeamId) {
               state.homeTeam = TEAMS.find((t) => t.id === val.homeTeamId) || state.homeTeam;
               if (state.awayTeam.id === state.homeTeam.id) {
@@ -1318,6 +1637,7 @@ export function startErcRugby(bridge, autoStart = false) {
     }
 
     if (state.possession !== 'home' || state.kick3D.active || state.kickBall.active || state.passState.active) return;
+    if (is5v5Mode() && state.carrierIndex !== state.multiplayer.myLaneIdx) return;
     if (state.playState === 'retreating') {
       const c = state.homePlayers[state.carrierIndex];
       if (c) addCallout('WAIT FOR DEFENSE TO GET ONSIDE!', c.x, c.y - 0.04, '#fcd34d');
@@ -1453,6 +1773,7 @@ export function startErcRugby(bridge, autoStart = false) {
   }
 
   function armDefenderReactionWindow(carrierObj, reasonPrefix = '') {
+    if (is5v5Mode()) return;
     const laneIdx = getNearestLaneToX(carrierObj.x);
     const closestDef = getClosestDefenderIdxToCarrier();
     state.defSwitchChallenge.active = true;
@@ -1554,9 +1875,10 @@ export function startErcRugby(bridge, autoStart = false) {
     const isAwayView = state.multiplayer.role === 'away';
     const hasAttack = isAwayView ? state.possession === 'away' : state.possession === 'home';
     const posEl = containerEl.querySelector('#erc-hud-possession');
+    const slotTag = is5v5Mode() ? ` • YOU: ${LANE_NOTES[state.multiplayer.myLaneIdx]}` : '';
     posEl.textContent = hasAttack
-      ? `ATTACK • T ${state.tackleCount}/${state.maxTackles - 1}`
-      : `DEFENSE • T ${state.tackleCount}/${state.maxTackles - 1}`;
+      ? `ATTACK • T ${state.tackleCount}/${state.maxTackles - 1}${slotTag}`
+      : `DEFENSE • T ${state.tackleCount}/${state.maxTackles - 1}${slotTag}`;
     posEl.style.color = hasAttack ? '#fde047' : '#fda4af';
 
     const mins = Math.floor(Math.max(0, state.matchTime) / 60);
@@ -1737,8 +2059,8 @@ export function startErcRugby(bridge, autoStart = false) {
     state.aiWeaveTimer = 1.0 + Math.random() * 0.8;
     state.aiLastTrackedLane = carrierIdx;
     state.playState = 'waitingForPlay';
-    state.aiPlayTimer = 0.65;
-    state.aiPassCooldown = 1.15 + Math.random() * 0.65;
+    state.aiPlayTimer = 0.55;
+    state.aiPassCooldown = 0.95 + Math.random() * 0.55;
     state.aiLastPassFrom = -1;
 
     const attackDir = possession === 'home' ? -1 : 1;
@@ -1805,56 +2127,86 @@ export function startErcRugby(bridge, autoStart = false) {
     rollDefenderPhaseQuirks();
   }
 
-  function tryTriggerAiPass(forceDummyHalfPass = false) {
-    if (state.multiplayer.mode === 'host' && state.multiplayer.guestJoined) return false;
-    if (state.possession !== 'away' || state.passState.active || state.kickBall.active || state.kick3D.active) return false;
+  function tryTriggerAiPassForSide(side, forceDummyHalfPass = false) {
+    if (state.possession !== side || state.passState.active || state.kickBall.active || state.kick3D.active) {
+      return false;
+    }
     const fromIdx = state.carrierIndex;
-    const passer = state.awayPlayers[fromIdx];
+    if (isSlotHuman(side, fromIdx)) return false;
+
+    const myRoster = side === 'home' ? state.homePlayers : state.awayPlayers;
+    const oppRoster = side === 'home' ? state.awayPlayers : state.homePlayers;
+    const passer = myRoster[fromIdx];
     if (!passer) return false;
 
-    const candidates = [0, 1, 2, 3, 4].filter((idx) => {
+    const humanTeammates = getHumanLaneIndices(side).filter((idx) => idx !== fromIdx);
+    const allCandidates = [0, 1, 2, 3, 4].filter((idx) => {
       if (idx === fromIdx) return false;
-      const laneDist = Math.abs(idx - fromIdx);
-      if (laneDist > 2) return false;
-      if (!forceDummyHalfPass && idx === state.aiLastPassFrom && Math.random() < 0.65) return false;
-      return state.awayPlayers[idx].y >= passer.y - 0.035;
+      const isOnside = side === 'home'
+        ? myRoster[idx].y >= passer.y - 0.015
+        : myRoster[idx].y >= passer.y - 0.035;
+      return isOnside;
     });
+
+    // Prioritize passing to real human players when available
+    const preferredPool = humanTeammates.filter((idx) => allCandidates.includes(idx));
+    const candidates = preferredPool.length > 0
+      ? preferredPool
+      : allCandidates.filter((idx) => {
+          if (Math.abs(idx - fromIdx) > 2) return false;
+          if (!forceDummyHalfPass && idx === state.aiLastPassFrom && Math.random() < 0.65) return false;
+          return true;
+        });
 
     if (candidates.length === 0) return false;
 
     let bestIdx = candidates[0];
     let bestScore = -Infinity;
     for (const idx of candidates) {
-      const rec = state.awayPlayers[idx];
+      const rec = myRoster[idx];
       let minDefDist = Infinity;
-      for (const def of state.homePlayers) {
+      for (const def of oppRoster) {
         const d = Math.hypot(def.x - rec.x, (def.y - rec.y) * 1.15);
         if (d < minDefDist) minDefDist = d;
       }
-      const score = minDefDist - (Math.abs(idx - fromIdx) === 2 ? 0.02 : 0) + (Math.random() - 0.5) * 0.05;
-      if (score > bestScore) { bestScore = score; bestIdx = idx; }
+      const humanBonus = isSlotHuman(side, idx) ? 0.55 : 0;
+      const score = minDefDist + humanBonus + (Math.random() - 0.5) * 0.04;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = idx;
+      }
     }
 
-    const receiver = state.awayPlayers[bestIdx];
+    const receiver = myRoster[bestIdx];
     const laneDist = Math.abs(bestIdx - fromIdx);
+    const thrownForward = side === 'home' && receiver.y < passer.y - 0.006;
+    if (thrownForward) return false;
 
     playPassSound();
     state.aiLastPassFrom = fromIdx;
     state.passState.active = true;
     state.passState.fromIdx = fromIdx;
     state.passState.toIdx = bestIdx;
-    state.passState.startX = passer.x; state.passState.startY = passer.y;
-    state.passState.x = passer.x; state.passState.y = passer.y;
+    state.passState.startX = passer.x;
+    state.passState.startY = passer.y;
+    state.passState.x = passer.x;
+    state.passState.y = passer.y;
     state.passState.progress = 0;
     state.passState.elapsed = 0;
-    state.passState.duration = 0.16 + laneDist * 0.06;
+    state.passState.duration = 0.15 + laneDist * 0.05;
     state.passState.isForwardPass = false;
 
+    const recName = getSquadPlayerName(
+      side === 'home' ? state.homeTeam : state.awayTeam,
+      side === 'home' ? state.homeSquad : state.awaySquad,
+      bestIdx,
+      LANE_NOTES[bestIdx]
+    );
     addCallout(
-      `PASS ${LANE_NOTES[fromIdx]} → ${LANE_NOTES[bestIdx]}!`,
+      `PASS → ${recName.toUpperCase()} (${LANE_NOTES[bestIdx]})!`,
       (passer.x + receiver.x) * 0.5,
       Math.max(0.16, Math.min(passer.y, receiver.y) - 0.025),
-      '#fda4af'
+      side === 'home' ? '#67e8f9' : '#fda4af'
     );
     return true;
   }
@@ -1927,8 +2279,7 @@ export function startErcRugby(bridge, autoStart = false) {
     if (state.playState === 'waitingForPlay') {
       state.playState = 'running';
       assignAiDefenderChasers();
-      const p2HumanActive = state.multiplayer.mode === 'host' && state.multiplayer.guestJoined;
-      if (state.possession === 'away' && !p2HumanActive && state.awayPlayers[state.carrierIndex]) {
+      if (state.possession === 'away' && !isSlotHuman('away', state.carrierIndex) && state.awayPlayers[state.carrierIndex]) {
         armDefenderReactionWindow(state.awayPlayers[state.carrierIndex], 'PLAY ON!');
       }
     }
@@ -1958,6 +2309,14 @@ export function startErcRugby(bridge, autoStart = false) {
     if (state.playState === 'kickoff3D') return;
 
     if (state.possession === 'away') {
+      if (is5v5Mode()) {
+        const myDef = state.homePlayers[state.multiplayer.myLaneIdx];
+        if (myDef) {
+          myDef.pursuitTimer = 0.85;
+          addCallout(`${LANE_NOTES[state.multiplayer.myLaneIdx]} CHARGES AT BALL!`, myDef.x, myDef.y + 0.05, '#4ade80');
+        }
+        return;
+      }
       state.selectedDefenderIdx = targetIdx;
       const def = state.homePlayers[targetIdx];
       if (def) {
@@ -1979,6 +2338,11 @@ export function startErcRugby(bridge, autoStart = false) {
       return;
     }
     if (state.passState.active || state.kickBall.active || state.kick3D.active) return;
+
+    // In 5v5, only the active human carrier can initiate a pass
+    if (is5v5Mode() && state.carrierIndex !== state.multiplayer.myLaneIdx) {
+      return;
+    }
 
     const fromIdx = state.carrierIndex;
     const passer = state.homePlayers[fromIdx];
@@ -2152,12 +2516,16 @@ export function startErcRugby(bridge, autoStart = false) {
     if (state.playState === 'tryCelebration') return;
 
     if (boundAction === 'moveLeft') {
-      if (state.possession === 'home' && state.playState !== 'kickoff3D') releasePlayTheBall();
+      if (state.possession === 'home' && state.playState !== 'kickoff3D') {
+        if (!is5v5Mode() || state.carrierIndex === state.multiplayer.myLaneIdx) releasePlayTheBall();
+      }
       state.moveInput.leftHeld = true; state.moveInput.leftTapTimer = 0.22; state.moveInput.rightTapTimer = 0;
       return;
     }
     if (boundAction === 'moveRight') {
-      if (state.possession === 'home' && state.playState !== 'kickoff3D') releasePlayTheBall();
+      if (state.possession === 'home' && state.playState !== 'kickoff3D') {
+        if (!is5v5Mode() || state.carrierIndex === state.multiplayer.myLaneIdx) releasePlayTheBall();
+      }
       state.moveInput.rightHeld = true; state.moveInput.rightTapTimer = 0.22; state.moveInput.leftTapTimer = 0;
       return;
     }
@@ -2264,6 +2632,7 @@ export function startErcRugby(bridge, autoStart = false) {
     if (state.multiplayer.mode === 'host' && state.awayTeam.id === state.homeTeam.id) {
       state.awayTeam = TEAMS.find((t) => t.id !== state.homeTeam.id) || TEAMS[1];
     }
+    syncSquadNamesWithSlots();
     state.homeScore = 0;
     state.awayScore = 0;
     state.matchTime = 120;
@@ -2272,8 +2641,11 @@ export function startErcRugby(bridge, autoStart = false) {
       try {
         await writeRoomPatch(state.multiplayer.roomCode, {
           started: true,
+          matchFormat: state.multiplayer.matchFormat,
           homeTeamId: state.homeTeam.id,
-          awayTeamId: state.awayTeam.id
+          awayTeamId: state.awayTeam.id,
+          homeSquad: state.homeSquad,
+          awaySquad: state.awaySquad
         });
       } catch (e) {
         console.warn('[Scrum & Bass] Failed to mark room started:', e);
@@ -2353,7 +2725,7 @@ export function startErcRugby(bridge, autoStart = false) {
         if (k3.kind !== 'kickoff' && !k3.hasReceivedNoteOff && k3.aimElapsed >= 0.55) {
           release3DKickStrike();
         }
-      } else if (state.multiplayer.mode === 'host' && state.multiplayer.guestJoined) {
+      } else if (state.multiplayer.mode === 'host' && (state.multiplayer.guestJoined || is5v5Mode())) {
         if (userSteerX !== 0) {
           k3.aimCurve = Math.max(-1, Math.min(1, k3.aimCurve - userSteerX * 1.45 * dt));
         }
@@ -2473,8 +2845,7 @@ export function startErcRugby(bridge, autoStart = false) {
         setupSetOfSix(nextPos, k3.y, bestIdx, true);
         state.playState = 'running';
         assignAiDefenderChasers();
-        const p2HumanActive = state.multiplayer.mode === 'host' && state.multiplayer.guestJoined;
-        if (nextPos === 'away' && !p2HumanActive && state.awayPlayers[bestIdx]) {
+        if (nextPos === 'away' && !isSlotHuman('away', bestIdx) && state.awayPlayers[bestIdx]) {
           armDefenderReactionWindow(state.awayPlayers[bestIdx], wasKickoff ? 'KICKOFF RETURN!' : 'FIELDED!');
         } else {
           addCallout(wasKickoff ? 'KICKOFF RECEIVED! RUN & PASS!' : 'KICK FIELDED! NEW SET!', k3.x, Math.max(0.16, k3.y - 0.05), '#4ade80');
@@ -2512,6 +2883,10 @@ export function startErcRugby(bridge, autoStart = false) {
       if (hp.missedTackleTimer > 0) hp.missedTackleTimer = Math.max(0, hp.missedTackleTimer - dt);
       if (hp.pursuitTimer > 0) hp.pursuitTimer = Math.max(0, hp.pursuitTimer - dt);
     }
+    for (const ap of state.awayPlayers) {
+      if (ap.missedTackleTimer > 0) ap.missedTackleTimer = Math.max(0, ap.missedTackleTimer - dt);
+      if (ap.pursuitTimer > 0) ap.pursuitTimer = Math.max(0, ap.pursuitTimer - dt);
+    }
 
     for (let i = state.callouts.length - 1; i >= 0; i--) {
       state.callouts[i].life -= dt * 1.05;
@@ -2537,7 +2912,8 @@ export function startErcRugby(bridge, autoStart = false) {
 
     if (state.playState === 'conversionKick' && state.conversion.active) {
       const conv = state.conversion;
-      const p2HumanActive = state.multiplayer.mode === 'host' && state.multiplayer.guestJoined;
+      const kickingSide = conv.isHomeKick ? 'home' : 'away';
+      const kickingSideHasHuman = getHumanLaneIndices(kickingSide).length > 0 || (kickingSide === 'away' && state.multiplayer.guestJoined);
       let aimSteer = 0;
       if (state.moveInput.leftHeld || state.moveInput.leftTapTimer > 0) aimSteer -= 1;
       if (state.moveInput.rightHeld || state.moveInput.rightTapTimer > 0) aimSteer += 1;
@@ -2550,7 +2926,7 @@ export function startErcRugby(bridge, autoStart = false) {
         if (conv.sliderPos >= 1) { conv.sliderPos = 1; conv.sliderDir = -1; }
         else if (conv.sliderPos <= -1) { conv.sliderPos = -1; conv.sliderDir = 1; }
 
-        if (!conv.isHomeKick && !p2HumanActive && Math.abs(conv.sliderPos) < 0.14 && Math.random() < dt * 9) {
+        if (!kickingSideHasHuman && Math.abs(conv.sliderPos) < 0.14 && Math.random() < dt * 9) {
           conv.aimOffset = -conv.teeX * 0.45;
           submitConversionStrike();
         }
@@ -2599,9 +2975,10 @@ export function startErcRugby(bridge, autoStart = false) {
       return;
     }
 
-    const attackers = state.possession === 'home' ? state.homePlayers : state.awayPlayers;
-    const defenders = state.possession === 'home' ? state.awayPlayers : state.homePlayers;
-    const attackDir = state.possession === 'home' ? -1 : 1;
+    const activeSide = state.possession;
+    const attackers = activeSide === 'home' ? state.homePlayers : state.awayPlayers;
+    const defenders = activeSide === 'home' ? state.awayPlayers : state.homePlayers;
+    const attackDir = activeSide === 'home' ? -1 : 1;
     const carrier = attackers[state.carrierIndex];
     const p2HumanActive = state.multiplayer.mode === 'host' && state.multiplayer.guestJoined;
 
@@ -2641,9 +3018,9 @@ export function startErcRugby(bridge, autoStart = false) {
 
       if (state.tacklePause.timer >= state.tacklePause.retreatDuration && allOnside) {
         for (let i = 0; i < 5; i++) { defenders[i].x = LANES[i]; defenders[i].y = targetOnsideY; }
-        state.playState = 'waitingForPlay'; state.aiPlayTimer = 0.65; state.aiPassCooldown = 1.15; state.aiLastPassFrom = -1;
+        state.playState = 'waitingForPlay'; state.aiPlayTimer = 0.55; state.aiPassCooldown = 1.05; state.aiLastPassFrom = -1;
         addCallout(
-          state.possession === 'home' ? 'ONSIDE! PASS (C–G), KICK, OR RUN' : 'DEFENSE SET! SWITCH WITH C–G',
+          activeSide === 'home' ? 'ONSIDE! PASS (C–G), KICK, OR RUN' : 'DEFENSE SET! SWITCH WITH C–G',
           carrier.x, Math.min(0.85, Math.max(0.16, carrier.y - 0.04)), '#fde047'
         );
       }
@@ -2665,17 +3042,19 @@ export function startErcRugby(bridge, autoStart = false) {
         }
       }
 
-      if (state.possession === 'away' && userSteerX !== 0) {
-        const selDef = state.homePlayers[state.selectedDefenderIdx];
-        selDef.x = Math.min(0.94, Math.max(0.06, selDef.x + userSteerX * 0.26 * dt));
+      if (activeSide === 'away' && userSteerX !== 0) {
+        const selDef = state.homePlayers[is5v5Mode() ? state.multiplayer.myLaneIdx : state.selectedDefenderIdx];
+        if (selDef) selDef.x = Math.min(0.94, Math.max(0.06, selDef.x + userSteerX * 0.26 * dt));
       }
 
-      if (state.possession === 'away' && !p2HumanActive) {
+      // If the ball-carrier is a CPU slot (on either Home or Away in 5v5, or Away in solo), auto-start and pass to human teammates!
+      if (!isSlotHuman(activeSide, state.carrierIndex)) {
         state.aiPlayTimer -= dt;
         if (state.aiPlayTimer <= 0) {
           releasePlayTheBall();
-          if (Math.random() < 0.45) {
-            tryTriggerAiPass(true);
+          const hasHumanTeammates = getHumanLaneIndices(activeSide).length > 0;
+          if (hasHumanTeammates || Math.random() < 0.45) {
+            tryTriggerAiPassForSide(activeSide, true);
             state.aiPassCooldown = 1.15 + Math.random() * 0.65;
           } else {
             state.aiPassCooldown = 1.1 + Math.random() * 0.6;
@@ -2707,7 +3086,7 @@ export function startErcRugby(bridge, autoStart = false) {
           state.passState.active = false;
           state.passState.progress = 0;
           state.passState.elapsed = 0;
-          const landedForward = state.possession === 'home' && (state.passState.isForwardPass || receiver.y < state.passState.startY - 0.008);
+          const landedForward = activeSide === 'home' && (state.passState.isForwardPass || receiver.y < state.passState.startY - 0.008);
 
           if (landedForward) {
             playErrorClackSound();
@@ -2718,10 +3097,10 @@ export function startErcRugby(bridge, autoStart = false) {
           }
 
           state.carrierIndex = state.passState.toIdx;
-          if (state.possession === 'home' && bridgeRef && bridgeRef.getState().gameStats) bridgeRef.getState().gameStats.perfect += 1;
-          attackers.forEach((att, idx) => rollSupportAlignment(att, idx, state.carrierIndex, state.possession === 'home'));
+          if (activeSide === 'home' && bridgeRef && bridgeRef.getState().gameStats) bridgeRef.getState().gameStats.perfect += 1;
+          attackers.forEach((att, idx) => rollSupportAlignment(att, idx, state.carrierIndex, activeSide === 'home'));
 
-          if (state.possession === 'away' && !p2HumanActive) {
+          if (activeSide === 'away' && !isSlotHuman('away', state.carrierIndex)) {
             armDefenderReactionWindow(attackers[state.carrierIndex], 'CAUGHT!');
           }
         }
@@ -2729,48 +3108,55 @@ export function startErcRugby(bridge, autoStart = false) {
     }
 
     const activeCarrier = attackers[state.carrierIndex];
+    const carrierIsHuman = isSlotHuman(activeSide, state.carrierIndex);
+    const carrierSteerX = getSteerForPlayerSlot(activeSide, state.carrierIndex, userSteerX);
 
-    if (state.possession === 'home') {
-      const baseUpSpeed = state.passState.active ? -0.10 : -0.15;
-      activeCarrier.vy += (baseUpSpeed - activeCarrier.vy) * Math.min(1, dt * 11);
-      activeCarrier.y += activeCarrier.vy * dt;
+    if (carrierIsHuman) {
+      if (activeSide === 'home') {
+        const baseUpSpeed = state.passState.active ? -0.10 : -0.15;
+        activeCarrier.vy += (baseUpSpeed - activeCarrier.vy) * Math.min(1, dt * 11);
+        activeCarrier.y += activeCarrier.vy * dt;
 
-      if (userSteerX !== 0) {
-        activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x + userSteerX * 0.30 * dt));
-      }
-    } else if (p2HumanActive) {
-      const p2DownSpeed = state.passState.active ? 0.065 : 0.125;
-      activeCarrier.y = Math.min(0.90, activeCarrier.y + p2DownSpeed * dt);
-      if (userSteerX !== 0) {
-        activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x - userSteerX * 0.25 * dt));
+        if (carrierSteerX !== 0) {
+          activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x + carrierSteerX * 0.30 * dt));
+        }
+      } else {
+        const p2DownSpeed = state.passState.active ? 0.065 : 0.13;
+        activeCarrier.y = Math.min(0.90, activeCarrier.y + p2DownSpeed * dt);
+        if (carrierSteerX !== 0) {
+          activeCarrier.x = Math.min(0.93, Math.max(0.07, activeCarrier.x - carrierSteerX * 0.27 * dt));
+        }
       }
     } else {
+      // CPU ball-carrier automates run & passes to real human players on its squad!
       state.aiPassCooldown -= dt;
       if (!state.passState.active) {
         let nearestDefDist = Infinity;
-        for (const def of state.homePlayers) {
+        for (const def of defenders) {
           const d = Math.hypot(def.x - activeCarrier.x, def.y - activeCarrier.y);
           if (d < nearestDefDist) nearestDefDist = d;
         }
-        const underTacklePressure = nearestDefDist < 0.11;
+        const underTacklePressure = nearestDefDist < 0.115;
+        const humanOnTeam = getHumanLaneIndices(activeSide).length > 0;
         const scheduledShiftReady = state.aiPassCooldown <= 0;
 
-        if ((underTacklePressure && Math.random() < dt * 4.5) || (scheduledShiftReady && Math.random() < 0.72)) {
-          const passed = tryTriggerAiPass(false);
-          state.aiPassCooldown = passed ? (1.25 + Math.random() * 0.75) : (0.75 + Math.random() * 0.5);
+        if ((humanOnTeam && state.aiPassCooldown <= 0.45) || (underTacklePressure && Math.random() < dt * 4.5) || (scheduledShiftReady && Math.random() < 0.72)) {
+          const passed = tryTriggerAiPassForSide(activeSide, false);
+          state.aiPassCooldown = passed ? (1.2 + Math.random() * 0.7) : (0.7 + Math.random() * 0.45);
         } else if (scheduledShiftReady) {
-          state.aiPassCooldown = 0.85 + Math.random() * 0.55;
+          state.aiPassCooldown = 0.8 + Math.random() * 0.5;
         }
       }
 
-      const breakSpeedMult = state.defSwitchChallenge.failedBreak ? 1.25 : 1.0;
-      const aiDownSpeed = (state.passState.active ? 0.05 : 0.096) * breakSpeedMult;
-      activeCarrier.y += aiDownSpeed * dt;
+      const breakSpeedMult = activeSide === 'away' && state.defSwitchChallenge.failedBreak ? 1.25 : 1.0;
+      const runDir = activeSide === 'home' ? -1 : 1;
+      const aiRunSpeed = (state.passState.active ? 0.052 : 0.10) * breakSpeedMult;
+      activeCarrier.y += runDir * aiRunSpeed * dt;
 
       state.aiWeaveTimer -= dt;
       if (state.aiWeaveTimer <= 0) {
         state.aiWeaveTimer = 1.0 + Math.random() * 0.8;
-        const selDef = state.homePlayers[state.selectedDefenderIdx];
+        const selDef = defenders[state.selectedDefenderIdx];
         if (selDef && Math.abs(selDef.x - activeCarrier.x) < 0.16) {
           state.aiWeaveDir = activeCarrier.x < selDef.x ? -1 : 1;
         } else {
@@ -2781,16 +3167,18 @@ export function startErcRugby(bridge, autoStart = false) {
       if (activeCarrier.x <= 0.09) state.aiWeaveDir = 1;
       else if (activeCarrier.x >= 0.91) state.aiWeaveDir = -1;
 
-      const weaveSpeed = state.defSwitchChallenge.failedBreak ? 0.155 : 0.108;
+      const weaveSpeed = activeSide === 'away' && state.defSwitchChallenge.failedBreak ? 0.155 : 0.108;
       activeCarrier.x = Math.min(0.91, Math.max(0.09, activeCarrier.x + state.aiWeaveDir * weaveSpeed * dt));
 
-      const curLane = getNearestLaneToX(activeCarrier.x);
-      if (!state.passState.active && !state.defSwitchChallenge.active && curLane !== state.aiLastTrackedLane) {
-        armDefenderReactionWindow(activeCarrier, '');
+      if (activeSide === 'away' && !is5v5Mode()) {
+        const curLane = getNearestLaneToX(activeCarrier.x);
+        if (!state.passState.active && !state.defSwitchChallenge.active && curLane !== state.aiLastTrackedLane) {
+          armDefenderReactionWindow(activeCarrier, '');
+        }
       }
     }
 
-    if (state.possession === 'away' && !p2HumanActive && state.defSwitchChallenge.active) {
+    if (activeSide === 'away' && !p2HumanActive && !is5v5Mode() && state.defSwitchChallenge.active) {
       state.defSwitchChallenge.timer += dt;
       const idealDefIdx = getClosestDefenderIdxToCarrier();
       if (state.selectedDefenderIdx === idealDefIdx) {
@@ -2819,9 +3207,14 @@ export function startErcRugby(bridge, autoStart = false) {
       const att = attackers[i];
       att.nextRollTimer -= dt;
       if (att.nextRollTimer <= 0 && !state.passState.active && !state.kickBall.active) {
-        rollSupportAlignment(att, i, state.carrierIndex, state.possession === 'home');
+        rollSupportAlignment(att, i, state.carrierIndex, activeSide === 'home');
       }
-      if (state.possession === 'home' && state.kickBall.active) {
+
+      const supportHumanSteer = is5v5Mode() && isSlotHuman(activeSide, i)
+        ? getSteerForPlayerSlot(activeSide, i, userSteerX)
+        : 0;
+
+      if (activeSide === 'home' && state.kickBall.active) {
         if (!att.offsideOnKick) {
           att.y = Math.max(0.13, att.y - 0.13 * dt);
         } else if (activeCarrier.y <= att.y) {
@@ -2833,14 +3226,20 @@ export function startErcRugby(bridge, autoStart = false) {
         const dy = desired.y - att.y;
         const dist = Math.hypot(dx, dy);
         if (dist > 0.002) {
-          att.x += (dx / dist) * Math.min(dist, 0.24 * dt);
+          if (supportHumanSteer === 0) {
+            att.x += (dx / dist) * Math.min(dist, 0.24 * dt);
+          }
           att.y += (dy / dist) * Math.min(dist, 0.24 * dt);
+        }
+        if (supportHumanSteer !== 0) {
+          const sign = activeSide === 'home' ? 1 : -1;
+          att.x = Math.min(0.93, Math.max(0.07, att.x + sign * supportHumanSteer * 0.26 * dt));
         }
       }
     }
 
     if (!state.passState.active && !state.kickBall.active) {
-      if (state.possession === 'home' && activeCarrier.y <= 0.135) {
+      if (activeSide === 'home' && activeCarrier.y <= 0.135) {
         state.homeScore += 4;
         if (bridgeRef && bridgeRef.getState().gameStats) bridgeRef.getState().gameStats.perfect += 4;
         if (bridgeRef && bridgeRef.spawnConfetti) {
@@ -2854,9 +3253,9 @@ export function startErcRugby(bridge, autoStart = false) {
         pushHostSnapshot(true);
         return;
       }
-      if (state.possession === 'away' && activeCarrier.y >= 0.88) {
+      if (activeSide === 'away' && activeCarrier.y >= 0.88) {
         state.awayScore += 4;
-        if (!p2HumanActive) playErrorClackSound();
+        if (!p2HumanActive && !is5v5Mode()) playErrorClackSound();
         const awayScorerName = getSquadPlayerName(state.awayTeam, state.awaySquad, state.carrierIndex, LANE_NOTES[state.carrierIndex]);
         addCallout(`TRY BY ${awayScorerName.toUpperCase()}!`, activeCarrier.x, Math.min(0.84, activeCarrier.y + 0.04), '#fda4af');
         triggerTryCelebration('away', LANE_NOTES[state.carrierIndex], state.carrierIndex);
@@ -2866,7 +3265,8 @@ export function startErcRugby(bridge, autoStart = false) {
       }
     }
 
-    const paceMult = state.possession === 'home'
+    const defSide = activeSide === 'home' ? 'away' : 'home';
+    const paceMult = activeSide === 'home'
       ? Math.min(...defenders.map((d) => d.linePaceMult || 1))
       : 1;
     state.tacklePause.onsideY += -attackDir * 0.055 * paceMult * dt;
@@ -2874,19 +3274,28 @@ export function startErcRugby(bridge, autoStart = false) {
     for (let i = 0; i < 5; i++) {
       const d = defenders[i];
 
-      if (state.possession === 'away' && !p2HumanActive && d.missedTackleTimer > 0) {
+      if (activeSide === 'away' && !p2HumanActive && !is5v5Mode() && d.missedTackleTimer > 0) {
         d.y = Math.min(0.92, d.y + 0.14 * dt);
         continue;
       }
 
-      if (state.possession === 'away' && !p2HumanActive && d.pursuitTimer > 0) {
+      const defHumanSteer = is5v5Mode() && isSlotHuman(defSide, i)
+        ? getSteerForPlayerSlot(defSide, i, userSteerX)
+        : 0;
+
+      if (d.pursuitTimer > 0) {
         const toX = activeCarrier.x - d.x;
         const toY = activeCarrier.y - d.y;
         const dist = Math.max(0.001, Math.hypot(toX, toY));
         const chargeSpeed = 0.26;
         d.x = Math.min(0.94, Math.max(0.06, d.x + (toX / dist) * chargeSpeed * dt));
         d.y = Math.min(0.92, Math.max(0.12, d.y + (toY / dist) * chargeSpeed * dt));
-      } else if (state.possession === 'away' && i === state.selectedDefenderIdx) {
+      } else if (defHumanSteer !== 0) {
+        const sign = defSide === 'home' ? 1 : -1;
+        d.x = Math.min(0.94, Math.max(0.06, d.x + sign * defHumanSteer * 0.27 * dt));
+        const dy = state.tacklePause.onsideY - d.y;
+        if (Math.abs(dy) > 0.002) d.y += Math.sign(dy) * Math.min(Math.abs(dy), 0.16 * dt);
+      } else if (activeSide === 'away' && !is5v5Mode() && i === state.selectedDefenderIdx) {
         d.y = Math.max(0.12, d.y - 0.095 * dt);
         if (userSteerX !== 0) {
           d.x = Math.min(0.94, Math.max(0.06, d.x + userSteerX * 0.27 * dt));
@@ -2913,9 +3322,9 @@ export function startErcRugby(bridge, autoStart = false) {
 
       if (!state.passState.active && !state.kickBall.active) {
         const hitDist = Math.hypot(d.x - activeCarrier.x, d.y - activeCarrier.y);
-        const tackleRadius = state.possession === 'away' && d.pursuitTimer > 0 ? 0.042 : 0.033;
+        const tackleRadius = activeSide === 'away' && d.pursuitTimer > 0 ? 0.042 : 0.033;
         if (hitDist < tackleRadius) {
-          if (state.possession === 'away' && !p2HumanActive && state.defSwitchChallenge.active) {
+          if (activeSide === 'away' && !p2HumanActive && !is5v5Mode() && state.defSwitchChallenge.active) {
             const idealIdx = getClosestDefenderIdxToCarrier();
             if (state.selectedDefenderIdx !== idealIdx) {
               d.missedTackleTimer = 0.45;
@@ -2925,7 +3334,7 @@ export function startErcRugby(bridge, autoStart = false) {
               continue;
             }
           }
-          if (state.possession === 'home' && Math.random() < 0.20) {
+          if (activeSide === 'home' && Math.random() < 0.20) {
             d.missedTackleTimer = 0.65;
             d.y = Math.min(0.92, activeCarrier.y + 0.045);
             playErrorClackSound();
@@ -2947,36 +3356,52 @@ export function startErcRugby(bridge, autoStart = false) {
   teamSelectEl.addEventListener('change', async (e) => {
     const picked = TEAMS.find((t) => t.id === e.target.value) || TEAMS[0];
     if (state.multiplayer.mode === 'join') {
-      state.awayTeam = picked.id === state.homeTeam.id
-        ? (TEAMS.find((t) => t.id !== state.homeTeam.id) || TEAMS[1])
-        : picked;
-      state.awaySquad = pickDefaultSquadForTeam(state.awayTeam.id, 5);
+      if (state.multiplayer.role === 'away') {
+        state.awayTeam = picked.id === state.homeTeam.id
+          ? (TEAMS.find((t) => t.id !== state.homeTeam.id) || TEAMS[1])
+          : picked;
+        state.awaySquad = pickDefaultSquadForTeam(state.awayTeam.id, 5, localUserProfile);
+      } else {
+        state.homeTeam = picked;
+        state.homeSquad = pickDefaultSquadForTeam(state.homeTeam.id, 5, localUserProfile);
+      }
+      syncSquadNamesWithSlots();
       state.openSquadPickerSlot = null;
       syncTeamSelectionToUi();
-      await sendGuestInputToHost({ type: 'teamSelect', teamId: state.awayTeam.id });
+      await sendGuestInputToHost({
+        type: 'teamSelect',
+        side: state.multiplayer.role,
+        teamId: state.multiplayer.role === 'away' ? state.awayTeam.id : state.homeTeam.id
+      });
       if (state.multiplayer.connected && state.multiplayer.roomCode) {
         try {
-          await writeRoomPatch(state.multiplayer.roomCode, { awayTeamId: state.awayTeam.id });
+          const key = state.multiplayer.role === 'away' ? 'awayTeamId' : 'homeTeamId';
+          await writeRoomPatch(state.multiplayer.roomCode, {
+            [key]: state.multiplayer.role === 'away' ? state.awayTeam.id : state.homeTeam.id
+          });
         } catch (err) {
-          console.warn('[Scrum & Bass] Away team sync failed:', err);
+          console.warn('[Scrum & Bass] Team sync failed:', err);
         }
       }
       return;
     }
 
     state.homeTeam = picked;
-    state.homeSquad = pickDefaultSquadForTeam(state.homeTeam.id, 5);
+    state.homeSquad = pickDefaultSquadForTeam(state.homeTeam.id, 5, localUserProfile);
     if (state.multiplayer.mode === 'host' && state.awayTeam.id === state.homeTeam.id) {
       state.awayTeam = TEAMS.find((t) => t.id !== state.homeTeam.id) || TEAMS[1];
       state.awaySquad = pickDefaultSquadForTeam(state.awayTeam.id, 5);
     }
+    syncSquadNamesWithSlots();
     state.openSquadPickerSlot = null;
     syncTeamSelectionToUi();
     if (state.multiplayer.mode === 'host' && state.multiplayer.connected && state.multiplayer.roomCode) {
       try {
         await writeRoomPatch(state.multiplayer.roomCode, {
           homeTeamId: state.homeTeam.id,
-          awayTeamId: state.awayTeam.id
+          awayTeamId: state.awayTeam.id,
+          homeSquad: state.homeSquad,
+          awaySquad: state.awaySquad
         });
       } catch (err) {
         console.warn('[Scrum & Bass] Team sync failed:', err);
@@ -2986,7 +3411,33 @@ export function startErcRugby(bridge, autoStart = false) {
     }
   });
 
-  containerEl.querySelector('#erc-mp-solo-btn')?.addEventListener('click', () => linkMultiplayerRoom('solo'));
+  containerEl.querySelector('#erc-mp-solo-btn')?.addEventListener('click', () => {
+    state.multiplayer.matchFormat = '1v1';
+    linkMultiplayerRoom('solo');
+  });
+  containerEl.querySelector('#erc-mp-1v1-btn')?.addEventListener('click', () => {
+    state.multiplayer.matchFormat = '1v1';
+    if (state.multiplayer.mode === 'solo') state.multiplayer.mode = 'host';
+    updateMultiplayerUi();
+    syncTeamSelectionToUi();
+  });
+  containerEl.querySelector('#erc-mp-5v5-btn')?.addEventListener('click', () => {
+    state.multiplayer.matchFormat = '5v5';
+    if (state.multiplayer.mode === 'solo') state.multiplayer.mode = 'host';
+    updateMultiplayerUi();
+    syncTeamSelectionToUi();
+  });
+  containerEl.querySelector('#erc-side-home-btn')?.addEventListener('click', () => {
+    state.multiplayer.role = 'home';
+    updateMultiplayerUi();
+    syncTeamSelectionToUi();
+  });
+  containerEl.querySelector('#erc-side-away-btn')?.addEventListener('click', () => {
+    state.multiplayer.role = 'away';
+    updateMultiplayerUi();
+    syncTeamSelectionToUi();
+  });
+
   containerEl.querySelector('#erc-mp-host-btn')?.addEventListener('click', () => {
     const codeInput = containerEl.querySelector('#erc-mp-code-input');
     if (codeInput && !codeInput.value.trim()) {
@@ -2998,7 +3449,9 @@ export function startErcRugby(bridge, autoStart = false) {
 
   containerEl.querySelector('#erc-mp-join-btn')?.addEventListener('click', () => {
     state.multiplayer.mode = 'join';
-    state.multiplayer.role = 'away';
+    if (state.multiplayer.matchFormat !== '5v5') {
+      state.multiplayer.role = 'away';
+    }
     updateMultiplayerUi();
     syncTeamSelectionToUi();
     const codeInput = containerEl.querySelector('#erc-mp-code-input');
@@ -3160,4 +3613,3 @@ export function startErcRugby(bridge, autoStart = false) {
   }
   animFrameId = requestAnimationFrame(frame);
 }
-
