@@ -1,7 +1,8 @@
 // js/games/rugby/rugbyRosters.js
 // Auto-generated from 2026_NRL_All_Teams_Players_Game_Roster.csv
 // Holds full 2026 NRL team rosters so Scrum & Bass (ERC Rugby) can auto-pick 5 players
-// per lane (C, D, E, F, G) and let the user swap any player via "Change Player".
+// per lane (C, D, E, F, G), inject the logged-in student's name into any team, and let
+// players swap any slot via "Change Player".
 
 export const TEAM_ROSTERS = {
   "brisbane-broncos": [
@@ -4853,6 +4854,80 @@ export const TEAM_ROSTERS = {
       "squadTier": "Extended"
     }
   ],
+  "perth-bears": [
+    {
+      "id": "NRL26-0536",
+      "name": "Toby Sexton",
+      "positionCode": "HB",
+      "positions": "HB",
+      "positionFull": "Halfback",
+      "roleGroup": "Halves",
+      "squadTier": "Top 30"
+    },
+    {
+      "id": "NRL26-0537",
+      "name": "Liam Knight",
+      "positionCode": "PR",
+      "positions": "PR",
+      "positionFull": "Prop",
+      "roleGroup": "Forward",
+      "squadTier": "Top 30"
+    },
+    {
+      "id": "NRL26-0538",
+      "name": "Harry Newman",
+      "positionCode": "CE",
+      "positions": "CE",
+      "positionFull": "Centre",
+      "roleGroup": "Outside Back",
+      "squadTier": "Top 30"
+    },
+    {
+      "id": "NRL26-0539",
+      "name": "Josh Curran",
+      "positionCode": "SR",
+      "positions": "SR, LK",
+      "positionFull": "Second Row, Lock",
+      "roleGroup": "Forward",
+      "squadTier": "Top 30"
+    },
+    {
+      "id": "NRL26-0540",
+      "name": "Nick Cotric",
+      "positionCode": "WG",
+      "positions": "WG",
+      "positionFull": "Winger",
+      "roleGroup": "Outside Back",
+      "squadTier": "Top 30"
+    },
+    {
+      "id": "NRL26-0541",
+      "name": "Iszac Fa'asuamaleaui",
+      "positionCode": "PR",
+      "positions": "PR",
+      "positionFull": "Prop",
+      "roleGroup": "Forward",
+      "squadTier": "Top 30"
+    },
+    {
+      "id": "NRL26-0542",
+      "name": "Luke Smith",
+      "positionCode": "LK",
+      "positions": "LK",
+      "positionFull": "Lock",
+      "roleGroup": "Forward",
+      "squadTier": "Top 30"
+    },
+    {
+      "id": "NRL26-0543",
+      "name": "Emarly Bitungane",
+      "positionCode": "PR",
+      "positions": "PR",
+      "positionFull": "Prop",
+      "roleGroup": "Forward",
+      "squadTier": "Top 30"
+    }
+  ],
   "erc-wolfhounds": [
     {
       "id": "ERC-C",
@@ -4903,11 +4978,43 @@ export const TEAM_ROSTERS = {
 };
 
 /**
- * Picks 5 distinct players from a team's roster (preferring Top 30 / 2026 Squad and
- * balancing backs/halves/forwards across lanes C, D, E, F, G when available).
+ * Injects the logged-in student's real name into any NRL team roster so they can
+ * play as themselves on any club and swap into any lane (C–G).
  */
-export function pickDefaultSquadForTeam(teamId, count = 5) {
-  const pool = Array.isArray(TEAM_ROSTERS[teamId]) ? TEAM_ROSTERS[teamId] : [];
+export function injectLoginPlayerIntoRoster(teamId, loginName, loginId = 'LOCAL_ME') {
+  const cleanName = String(loginName || '').trim();
+  const basePool = Array.isArray(TEAM_ROSTERS[teamId]) ? [...TEAM_ROSTERS[teamId]] : [];
+  if (!cleanName || cleanName.toLowerCase() === 'player') {
+    return basePool;
+  }
+
+  const meEntry = {
+    id: `ME-${loginId}`,
+    name: `${cleanName} (You)`,
+    rawName: cleanName,
+    positionCode: 'HB',
+    positions: 'HB, FE, FB',
+    positionFull: 'Star Playmaker (You)',
+    roleGroup: 'Halves',
+    squadTier: 'Captain / You',
+    isLocalUser: true
+  };
+
+  const filtered = basePool.filter(
+    (p) => !p.isLocalUser && String(p.name || '').toLowerCase() !== cleanName.toLowerCase()
+  );
+  return [meEntry, ...filtered];
+}
+
+/**
+ * Picks 5 distinct players from a team's roster (preferring Top 30 / 2026 Squad,
+ * placing the logged-in student into Playmaker slot E when provided).
+ */
+export function pickDefaultSquadForTeam(teamId, count = 5, loginPlayerObj = null) {
+  const pool = loginPlayerObj && loginPlayerObj.name
+    ? injectLoginPlayerIntoRoster(teamId, loginPlayerObj.name, loginPlayerObj.id)
+    : (Array.isArray(TEAM_ROSTERS[teamId]) ? TEAM_ROSTERS[teamId] : []);
+
   if (pool.length === 0) {
     return Array.from({ length: count }, (_, idx) => ({
       id: `FALLBACK-${idx + 1}`,
@@ -4920,24 +5027,33 @@ export function pickDefaultSquadForTeam(teamId, count = 5) {
     }));
   }
 
-  // Sort top-30 first while keeping deterministic roster order within tiers
-  const ranked = [...pool].sort((a, b) => {
+  const meCandidate = pool.find((p) => p.isLocalUser);
+  const nonMePool = pool.filter((p) => !p.isLocalUser);
+
+  const ranked = [...nonMePool].sort((a, b) => {
     const aTop = /top\s*30/i.test(a.squadTier || '') ? 0 : 1;
     const bTop = /top\s*30/i.test(b.squadTier || '') ? 0 : 1;
     return aTop - bTop;
   });
 
   const preferredRoles = ['Outside Back', 'Halves', 'Halves', 'Forward', 'Forward'];
-  const picked = [];
+  const picked = new Array(count).fill(null);
   const usedIds = new Set();
 
+  // Put logged-in student in center playmaker lane E (index 2) by default
+  if (meCandidate && count >= 3) {
+    picked[2] = meCandidate;
+    usedIds.add(meCandidate.id);
+  }
+
   for (let slot = 0; slot < count; slot++) {
+    if (picked[slot]) continue;
     const targetRole = preferredRoles[slot % preferredRoles.length];
     const match = ranked.find(
       (p) => !usedIds.has(p.id) && String(p.roleGroup || '').toLowerCase() === targetRole.toLowerCase()
     );
     const chosen = match || ranked.find((p) => !usedIds.has(p.id)) || ranked[slot % ranked.length];
-    picked.push(chosen);
+    picked[slot] = chosen;
     usedIds.add(chosen.id);
   }
 
@@ -4947,11 +5063,11 @@ export function pickDefaultSquadForTeam(teamId, count = 5) {
 export function getSquadPlayerName(teamOrId, squadArray, laneIndex, fallbackNote = 'E') {
   const teamId = typeof teamOrId === 'string' ? teamOrId : teamOrId?.id;
   if (Array.isArray(squadArray) && squadArray[laneIndex] && squadArray[laneIndex].name) {
-    return squadArray[laneIndex].name;
+    return squadArray[laneIndex].rawName || squadArray[laneIndex].name;
   }
   const fallbackList = teamId ? pickDefaultSquadForTeam(teamId, 5) : [];
   if (fallbackList[laneIndex] && fallbackList[laneIndex].name) {
-    return fallbackList[laneIndex].name;
+    return fallbackList[laneIndex].rawName || fallbackList[laneIndex].name;
   }
   return `Player ${fallbackNote}`;
 }
