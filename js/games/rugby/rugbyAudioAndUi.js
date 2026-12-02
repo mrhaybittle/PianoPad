@@ -281,11 +281,11 @@ export function buildRugbyMarkup() {
         background: linear-gradient(90deg, #22c55e, #eab308, #ef4444);
       }
       #erc-start-modal {
-        position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+        position: absolute; inset: 0; z-index: 30; display: flex; align-items: flex-start; justify-content: center;
         padding: 8px; background: rgba(2, 6, 23, 0.86); backdrop-filter: blur(8px); overflow-y: auto;
       }
       .erc-modal-card {
-        width: 100%; max-width: 920px; max-height: 97%; overflow-y: auto; border-radius: 16px;
+        width: 100%; max-width: 920px; max-height: 98%; overflow-y: auto; border-radius: 16px;
         background: rgba(15, 23, 42, 0.97); border: 1px solid rgba(255, 255, 255, 0.16); padding: 12px 16px;
       }
       .erc-mp-bar {
@@ -336,6 +336,12 @@ export function buildRugbyMarkup() {
       }
       .erc-join-action-btn.active-role {
         outline: 3px solid #7dd3fc;
+      }
+      #erc-mp-code-input::placeholder {
+        color: #fde047;
+        opacity: 1;
+        font-weight: 900;
+        letter-spacing: 0.1em;
       }
       .erc-5v5-roster-strip {
         display: none;
@@ -565,19 +571,26 @@ export function buildRugbyMarkup() {
 
     <div id="erc-start-modal">
       <div class="erc-modal-card">
-        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-bottom:7px; border-bottom:1px solid rgba(255,255,255,0.1);">
-          <div>
+        <!-- Top Header with COIN TOSS & KICK OFF button right at the top -->
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-bottom:9px; border-bottom:1px solid rgba(255,255,255,0.12);">
+          <div style="min-width:240px; flex:1;">
             <div class="font-sports" style="font-style:italic; font-weight:800; font-size:19px; color:#ffffff; text-transform:uppercase;">
               Scrum &amp; Bass (ERC Sports Rugby) — Squad &amp; Multiplayer Setup
             </div>
-            <div style="font-size:11px; color:#cbd5e1;">
-              Play <b>1P vs CPU</b>, <b>1 vs 1</b>, or <b>5 vs 5</b> (auto-fills empty spots with smart CPU teammates that pass to humans!).
+            <div id="erc-matchup-summary" style="font-size:11.5px; color:#7dd3fc; font-weight:700; margin-top:2px;">
+              Ready for kick-off.
             </div>
           </div>
-          <div class="erc-logo-badge">
-            <div class="erc-logo-inner">
-              <span class="font-sports" style="font-style:italic; font-weight:800; font-size:16px; color:#b91c1c;">ERC</span>
-              <span class="font-sports" style="font-style:italic; font-weight:800; font-size:11px; color:#1e3a8a;">SPORTS</span>
+
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <button type="button" id="erc-start-match-btn" class="sports-btn font-sports" style="border:2px solid #ffffff; border-radius:10px; background:linear-gradient(90deg, #dc2626, #ef4444, #2563eb); color:#ffffff; font-style:italic; font-weight:900; font-size:15px; text-transform:uppercase; letter-spacing:0.06em; padding:9px 22px; box-shadow: 0 4px 0 #090d16, 0 0 18px rgba(239, 68, 68, 0.45);">
+              🪙 Coin Toss &amp; Kick Off
+            </button>
+            <div class="erc-logo-badge">
+              <div class="erc-logo-inner">
+                <span class="font-sports" style="font-style:italic; font-weight:800; font-size:16px; color:#b91c1c;">ERC</span>
+                <span class="font-sports" style="font-style:italic; font-weight:800; font-size:11px; color:#1e3a8a;">SPORTS</span>
+              </div>
             </div>
           </div>
         </div>
@@ -594,7 +607,7 @@ export function buildRugbyMarkup() {
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px;">
               <button type="button" id="erc-mp-host-btn" class="sports-btn font-sports erc-host-action-btn">🟢 HOST MATCH</button>
               <button type="button" id="erc-mp-join-btn" class="sports-btn font-sports erc-join-action-btn">🟠 JOIN MATCH</button>
-              <input type="text" id="erc-mp-code-input" placeholder="ROOM CODE" maxlength="6" style="width:98px; padding:6px 8px; border-radius:8px; border:1.5px solid rgba(125,211,252,0.55); background:#090d16; color:#fde047; font-weight:900; font-size:12px; text-transform:uppercase; letter-spacing:0.08em; text-align:center;">
+              <input type="text" id="erc-mp-code-input" placeholder="CODE" maxlength="6" style="width:94px; padding:7px 8px; border-radius:8px; border:2px solid #fde047; background:#090d16; color:#fde047; font-weight:900; font-size:13px; text-transform:uppercase; letter-spacing:0.1em; text-align:center;">
               <button type="button" id="erc-mp-connect-btn" class="sports-btn font-sports" style="border:none; border-radius:8px; background:#38bdf8; color:#020617; font-weight:900; font-size:11px; text-transform:uppercase; padding:7px 12px;">LINK ROOM</button>
             </div>
           </div>
@@ -665,7 +678,7 @@ export function buildRugbyMarkup() {
             <div class="pokie-window">
               <div style="pointer-events:none; position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); height:30px; border-top:1px solid rgba(252,211,77,0.35); border-bottom:1px solid rgba(252,211,77,0.35); background:rgba(251,191,36,0.05);"></div>
               <div id="erc-pokie-name" class="font-sports" style="position:relative; z-index:2; font-style:italic; font-weight:800; font-size:15px; color:#ffffff; text-transform:uppercase;">SPINNING...</div>
-              <div id="erc-pokie-sub" class="font-sports" style="position:relative; z-index:2; font-size:10.5px; color:#fde68a; margin-top:1px;">Randomising opponent...</div>
+              <div id="erc-pokie-sub" style="position:relative; z-index:2; font-size:10.5px; color:#fde68a; margin-top:1px;">Randomising opponent...</div>
             </div>
             <div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
               <span id="erc-opponent-reel-hint" style="font-size:10px; color:#94a3b8;">Spins when team changes</span>
@@ -719,13 +732,6 @@ export function buildRugbyMarkup() {
           <div id="erc-keybind-notice" style="margin-top:5px; font-size:11px; color:#fcd34d; min-height:14px;">
             Click any control button above, then press a MIDI piano key (e.g. F#1, G#1, B1, C2, D2) or press Esc to cancel.
           </div>
-        </div>
-
-        <div style="margin-top:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.1); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-          <div id="erc-matchup-summary" style="font-size:12px; color:#cbd5e1; font-weight:600;">Ready for kick-off.</div>
-          <button type="button" id="erc-start-match-btn" class="sports-btn font-sports" style="border:none; border-radius:10px; background:linear-gradient(90deg, #dc2626, #ef4444, #2563eb); color:#ffffff; font-style:italic; font-weight:800; font-size:15px; text-transform:uppercase; letter-spacing:0.06em; padding:8px 24px;">
-            Coin Toss &amp; Kick Off
-          </button>
         </div>
       </div>
     </div>
