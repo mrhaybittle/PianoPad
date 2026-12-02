@@ -285,7 +285,7 @@ export function buildRugbyMarkup() {
         padding: 8px; background: rgba(2, 6, 23, 0.86); backdrop-filter: blur(8px); overflow-y: auto;
       }
       .erc-modal-card {
-        width: 100%; max-width: 920px; max-height: 98%; overflow-y: auto; border-radius: 16px;
+        width: 100%; max-width: 940px; max-height: 98%; overflow-y: auto; border-radius: 16px;
         background: rgba(15, 23, 42, 0.97); border: 1px solid rgba(255, 255, 255, 0.16); padding: 12px 16px;
       }
       .erc-mp-bar {
@@ -296,6 +296,17 @@ export function buildRugbyMarkup() {
       }
       .erc-mp-row {
         display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      }
+      .erc-step-chip {
+        font-size: 9.5px;
+        font-weight: 900;
+        padding: 2px 6px;
+        border-radius: 5px;
+        background: rgba(56, 189, 248, 0.22);
+        color: #7dd3fc;
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
       }
       .erc-mp-mode-btn {
         border: 1.5px solid rgba(148, 163, 184, 0.35); border-radius: 8px;
@@ -343,51 +354,99 @@ export function buildRugbyMarkup() {
         font-weight: 900;
         letter-spacing: 0.1em;
       }
-      .erc-5v5-roster-strip {
+      /* Side-by-Side 5v5 Team Selection & Claimable Lane Cards */
+      .erc-5v5-arena-grid {
         display: none;
         grid-template-columns: 1fr 1fr;
-        gap: 8px;
-        padding: 7px 9px;
-        border-radius: 9px;
-        background: rgba(2, 6, 23, 0.72);
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        font-size: 10.5px;
+        gap: 10px;
+        margin-top: 8px;
       }
-      .erc-5v5-side-box {
+      .erc-5v5-team-card {
+        border-radius: 12px;
+        padding: 10px 12px;
+        background: rgba(2, 6, 23, 0.85);
+        border: 2px solid rgba(148, 163, 184, 0.35);
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 7px;
       }
-      .erc-5v5-pills {
+      .erc-5v5-team-card.home-card {
+        border-color: rgba(34, 211, 238, 0.65);
+        box-shadow: inset 0 0 24px rgba(6, 182, 212, 0.08);
+      }
+      .erc-5v5-team-card.away-card {
+        border-color: rgba(251, 113, 133, 0.65);
+        box-shadow: inset 0 0 24px rgba(244, 63, 94, 0.08);
+      }
+      .erc-5v5-team-card.active-my-side {
+        outline: 3px solid #fde047;
+      }
+      .erc-join-side-cta {
+        width: 100%;
+        border: 2px solid rgba(255, 255, 255, 0.75);
+        border-radius: 9px;
+        padding: 8px 10px;
+        font-weight: 900;
+        font-size: 12.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #ffffff;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+      }
+      .erc-5v5-slots-list {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 5px;
+      }
+      .erc-lane-claim-btn {
+        border-radius: 8px;
+        padding: 6px 4px;
         display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-      }
-      .erc-slot-pill {
-        padding: 2px 6px;
-        border-radius: 5px;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        text-align: center;
+        min-height: 54px;
+        font-size: 10px;
         font-weight: 800;
-        font-size: 9.5px;
-        border: 1px solid rgba(255,255,255,0.2);
+        border: 1.5px solid rgba(148, 163, 184, 0.35);
+        background: rgba(30, 41, 59, 0.72);
+        color: #e2e8f0;
+        cursor: pointer;
       }
-      .erc-slot-pill.human {
-        background: rgba(16, 185, 129, 0.25);
+      .erc-lane-claim-btn.cpu-open {
+        border-style: dashed;
+        border-color: #38bdf8;
+        background: rgba(14, 165, 233, 0.14);
+        color: #bae6fd;
+      }
+      .erc-lane-claim-btn.cpu-open:hover {
+        background: rgba(14, 165, 233, 0.3);
+        transform: translateY(-1px);
+      }
+      .erc-lane-claim-btn.human-taken {
+        border-style: solid;
         border-color: #34d399;
+        background: rgba(6, 78, 59, 0.55);
         color: #a7f3d0;
+        cursor: default;
       }
-      .erc-slot-pill.cpu {
-        background: rgba(51, 65, 85, 0.55);
-        border-color: rgba(148, 163, 184, 0.35);
-        color: #cbd5e1;
+      .erc-lane-claim-btn.human-me {
+        border-style: solid;
+        border-color: #fde047;
+        background: rgba(180, 83, 9, 0.55);
+        color: #fef08a;
+        box-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
       }
       .erc-setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
       .erc-bind-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
       .erc-squad-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
-      @media (max-width: 720px) {
+      @media (max-width: 760px) {
         .erc-setup-grid { grid-template-columns: 1fr; }
+        .erc-5v5-arena-grid { grid-template-columns: 1fr; }
         .erc-bind-grid-5 { grid-template-columns: repeat(2, 1fr); }
         .erc-squad-grid-5 { grid-template-columns: repeat(2, 1fr); }
-        .erc-5v5-roster-strip { grid-template-columns: 1fr; }
       }
       .erc-panel {
         border-radius: 12px; background: rgba(2, 6, 23, 0.75);
@@ -571,19 +630,22 @@ export function buildRugbyMarkup() {
 
     <div id="erc-start-modal">
       <div class="erc-modal-card">
-        <!-- Top Header with COIN TOSS & KICK OFF button right at the top -->
+        <!-- Top Header with Live Player Count Pill + COIN TOSS & KICK OFF button -->
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-bottom:9px; border-bottom:1px solid rgba(255,255,255,0.12);">
-          <div style="min-width:240px; flex:1;">
+          <div style="min-width:220px; flex:1;">
             <div class="font-sports" style="font-style:italic; font-weight:800; font-size:19px; color:#ffffff; text-transform:uppercase;">
-              Scrum &amp; Bass (ERC Sports Rugby) — Squad &amp; Multiplayer Setup
+              Scrum &amp; Bass (ERC Sports Rugby)
             </div>
             <div id="erc-matchup-summary" style="font-size:11.5px; color:#7dd3fc; font-weight:700; margin-top:2px;">
               Ready for kick-off.
             </div>
           </div>
 
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <button type="button" id="erc-start-match-btn" class="sports-btn font-sports" style="border:2px solid #ffffff; border-radius:10px; background:linear-gradient(90deg, #dc2626, #ef4444, #2563eb); color:#ffffff; font-style:italic; font-weight:900; font-size:15px; text-transform:uppercase; letter-spacing:0.06em; padding:9px 22px; box-shadow: 0 4px 0 #090d16, 0 0 18px rgba(239, 68, 68, 0.45);">
+          <div style="display:flex; align-items:center; gap:9px; flex-wrap:wrap;">
+            <div id="erc-lobby-count-pill" class="font-sports" style="display:none; font-size:11px; font-weight:800; padding:6px 10px; border-radius:8px; background:rgba(16, 185, 129, 0.2); border:1.5px solid #34d399; color:#a7f3d0;">
+              1 / 10 Humans • 9 Auto-CPU
+            </div>
+            <button type="button" id="erc-start-match-btn" class="sports-btn font-sports" style="border:2px solid #ffffff; border-radius:10px; background:linear-gradient(90deg, #dc2626, #ef4444, #2563eb); color:#ffffff; font-style:italic; font-weight:900; font-size:15px; text-transform:uppercase; letter-spacing:0.06em; padding:9px 20px; box-shadow: 0 4px 0 #090d16, 0 0 18px rgba(239, 68, 68, 0.45);">
               🪙 Coin Toss &amp; Kick Off
             </button>
             <div class="erc-logo-badge">
@@ -595,20 +657,21 @@ export function buildRugbyMarkup() {
           </div>
         </div>
 
+        <!-- Numbered Step-by-Step Multiplayer Bar -->
         <div class="erc-mp-bar">
           <div class="erc-mp-row">
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
-              <span class="font-sports" style="font-size:11px; font-weight:800; color:#7dd3fc; text-transform:uppercase;">🏉 Match Format:</span>
+              <span class="erc-step-chip">Step 1 • Format</span>
               <button type="button" id="erc-mp-solo-btn" class="sports-btn erc-mp-mode-btn active-mp">1P vs CPU</button>
               <button type="button" id="erc-mp-1v1-btn" class="sports-btn erc-mp-mode-btn">1 vs 1 (2P)</button>
               <button type="button" id="erc-mp-5v5-btn" class="sports-btn erc-mp-mode-btn">5 vs 5 (Up to 10P)</button>
             </div>
 
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px;">
+              <span class="erc-step-chip">Step 2 • Room</span>
               <button type="button" id="erc-mp-host-btn" class="sports-btn font-sports erc-host-action-btn">🟢 HOST MATCH</button>
-              <button type="button" id="erc-mp-join-btn" class="sports-btn font-sports erc-join-action-btn">🟠 JOIN MATCH</button>
               <input type="text" id="erc-mp-code-input" placeholder="CODE" maxlength="6" style="width:94px; padding:7px 8px; border-radius:8px; border:2px solid #fde047; background:#090d16; color:#fde047; font-weight:900; font-size:13px; text-transform:uppercase; letter-spacing:0.1em; text-align:center;">
-              <button type="button" id="erc-mp-connect-btn" class="sports-btn font-sports" style="border:none; border-radius:8px; background:#38bdf8; color:#020617; font-weight:900; font-size:11px; text-transform:uppercase; padding:7px 12px;">LINK ROOM</button>
+              <button type="button" id="erc-mp-join-btn" class="sports-btn font-sports erc-join-action-btn">🟠 JOIN MATCH</button>
             </div>
           </div>
 
@@ -616,22 +679,49 @@ export function buildRugbyMarkup() {
             <div id="erc-mp-status" style="font-size:11px; color:#cbd5e1; font-weight:700; padding:4px 9px; border-radius:7px; flex:1;">
               Mode: 1P vs Computer
             </div>
-            <div id="erc-5v5-side-picker" style="display:none; align-items:center; gap:6px;">
-              <span class="font-sports" style="font-size:10.5px; font-weight:800; color:#fde047; text-transform:uppercase;">Your Side:</span>
-              <button type="button" id="erc-side-home-btn" class="sports-btn erc-mp-mode-btn active-mp">Home Squad</button>
-              <button type="button" id="erc-side-away-btn" class="sports-btn erc-mp-mode-btn">Away Squad</button>
+          </div>
+        </div>
+
+        <!-- Side-by-Side 5v5 Team Cards (Shown when 5 vs 5 is selected) -->
+        <div id="erc-5v5-arena-grid" class="erc-5v5-arena-grid">
+          <!-- HOME TEAM CARD -->
+          <div id="erc-5v5-home-card" class="erc-5v5-team-card home-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <span class="font-sports" style="font-size:11px; font-weight:900; color:#67e8f9; text-transform:uppercase; letter-spacing:0.06em;">
+                🏠 Home Side (5 Slots)
+              </span>
+              <span id="erc-5v5-home-count" style="font-size:10px; font-weight:800; color:#a5f3fc;">1 Human • 4 CPU</span>
             </div>
+
+            <button type="button" id="erc-5v5-join-home-btn" class="sports-btn font-sports erc-join-side-cta">
+              JOIN HOME TEAM
+            </button>
+
+            <div style="font-size:10px; color:#94a3b8; text-align:center;">
+              Click any <b style="color:#7dd3fc;">🤖 CPU</b> slot below to claim that lane (C–G):
+            </div>
+
+            <div id="erc-5v5-home-slots" class="erc-5v5-slots-list"></div>
           </div>
 
-          <div id="erc-5v5-roster-strip" class="erc-5v5-roster-strip">
-            <div class="erc-5v5-side-box">
-              <div class="font-sports" style="font-weight:800; color:#67e8f9; text-transform:uppercase;">Home Team (5 Slots • Empty = Auto-CPU)</div>
-              <div id="erc-5v5-home-pills" class="erc-5v5-pills"></div>
+          <!-- AWAY TEAM CARD -->
+          <div id="erc-5v5-away-card" class="erc-5v5-team-card away-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <span class="font-sports" style="font-size:11px; font-weight:900; color:#fda4af; text-transform:uppercase; letter-spacing:0.06em;">
+                ✈️ Away Side (5 Slots)
+              </span>
+              <span id="erc-5v5-away-count" style="font-size:10px; font-weight:800; color:#fecdd3;">0 Humans • 5 CPU</span>
             </div>
-            <div class="erc-5v5-side-box">
-              <div class="font-sports" style="font-weight:800; color:#fda4af; text-transform:uppercase;">Away Team (5 Slots • Empty = Auto-CPU)</div>
-              <div id="erc-5v5-away-pills" class="erc-5v5-pills"></div>
+
+            <button type="button" id="erc-5v5-join-away-btn" class="sports-btn font-sports erc-join-side-cta">
+              JOIN AWAY TEAM
+            </button>
+
+            <div style="font-size:10px; color:#94a3b8; text-align:center;">
+              Click any <b style="color:#7dd3fc;">🤖 CPU</b> slot below to claim that lane (C–G):
             </div>
+
+            <div id="erc-5v5-away-slots" class="erc-5v5-slots-list"></div>
           </div>
         </div>
 
@@ -670,7 +760,7 @@ export function buildRugbyMarkup() {
             </div>
           </div>
 
-          <div class="erc-panel" style="border-color:rgba(251,191,36,0.28);">
+          <div id="erc-opponent-panel" class="erc-panel" style="border-color:rgba(251,191,36,0.28);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
               <span id="erc-opponent-panel-title" class="font-sports" style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:#fcd34d;">Computer Opponent (Pokie Reel)</span>
               <span id="erc-reel-badge" style="font-size:10px; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(245,158,11,0.2); color:#fde68a; border:1px solid rgba(251,191,36,0.35);">LOCKED</span>
@@ -678,7 +768,7 @@ export function buildRugbyMarkup() {
             <div class="pokie-window">
               <div style="pointer-events:none; position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); height:30px; border-top:1px solid rgba(252,211,77,0.35); border-bottom:1px solid rgba(252,211,77,0.35); background:rgba(251,191,36,0.05);"></div>
               <div id="erc-pokie-name" class="font-sports" style="position:relative; z-index:2; font-style:italic; font-weight:800; font-size:15px; color:#ffffff; text-transform:uppercase;">SPINNING...</div>
-              <div id="erc-pokie-sub" style="position:relative; z-index:2; font-size:10.5px; color:#fde68a; margin-top:1px;">Randomising opponent...</div>
+              <div id="erc-pokie-sub" class="font-sports" style="position:relative; z-index:2; font-size:10.5px; color:#fde68a; margin-top:1px;">Randomising opponent...</div>
             </div>
             <div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
               <span id="erc-opponent-reel-hint" style="font-size:10px; color:#94a3b8;">Spins when team changes</span>
