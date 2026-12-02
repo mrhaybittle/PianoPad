@@ -1,206 +1,15 @@
-// js/games/rugby/rugbyAudioAndUi.js
-import { audioCtx } from '../../audio.js';
-
-export function ensureSportsFonts() {
-  if (document.getElementById('erc-sports-fonts')) return;
-  const link = document.createElement('link');
-  link.id = 'erc-sports-fonts';
-  link.rel = 'stylesheet';
-  link.href = 'https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@500;600;700;800&display=swap';
-  document.head.appendChild(link);
-}
-
-function getCtx() {
-  if (!audioCtx) return null;
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-  return audioCtx;
-}
-
-export function playPassSound() {
-  try {
-    const c = getCtx();
-    if (!c) return;
-    const now = c.currentTime;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(250, now);
-    osc.frequency.exponentialRampToValueAtTime(380, now + 0.09);
-    gain.gain.setValueAtTime(0.18, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    osc.connect(gain);
-    gain.connect(c.destination);
-    osc.start(now);
-    osc.stop(now + 0.11);
-  } catch (e) {}
-}
-
-export function playTryFanfare(isHomeTry) {
-  try {
-    const c = getCtx();
-    if (!c) return;
-    const now = c.currentTime;
-    const notes = isHomeTry
-      ? [523.25, 659.25, 783.99, 1046.50]
-      : [392.00, 349.23, 311.13, 261.63];
-
-    notes.forEach((freq, idx) => {
-      const start = now + idx * 0.09;
-      const dur = idx === notes.length - 1 ? 0.55 : 0.22;
-      const osc = c.createOscillator();
-      const osc2 = c.createOscillator();
-      const gain = c.createGain();
-      osc.type = 'sawtooth';
-      osc2.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
-      osc2.frequency.setValueAtTime(freq * 0.5, start);
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.linearRampToValueAtTime(0.22, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
-      osc.connect(gain);
-      osc2.connect(gain);
-      gain.connect(c.destination);
-      osc.start(start);
-      osc2.start(start);
-      osc.stop(start + dur + 0.02);
-      osc2.stop(start + dur + 0.02);
-    });
-  } catch (e) {}
-}
-
-export function playConversionKickSound(madeGoal) {
-  try {
-    const c = getCtx();
-    if (!c) return;
-    const now = c.currentTime;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = madeGoal ? 'triangle' : 'sawtooth';
-    osc.frequency.setValueAtTime(madeGoal ? 330 : 180, now);
-    osc.frequency.exponentialRampToValueAtTime(madeGoal ? 660 : 70, now + 0.28);
-    gain.gain.setValueAtTime(0.25, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-    osc.connect(gain);
-    gain.connect(c.destination);
-    osc.start(now);
-    osc.stop(now + 0.31);
-  } catch (e) {}
-}
-
-export function playRefWhistle(style = 'short') {
-  try {
-    const c = getCtx();
-    if (!c) return;
-    const now = c.currentTime;
-    const totalDur = style === 'long' ? 0.54 : 0.28;
-
-    const oscA = c.createOscillator();
-    const oscB = c.createOscillator();
-    const trillLfo = c.createOscillator();
-    const trillDepth = c.createGain();
-    const masterGain = c.createGain();
-
-    oscA.type = 'sine';
-    oscB.type = 'triangle';
-    oscA.frequency.setValueAtTime(2760, now);
-    oscB.frequency.setValueAtTime(2830, now);
-
-    trillLfo.type = 'sine';
-    trillLfo.frequency.setValueAtTime(34, now);
-    trillDepth.gain.setValueAtTime(0.03, now);
-
-    // Turned down whistle volume so it sits comfortably beneath gameplay audio
-    masterGain.gain.setValueAtTime(0.001, now);
-    masterGain.gain.linearRampToValueAtTime(0.095, now + 0.018);
-    masterGain.gain.setValueAtTime(0.085, now + totalDur - 0.08);
-    masterGain.gain.exponentialRampToValueAtTime(0.001, now + totalDur);
-
-    trillLfo.connect(trillDepth);
-    trillDepth.connect(masterGain.gain);
-
-    oscA.connect(masterGain);
-    oscB.connect(masterGain);
-    masterGain.connect(c.destination);
-
-    trillLfo.start(now);
-    oscA.start(now);
-    oscB.start(now);
-    trillLfo.stop(now + totalDur + 0.02);
-    oscA.stop(now + totalDur + 0.02);
-    oscB.stop(now + totalDur + 0.02);
-  } catch (e) {}
-}
-
-export function playKickSound(kind) {
-  try {
-    const c = getCtx();
-    if (!c) return;
-    const now = c.currentTime;
-    const osc = c.createOscillator();
-    const gain = c.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(kind === 'bomb' || kind === 'kickoff' ? 190 : 145, now);
-    osc.frequency.exponentialRampToValueAtTime(kind === 'bomb' || kind === 'kickoff' ? 75 : 52, now + 0.2);
-    gain.gain.setValueAtTime(0.32, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
-    osc.connect(gain);
-    gain.connect(c.destination);
-    osc.start(now);
-    osc.stop(now + 0.22);
-  } catch (e) {}
-}
-
-export function playTackleHitSound() {
-  try {
-    const c = getCtx();
-    if (!c) return;
-    const now = c.currentTime;
-
-    const subOsc = c.createOscillator();
-    const subGain = c.createGain();
-    subOsc.type = 'sawtooth';
-    subOsc.frequency.setValueAtTime(165, now);
-    subOsc.frequency.exponentialRampToValueAtTime(36, now + 0.25);
-    subGain.gain.setValueAtTime(0.48, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
-    subOsc.connect(subGain);
-    subGain.connect(c.destination);
-    subOsc.start(now);
-    subOsc.stop(now + 0.28);
-
-    const bufferSize = Math.floor(c.sampleRate * 0.16);
-    const noiseBuffer = c.createBuffer(1, bufferSize, c.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
-    }
-    const noise = c.createBufferSource();
-    noise.buffer = noiseBuffer;
-    const filter = c.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(920, now);
-    filter.frequency.exponentialRampToValueAtTime(180, now + 0.16);
-    const noiseGain = c.createGain();
-    noiseGain.gain.setValueAtTime(0.5, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    noise.connect(filter);
-    filter.connect(noiseGain);
-    noiseGain.connect(c.destination);
-    noise.start(now);
-  } catch (e) {}
-}
-
+// js/games/rugby/rugbyAudioAndUi.js — replace buildRugbyMarkup() with this version
 export function buildRugbyMarkup() {
   return `
     <style>
       #erc-rugby-container * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
       #erc-rugby-container .font-sports { font-family: 'Chakra Petch', sans-serif; }
       #erc-rugby-container .sports-btn {
-        transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease, background-color 140ms ease;
+        transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease, background-color 140ms ease, filter 140ms ease;
         box-shadow: 0 4px 0 rgba(2, 6, 23, 0.72), 0 8px 16px rgba(0, 0, 0, 0.35);
         cursor: pointer;
       }
-      #erc-rugby-container .sports-btn:hover { transform: translateY(-2px); }
+      #erc-rugby-container .sports-btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
       #erc-rugby-container .sports-btn:active { transform: translateY(2px); }
       #erc-rugby-container .erc-logo-badge {
         transform: skewX(-14deg); border: 2.5px solid #ffffff;
@@ -286,21 +95,95 @@ export function buildRugbyMarkup() {
         padding: 8px; background: rgba(2, 6, 23, 0.86); backdrop-filter: blur(8px); overflow-y: auto;
       }
       .erc-modal-card {
-        width: 100%; max-width: 890px; max-height: 97%; overflow-y: auto; border-radius: 16px;
+        width: 100%; max-width: 920px; max-height: 97%; overflow-y: auto; border-radius: 16px;
         background: rgba(15, 23, 42, 0.97); border: 1px solid rgba(255, 255, 255, 0.16); padding: 12px 16px;
       }
       .erc-mp-bar {
-        margin-top: 8px; padding: 8px 11px; border-radius: 12px;
-        background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(56, 189, 248, 0.35);
+        margin-top: 8px; padding: 10px 12px; border-radius: 12px;
+        background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(17, 24, 39, 0.96));
+        border: 1.5px solid rgba(56, 189, 248, 0.45);
+        display: flex; flex-direction: column; gap: 8px;
+      }
+      .erc-mp-row {
         display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
       }
       .erc-mp-mode-btn {
-        border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 7px;
-        background: rgba(30, 41, 59, 0.9); color: #f8fafc;
-        font-weight: 800; font-size: 10.5px; padding: 5px 10px; text-transform: uppercase;
+        border: 1.5px solid rgba(148, 163, 184, 0.35); border-radius: 8px;
+        background: rgba(30, 41, 59, 0.92); color: #e2e8f0;
+        font-weight: 800; font-size: 11px; padding: 6px 11px; text-transform: uppercase;
+        letter-spacing: 0.04em;
       }
       .erc-mp-mode-btn.active-mp {
         background: #0284c7; color: #ffffff; border-color: #7dd3fc;
+        box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+      }
+      /* Distinct high-contrast HOST vs JOIN buttons */
+      .erc-host-action-btn {
+        border: 2px solid #6ee7b7 !important;
+        border-radius: 9px;
+        background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
+        color: #022c22 !important;
+        font-weight: 900 !important;
+        font-size: 12px !important;
+        padding: 7px 14px !important;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        box-shadow: 0 4px 0 #064e3b, 0 0 16px rgba(16, 185, 129, 0.45) !important;
+      }
+      .erc-host-action-btn.active-role {
+        outline: 3px solid #fef08a;
+      }
+      .erc-join-action-btn {
+        border: 2px solid #fde047 !important;
+        border-radius: 9px;
+        background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%) !important;
+        color: #1c1917 !important;
+        font-weight: 900 !important;
+        font-size: 12px !important;
+        padding: 7px 14px !important;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        box-shadow: 0 4px 0 #78350f, 0 0 16px rgba(245, 158, 11, 0.45) !important;
+      }
+      .erc-join-action-btn.active-role {
+        outline: 3px solid #7dd3fc;
+      }
+      .erc-5v5-roster-strip {
+        display: none;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: 9px;
+        background: rgba(2, 6, 23, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        font-size: 10.5px;
+      }
+      .erc-5v5-side-box {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .erc-5v5-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .erc-slot-pill {
+        padding: 2px 6px;
+        border-radius: 5px;
+        font-weight: 800;
+        font-size: 9.5px;
+        border: 1px solid rgba(255,255,255,0.2);
+      }
+      .erc-slot-pill.human {
+        background: rgba(16, 185, 129, 0.25);
+        border-color: #34d399;
+        color: #a7f3d0;
+      }
+      .erc-slot-pill.cpu {
+        background: rgba(51, 65, 85, 0.55);
+        border-color: rgba(148, 163, 184, 0.35);
+        color: #cbd5e1;
       }
       .erc-setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
       .erc-bind-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
@@ -309,6 +192,7 @@ export function buildRugbyMarkup() {
         .erc-setup-grid { grid-template-columns: 1fr; }
         .erc-bind-grid-5 { grid-template-columns: repeat(2, 1fr); }
         .erc-squad-grid-5 { grid-template-columns: repeat(2, 1fr); }
+        .erc-5v5-roster-strip { grid-template-columns: 1fr; }
       }
       .erc-panel {
         border-radius: 12px; background: rgba(2, 6, 23, 0.75);
@@ -323,6 +207,10 @@ export function buildRugbyMarkup() {
         flex-direction: column;
         justify-content: space-between;
         gap: 4px;
+      }
+      .erc-squad-slot-card.is-me-slot {
+        border: 1.5px solid #34d399;
+        background: rgba(6, 78, 59, 0.32);
       }
       .erc-squad-slot-header {
         display: flex;
@@ -466,7 +354,7 @@ export function buildRugbyMarkup() {
 
     <div id="erc-key-legend">
       <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-        <span><b style="color:#fde047;">Pass/Switch (MIDI):</b> <span style="padding:1px 5px; border-radius:4px; background:rgba(255,255,255,0.12); color:#fef08a; font-family:monospace; font-weight:800;">C D E F G</span></span>
+        <span id="erc-leg-lane-hint"><b style="color:#fde047;">Pass/Switch (MIDI):</b> <span style="padding:1px 5px; border-radius:4px; background:rgba(255,255,255,0.12); color:#fef08a; font-family:monospace; font-weight:800;">C D E F G</span></span>
         <span><b style="color:#c4b5fd;">Left/Curve:</b> <span id="erc-leg-left" style="font-family:monospace; font-weight:800; color:#ddd6fe;">🎹 F#1</span></span>
         <span><b style="color:#c4b5fd;">Right/Curve:</b> <span id="erc-leg-right" style="font-family:monospace; font-weight:800; color:#ddd6fe;">🎹 G#1</span></span>
         <span><b style="color:#fcd34d;">Bomb:</b> <span id="erc-leg-bomb" style="font-family:monospace; font-weight:800; color:#fde68a;">🎹 B1</span></span>
@@ -491,10 +379,10 @@ export function buildRugbyMarkup() {
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-bottom:7px; border-bottom:1px solid rgba(255,255,255,0.1);">
           <div>
             <div class="font-sports" style="font-style:italic; font-weight:800; font-size:19px; color:#ffffff; text-transform:uppercase;">
-              Scrum &amp; Bass (ERC Sports Rugby) — Squad &amp; MIDI Setup
+              Scrum &amp; Bass (ERC Sports Rugby) — Squad &amp; Multiplayer Setup
             </div>
             <div style="font-size:11px; color:#cbd5e1;">
-              5 auto-selected players (C–G) from the 2026 roster • Click <b>Change Player</b> under any player to swap • 1P vs CPU or 2P Room Link.
+              Play <b>1P vs CPU</b>, <b>1 vs 1</b>, or <b>5 vs 5</b> (auto-fills empty spots with smart CPU teammates that pass to humans!).
             </div>
           </div>
           <div class="erc-logo-badge">
@@ -505,18 +393,45 @@ export function buildRugbyMarkup() {
           </div>
         </div>
 
-        <!-- 1P vs 2P Firebase Room Link Bar on Splash Screen -->
+        <!-- Match Format + High-Contrast HOST / JOIN Bar -->
         <div class="erc-mp-bar">
-          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
-            <span class="font-sports" style="font-size:11px; font-weight:800; color:#7dd3fc; text-transform:uppercase;">🌐 2P Room Link:</span>
-            <button type="button" id="erc-mp-solo-btn" class="sports-btn erc-mp-mode-btn active-mp">1P vs CPU</button>
-            <button type="button" id="erc-mp-host-btn" class="sports-btn erc-mp-mode-btn">Create Code (P1)</button>
-            <button type="button" id="erc-mp-join-btn" class="sports-btn erc-mp-mode-btn">Join Code (P2)</button>
-            <input type="text" id="erc-mp-code-input" placeholder="ROOM CODE" maxlength="6" style="width:94px; padding:5px 7px; border-radius:7px; border:1px solid rgba(125,211,252,0.45); background:#090d16; color:#fde047; font-weight:800; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">
-            <button type="button" id="erc-mp-connect-btn" class="sports-btn font-sports" style="border:none; border-radius:7px; background:#0ea5e9; color:#020617; font-weight:800; font-size:10.5px; text-transform:uppercase; padding:5px 10px;">Link</button>
+          <div class="erc-mp-row">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+              <span class="font-sports" style="font-size:11px; font-weight:800; color:#7dd3fc; text-transform:uppercase;">🏉 Match Format:</span>
+              <button type="button" id="erc-mp-solo-btn" class="sports-btn erc-mp-mode-btn active-mp">1P vs CPU</button>
+              <button type="button" id="erc-mp-1v1-btn" class="sports-btn erc-mp-mode-btn">1 vs 1 (2P)</button>
+              <button type="button" id="erc-mp-5v5-btn" class="sports-btn erc-mp-mode-btn">5 vs 5 (Up to 10P)</button>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px;">
+              <button type="button" id="erc-mp-host-btn" class="sports-btn font-sports erc-host-action-btn">🟢 HOST MATCH</button>
+              <button type="button" id="erc-mp-join-btn" class="sports-btn font-sports erc-join-action-btn">🟠 JOIN MATCH</button>
+              <input type="text" id="erc-mp-code-input" placeholder="ROOM CODE" maxlength="6" style="width:98px; padding:6px 8px; border-radius:8px; border:1.5px solid rgba(125,211,252,0.55); background:#090d16; color:#fde047; font-weight:900; font-size:12px; text-transform:uppercase; letter-spacing:0.08em; text-align:center;">
+              <button type="button" id="erc-mp-connect-btn" class="sports-btn font-sports" style="border:none; border-radius:8px; background:#38bdf8; color:#020617; font-weight:900; font-size:11px; text-transform:uppercase; padding:7px 12px;">LINK ROOM</button>
+            </div>
           </div>
-          <div id="erc-mp-status" style="font-size:10.5px; color:#cbd5e1; font-weight:600;">
-            Mode: 1P vs Computer
+
+          <div class="erc-mp-row">
+            <div id="erc-mp-status" style="font-size:11px; color:#cbd5e1; font-weight:700; padding:4px 9px; border-radius:7px; flex:1;">
+              Mode: 1P vs Computer
+            </div>
+            <div id="erc-5v5-side-picker" style="display:none; align-items:center; gap:6px;">
+              <span class="font-sports" style="font-size:10.5px; font-weight:800; color:#fde047; text-transform:uppercase;">Your Side:</span>
+              <button type="button" id="erc-side-home-btn" class="sports-btn erc-mp-mode-btn active-mp">Home Squad</button>
+              <button type="button" id="erc-side-away-btn" class="sports-btn erc-mp-mode-btn">Away Squad</button>
+            </div>
+          </div>
+
+          <!-- Live 5v5 10-Player Lobby Roster (Shows Humans vs Auto-CPU Fill-Ins) -->
+          <div id="erc-5v5-roster-strip" class="erc-5v5-roster-strip">
+            <div class="erc-5v5-side-box">
+              <div class="font-sports" style="font-weight:800; color:#67e8f9; text-transform:uppercase;">Home Team (5 Slots • Empty = Auto-CPU)</div>
+              <div id="erc-5v5-home-pills" class="erc-5v5-pills"></div>
+            </div>
+            <div class="erc-5v5-side-box">
+              <div class="font-sports" style="font-weight:800; color:#fda4af; text-transform:uppercase;">Away Team (5 Slots • Empty = Auto-CPU)</div>
+              <div id="erc-5v5-away-pills" class="erc-5v5-pills"></div>
+            </div>
           </div>
         </div>
 
@@ -524,7 +439,7 @@ export function buildRugbyMarkup() {
           <div class="erc-panel">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
               <label for="erc-team-select" id="erc-team-select-label" class="font-sports" style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:#67e8f9;">Your Team (Home)</label>
-              <span style="font-size:10px; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(6,182,212,0.2); color:#a5f3fc; border:1px solid rgba(34,211,238,0.3);">5-PLAYER SQUAD (C–G)</span>
+              <span id="erc-login-player-badge" style="font-size:10px; font-weight:800; padding:1px 7px; border-radius:4px; background:rgba(16,185,129,0.22); color:#6ee7b7; border:1px solid rgba(52,211,153,0.45);">⭐ YOU IN SQUAD</span>
             </div>
             <select id="erc-team-select" style="width:100%; border-radius:8px; background:#1e293b; border:1px solid rgba(255,255,255,0.2); padding:6px 10px; font-size:13px; font-weight:700; color:#ffffff; cursor:pointer;"></select>
             <div style="margin-top:6px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); padding:6px 9px; display:flex; align-items:center; gap:9px;">
@@ -535,14 +450,14 @@ export function buildRugbyMarkup() {
               </div>
             </div>
 
-            <!-- 5 Auto-Selected Squad Players with "Change Player" button under each -->
+            <!-- 5 Auto-Selected Squad Players with Login Name Included & "Change Player" button under each -->
             <div id="erc-squad-selector" style="margin-top:7px;">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <span class="font-sports" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#fde047;">
-                  Selected 5 Players (Auto-Picked)
+                  Selected 5 Players (Your Login Name Included!)
                 </span>
                 <span id="erc-squad-auto-note" style="font-size:9.5px; color:#94a3b8;">
-                  Use Change Player below any card
+                  Swap any slot below
                 </span>
               </div>
               <div id="erc-squad-cards" class="erc-squad-grid-5"></div>
