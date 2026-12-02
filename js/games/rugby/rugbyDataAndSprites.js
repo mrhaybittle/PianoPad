@@ -30,9 +30,7 @@ export const TEAMS = [
 ];
 
 // Heavily pixelated 12x12 face portraits for ERC WolfHounds squad (C, D, E + Mullet & Beard)
-// Legend: S=skin, s=shadow skin, B=bald dome shine, H=hair, E=eye, G=glasses, M=mouth/smile, J=collar/jacket, K=outline
 export const WOLFHUND_FACES = {
-  // Lane C: Bald smiling teacher
   C: {
     title: 'Haybittle',
     grid: [
@@ -50,7 +48,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane D: Teacher with glasses
   D: {
     title: 'Bono',
     grid: [
@@ -68,7 +65,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane E: Spiky silver-grey haired teacher
   E: {
     title: 'Tognetti',
     grid: [
@@ -86,7 +82,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane F: Fictitious player with a MULLET haircut (short top/front, long flowing back/sides)
   F: {
     title: 'Mullet',
     grid: [
@@ -104,7 +99,6 @@ export const WOLFHUND_FACES = {
       'KKKKKKKKKKKKK'
     ]
   },
-  // Lane G: Fictitious player with a full BEARD
   G: {
     title: 'Beardo',
     grid: [
@@ -129,12 +123,58 @@ export const LANES = [0.16, 0.33, 0.5, 0.67, 0.84];
 export const LANE_NOTES = ['C', 'D', 'E', 'F', 'G'];
 export const NOTE_TO_INDEX = { C: 0, D: 1, E: 2, F: 3, G: 4 };
 
-const PIXEL_FONT_5X7 = {
-  C: ['1111', '1..1', '1...', '1...', '1...', '1..1', '1111'],
-  D: ['111.', '1..1', '1..1', '1..1', '1..1', '1..1', '111.'],
-  E: ['1111', '1...', '1...', '111.', '1...', '1...', '1111'],
-  F: ['1111', '1...', '1...', '111.', '1...', '1...', '1...'],
-  G: ['1111', '1...', '1...', '1.11', '1..1', '1..1', '1111']
+// Bold 6x8 double-stroke block font so C, D, E, F, G are thick and unmistakable on jerseys
+const PIXEL_FONT_6X8 = {
+  C: [
+    '.1111.',
+    '111111',
+    '11..11',
+    '11....',
+    '11....',
+    '11..11',
+    '111111',
+    '.1111.'
+  ],
+  D: [
+    '11111.',
+    '111111',
+    '11..11',
+    '11..11',
+    '11..11',
+    '11..11',
+    '111111',
+    '11111.'
+  ],
+  E: [
+    '111111',
+    '111111',
+    '11....',
+    '11111.',
+    '11111.',
+    '11....',
+    '111111',
+    '111111'
+  ],
+  F: [
+    '111111',
+    '111111',
+    '11....',
+    '11111.',
+    '11111.',
+    '11....',
+    '11....',
+    '11....'
+  ],
+  G: [
+    '.1111.',
+    '111111',
+    '11....',
+    '11.111',
+    '11.111',
+    '11..11',
+    '111111',
+    '.1111.'
+  ]
 };
 
 function buildUpperBodyRows(pose, hasBall, facing) {
@@ -405,29 +445,27 @@ export function getPixelSprite(team, noteLetter, pose, hasBall, facing = 'back')
   const w = rows[0].length;
   const grid = rows.map((r) => r.split(''));
 
-  const glyph = PIXEL_FONT_5X7[noteLetter] || PIXEL_FONT_5X7.C;
-  const startRow = isDive ? 6 : (facing === 'front' ? 13 : 12);
-  const startCol = isDive ? 22 : 11;
+  const glyph = PIXEL_FONT_6X8[noteLetter] || PIXEL_FONT_6X8.C;
+  const startRow = isDive ? 5 : (facing === 'front' ? 12 : 11);
+  const startCol = isDive ? 21 : 10;
 
-  for (let r = 0; r < glyph.length; r++) {
-    for (let c = 0; c < glyph[r].length; c++) {
-      if (glyph[r][c] === '1') {
-        for (let dr = -1; dr <= 1; dr++) {
-          for (let dc = -1; dc <= 1; dc++) {
-            const rr = startRow + r + dr;
-            const cc = startCol + c + dc;
-            if (grid[rr] && grid[rr][cc] && grid[rr][cc] !== '.') {
-              grid[rr][cc] = 'K';
-            }
-          }
-        }
+  // Stamp a solid dark jersey plate (8x10) behind the glyph so NRL stripes remain
+  // vibrant on the shoulders, chest, and sleeves without cutting through the letter.
+  for (let r = -1; r <= glyph.length; r++) {
+    for (let c = -1; c <= glyph[0].length; c++) {
+      const rr = startRow + r;
+      const cc = startCol + c;
+      if (grid[rr] && grid[rr][cc] && grid[rr][cc] !== '.') {
+        grid[rr][cc] = 'K';
       }
     }
   }
+
+  // Stamp thick bright gold/white block glyph pixels on top of the dark plate
   for (let r = 0; r < glyph.length; r++) {
     for (let c = 0; c < glyph[r].length; c++) {
       if (glyph[r][c] === '1' && grid[startRow + r] && grid[startRow + r][startCol + c]) {
-        grid[startRow + r][startCol + c] = 'W';
+        grid[startRow + r][startCol + c] = 'Y';
       }
     }
   }
@@ -446,6 +484,7 @@ export function getPixelSprite(team, noteLetter, pose, hasBall, facing = 'back')
     N: '#111827',
     n: '#334155',
     W: '#ffffff',
+    Y: '#fef08a',
     B: '#475569',
     b: '#94a3b8',
     G: '#15803d',
