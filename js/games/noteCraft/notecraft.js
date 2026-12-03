@@ -47,7 +47,13 @@ import {
     saveWorldSnapshot,
     restoreLatestWorldSnapshot,
     clearRemoteBuilders,
-    disconnectNoteCraftNetwork
+    disconnectNoteCraftNetwork,
+    duplicateCurrentWorldWithName,
+    renameCurrentWorld,
+    inviteTeammateToWorld,
+    joinWorldByCode,
+    fetchAccessibleWorlds,
+    isCustomWorld
 } from './network.js';
 
 let keyDownHandler = null;
@@ -84,6 +90,191 @@ async function handleExportWorldAction() {
         }
     } else {
         showNoteCraftToast('⚠️ Could not export world file.', '#f87171', 2400);
+    }
+}
+
+async function handleWorldsAndTeamsModal() {
+    if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+    }
+
+    const existingModal = document.getElementById('notecraft-worlds-modal');
+    if (existingModal) existingModal.remove();
+
+    const lp = ncState.localPlayer;
+    const playerInfo = { id: lp.id, name: lp.name, avatar: lp.avatar };
+    const accessibleWorlds = await fetchAccessibleWorlds(playerInfo);
+
+    const container = document.getElementById('visualizer-wrapper') || document.body;
+    const modal = document.createElement('div');
+    modal.id = 'notecraft-worlds-modal';
+    modal.style.cssText = `
+        position: absolute; inset: 0; z-index: 125;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(4px);
+    `;
+
+    const currentName = ncState.worldMeta?.name || 'Edmund Rice College Campus';
+    const isCustom = isCustomWorld();
+    const isOwner = isCustom && (!ncState.worldMeta?.ownerId || ncState.worldMeta.ownerId === lp.id);
+    const membersList = Object.values(ncState.worldMeta?.members || {});
+
+    const worldOptionsHtml = accessibleWorlds.map(w => {
+        const activeTag = w.id === ncState.worldId ? ' (Current)' : '';
+        const roleTag = w.role === 'owner' ? '👑 Owner' : (w.role === 'teammate' ? '🤝 Teammate' : '🏫 Public');
+        return `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; border-radius:6px; background:#1e293b; border:1px solid ${w.id === ncState.worldId ? '#c084fc' : '#334155'}; margin-bottom:5px;">
+                <div style="min-width:0;">
+                    <div style="font-size:12px; font-weight:800; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${w.name}${activeTag}</div>
+                    <div style="font-size:10px; color:#94a3b8;">${roleTag} • Host: ${w.ownerName}</div>
+                </div>
+                ${w.id !== ncState.worldId
+                    ? `<button data-switch-world="${w.id}" type="button" style="padding:5px 10px; border-radius:6px; border:none; background:#38bdf8; color:#0f172a; font-weight:900; font-size:11px; cursor:pointer; flex-shrink:0;">Enter</button>`
+                    : `<span style="font-size:10px; font-weight:900; color:#4ade80; flex-shrink:0;">ACTIVE</span>`
+                }
+            </div>
+        `;
+    }).join('');
+
+    const teamSectionHtml = isCustom ? `
+        <div style="margin-top:10px; padding-top:10px; border-top:1px solid #334155;">
+            <div style="font-size:11px; font-weight:900; color:#38bdf8; margin-bottom:5px;">✏️ RENAME WORLD & TEAM INVITES</div>
+            ${isOwner ? `
+                <div style="display:flex; gap:6px; margin-bottom:8px;">
+                    <input id="nc-rename-input" type="text" value="${currentName.replace(/"/g, '&quot;')}" placeholder="New world name..."
+                        style="flex:1; padding:6px 8px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:12px; outline:none;" />
+                    <button id="nc-rename-btn" type="button"
+                        style="padding:6px 10px; border-radius:6px; border:none; background:#facc15; color:#0f172a; font-weight:900; font-size:11px; cursor:pointer;">Rename</button>
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <input id="nc-invite-input" type="text" placeholder="Invite teammate by student name..."
+                        style="flex:1; padding:6px 8px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:12px; outline:none;" />
+                    <button id="nc-invite-btn" type="button"
+                        style="padding:6px 10px; border-radius:6px; border:none; background:#4ade80; color:#0f172a; font-weight:900; font-size:11px; cursor:pointer;">+ Invite</button>
+                </div>
+            ` : ''}
+            <div style="font-size:10.5px; color:#cbd5e1; margin-bottom:4px;">
+                World Invite Code: <code style="background:#020617; padding:2px 6px; border-radius:4px; color:#facc15; user-select:all;">${ncState.worldId}</code>
+            </div>
+            <div style="font-size:10.5px; color:#94a3b8;">
+                Team Contributors (${membersList.length}): ${membersList.map(m => m.name).join(', ') || lp.name}
+            </div>
+        </div>
+    ` : '';
+
+    modal.innerHTML = `
+        <div style="background:#0f172a; border:2px solid #c084fc; border-radius:12px; padding:16px 20px; width:410px; max-width:94%; max-height:90%; overflow-y:auto; color:#fff; font-family:sans-serif; box-shadow:0 14px 36px rgba(0,0,0,0.65);">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+                <div style="font-weight:900; font-size:15px; color:#c084fc;">👥 WORLDS & TEAM BUILDER</div>
+                <button id="nc-worlds-close" type="button" style="background:transparent; border:none; color:#94a3b8; font-size:16px; font-weight:900; cursor:pointer;">✕</button>
+            </div>
+
+            <div style="font-size:11px; font-weight:900; color:#4ade80; margin-bottom:4px;">🧬 DUPLICATE CURRENT WORLD</div>
+            <div style="display:flex; gap:6px; margin-bottom:10px;">
+                <input id="nc-dup-name" type="text" placeholder="Name your new world (e.g. Year 8 Band Campus)..."
+                    style="flex:1; padding:7px 9px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:12px; outline:none;" />
+                <button id="nc-dup-btn" type="button"
+                    style="padding:7px 12px; border-radius:6px; border:none; background:#a855f7; color:#fff; font-weight:900; font-size:11.5px; cursor:pointer;">Duplicate</button>
+            </div>
+
+            <div style="font-size:11px; font-weight:900; color:#38bdf8; margin-bottom:4px;">🌍 YOUR WORLDS & TEAM INVITES</div>
+            <div style="max-height:130px; overflow-y:auto; margin-bottom:8px;">
+                ${worldOptionsHtml}
+            </div>
+
+            <div style="display:flex; gap:6px;">
+                <input id="nc-join-code" type="text" placeholder="Paste invite World Code to join..."
+                    style="flex:1; padding:6px 8px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:11.5px; outline:none;" />
+                <button id="nc-join-btn" type="button"
+                    style="padding:6px 10px; border-radius:6px; border:1px solid #38bdf8; background:#0f172a; color:#38bdf8; font-weight:900; font-size:11px; cursor:pointer;">Join Code</button>
+            </div>
+
+            ${teamSectionHtml}
+        </div>
+    `;
+
+    container.appendChild(modal);
+
+    const closeModal = () => {
+        if (modal.parentNode) modal.parentNode.removeChild(modal);
+    };
+
+    modal.querySelector('#nc-worlds-close').onclick = closeModal;
+    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+    modal.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') closeModal();
+    };
+
+    // Duplicate current world with custom name
+    modal.querySelector('#nc-dup-btn').onclick = async () => {
+        const nameInput = modal.querySelector('#nc-dup-name');
+        const chosenName = (nameInput.value || '').trim();
+        if (!chosenName) {
+            showNoteCraftToast('⚠️ Please enter a name for your duplicated world!', '#facc15', 2400);
+            nameInput.focus();
+            return;
+        }
+        closeModal();
+        showNoteCraftToast(`🧬 Creating "${chosenName}"...`, '#c084fc', 1600);
+        const res = await duplicateCurrentWorldWithName(chosenName, playerInfo);
+        if (res?.ok) {
+            showNoteCraftToast(`✅ Created "${res.name}" (${res.blockCount} blocks)! Invite teammates via [M].`, '#4ade80', 3800);
+        }
+    };
+
+    // Switch between accessible worlds
+    modal.querySelectorAll('[data-switch-world]').forEach(btn => {
+        btn.onclick = async () => {
+            const targetWorldId = btn.getAttribute('data-switch-world');
+            closeModal();
+            ncState.world.undoStack = [];
+            ncState.world.dirty = true;
+            await connectNoteCraftNetwork(targetWorldId, playerInfo);
+            showNoteCraftToast(`🌍 Switched to ${ncState.worldMeta?.name || targetWorldId}!`, '#38bdf8', 2800);
+        };
+    });
+
+    // Join via World Code
+    modal.querySelector('#nc-join-btn').onclick = async () => {
+        const code = (modal.querySelector('#nc-join-code').value || '').trim();
+        if (!code) return;
+        const res = await joinWorldByCode(code, playerInfo);
+        if (res?.ok) {
+            closeModal();
+            showNoteCraftToast(`🤝 Joined team world "${res.name}"!`, '#4ade80', 3200);
+        } else {
+            showNoteCraftToast('⚠️ World code not found.', '#f87171', 2400);
+        }
+    };
+
+    // Rename & Invite handlers (for custom worlds)
+    const renameBtn = modal.querySelector('#nc-rename-btn');
+    if (renameBtn) {
+        renameBtn.onclick = async () => {
+            const newName = (modal.querySelector('#nc-rename-input').value || '').trim();
+            const res = await renameCurrentWorld(newName, playerInfo);
+            if (res?.ok) {
+                showNoteCraftToast(`✏️ World renamed to "${res.name}"!`, '#facc15', 2600);
+                handleWorldsAndTeamsModal();
+            }
+        };
+    }
+
+    const inviteBtn = modal.querySelector('#nc-invite-btn');
+    if (inviteBtn) {
+        inviteBtn.onclick = async () => {
+            const inviteInput = modal.querySelector('#nc-invite-input');
+            const target = (inviteInput.value || '').trim();
+            if (!target) return;
+            const res = await inviteTeammateToWorld(target, playerInfo);
+            if (res?.ok) {
+                showNoteCraftToast(`📨 Invited ${res.member.name} to contribute!`, '#4ade80', 3000);
+                handleWorldsAndTeamsModal();
+            } else if (res?.error === 'NOT_WORLD_OWNER') {
+                showNoteCraftToast('🔒 Only the world creator can invite teammates.', '#f87171', 2400);
+            }
+        };
     }
 }
 
@@ -132,22 +323,13 @@ function handleImportWorldAction() {
     cancelBtn.onclick = closeModal;
     modal.onclick = (e) => { if (e.target === modal) closeModal(); };
 
-    // Prevent game WASD/hotkeys from firing while typing the password
     modal.onkeydown = (e) => {
         e.stopPropagation();
         if (e.key === 'Escape') closeModal();
         if (e.key === 'Enter') confirmBtn.click();
     };
 
-    confirmBtn.onclick = () => {
-        const entered = (pwInput.value || '').trim().toUpperCase();
-        if (entered !== IMPORT_PASSWORD) {
-            showNoteCraftToast('🔒 Incorrect import password!', '#f87171', 2600);
-            pwInput.value = '';
-            pwInput.focus();
-            return;
-        }
-
+    const openFilePicker = () => {
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = '.json,application/json';
@@ -177,8 +359,26 @@ function handleImportWorldAction() {
         };
 
         document.body.appendChild(fileInput);
-        // Triggered directly inside confirmBtn's click handler so the browser allows the file picker
         fileInput.click();
+    };
+
+    // World owner can import directly into their custom world without teacher password
+    const isCustomOwner = isCustomWorld() && ncState.worldMeta?.ownerId === ncState.localPlayer?.id;
+    if (isCustomOwner) {
+        closeModal();
+        openFilePicker();
+        return;
+    }
+
+    confirmBtn.onclick = () => {
+        const entered = (pwInput.value || '').trim().toUpperCase();
+        if (entered !== IMPORT_PASSWORD) {
+            showNoteCraftToast('🔒 Incorrect import password!', '#f87171', 2600);
+            pwInput.value = '';
+            pwInput.focus();
+            return;
+        }
+        openFilePicker();
     };
 
     setTimeout(() => pwInput.focus(), 20);
@@ -271,18 +471,18 @@ function handleToggleLockAction() {
     const res = toggleLockOnTargetOrLastBuild();
     if (!res) return;
     if (res.error === 'NOT_OWNER') {
-        showNoteCraftToast(`🔒 Only ${res.ownerName} or a teacher can modify this lock!`, '#f87171', 2400);
+        showNoteCraftToast(`🔒 Only ${res.ownerName} or a teacher can modify this block!`, '#f87171', 2400);
         return;
     }
     if (res.error === 'NO_TARGET_OR_BUILD') {
-        showNoteCraftToast('Aim at a block or place a creation first to lock/unlock it.', '#94a3b8', 2000);
+        showNoteCraftToast('Aim at your block or place a creation first to lock/unlock it.', '#94a3b8', 2000);
         return;
     }
     if (res.updatedLocks && res.updatedLocks.length > 0) {
         syncLockUpdates(res.updatedLocks);
         showNoteCraftToast(
             res.locked
-                ? `🔒 Locked ${res.count} block(s) — only teachers can destroy!`
+                ? `🔒 Locked ${res.count} block(s)!`
                 : `🔓 Unlocked ${res.count} block(s).`,
             res.locked ? '#4ade80' : '#facc15',
             2200
@@ -335,7 +535,11 @@ function handleBreakBlockAction() {
     const res = breakTargetBlock();
     if (!res) return;
     if (res.error === 'LOCKED_BLOCK') {
-        showNoteCraftToast(`🔒 Locked creation by ${res.ownerName} — only a teacher can delete it!`, '#f87171', 2600);
+        showNoteCraftToast(`🔒 Locked creation by ${res.ownerName} — cannot delete!`, '#f87171', 2600);
+        return;
+    }
+    if (res.error === 'NOT_BLOCK_OWNER') {
+        showNoteCraftToast(`🚫 You can only delete blocks that you added (built by ${res.ownerName})!`, '#f87171', 2600);
         return;
     }
     if (res.changes) {
@@ -346,7 +550,7 @@ function handleBreakBlockAction() {
 function handleUndoAction() {
     const undone = undoLastAction();
     if (!undone || !undone.changes || undone.changes.length === 0) {
-        showNoteCraftToast('Nothing left to undo (or blocks are locked)!', '#94a3b8', 1800);
+        showNoteCraftToast('Nothing left to undo (or blocks belong to another builder)!', '#94a3b8', 1800);
         return;
     }
     undone.changes.forEach(c => { if (c) syncBlockChange(c); });
@@ -368,6 +572,12 @@ function attachInputListeners(containerEl) {
         if (e.code === 'KeyX' || (e.code === 'Escape' && e.shiftKey)) {
             e.preventDefault();
             quitNoteCraft();
+            return;
+        }
+
+        if (e.code === 'KeyM') {
+            e.preventDefault();
+            handleWorldsAndTeamsModal();
             return;
         }
 
@@ -502,6 +712,12 @@ function attachInputListeners(containerEl) {
                 e.preventDefault();
                 e.stopPropagation();
                 quitNoteCraft();
+                return;
+            }
+            if (e.button === 0 && isPointInsideRect(hx, hy, ncState.worldsButtonRect)) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleWorldsAndTeamsModal();
                 return;
             }
             if (e.button === 0 && isPointInsideRect(hx, hy, ncState.exportButtonRect)) {
@@ -681,6 +897,7 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     ncState.worldId = worldId;
     ncState.world.undoStack = [];
     ncState.world.locks = {};
+    ncState.world.owners = {};
     ncState.activeExplosions = [];
     ncState.creatures = [];
     ncState.flatMode = false;
@@ -688,6 +905,7 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     ncState.brushAnchor = null;
     ncState.grapple = { active: false, anchor: null, ropeLength: 0, ziplineSpeed: 14.5 };
     ncState.quitButtonRect = null;
+    ncState.worldsButtonRect = null;
     ncState.exportButtonRect = null;
     ncState.importButtonRect = null;
     ncState.restoreButtonRect = null;
@@ -752,9 +970,9 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
         lp.isFlying = true;
         lp.flightTimer = 3600;
         updateInventory();
-        showNoteCraftToast('👑 Teacher Creative Mode: [B] Brush • [G] Grapple • [L] Lock • [P] Export • [I] Import', '#4ade80', 4200);
+        showNoteCraftToast('👑 Teacher Creative Mode: [M] Worlds/Teams • [B] Brush • [P] Export • [I] Import', '#4ade80', 4200);
     } else {
-        showNoteCraftToast('Left-Click Build • [G] Grapple • [B] Brush • [L] Lock • [P] Export • [X] Quit', '#38bdf8', 3600);
+        showNoteCraftToast('Left-Click Build • R-Click Break Own • [M] Duplicate/Teams • [P] Export • [X] Quit', '#38bdf8', 3800);
     }
 
     ncState.lastFrameTime = performance.now();
