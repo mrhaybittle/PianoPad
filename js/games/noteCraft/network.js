@@ -1,5 +1,6 @@
 // js/games/noteCraft/network.js
 import { ncState } from './state.js';
+import { showNoteCraftToast } from './hud.js';
 
 let roomUnsubscribe = null;
 let lastPosSyncAt = 0;
@@ -12,9 +13,56 @@ function getBackupBasePath(worldId) {
     return `pianopad_tournaments/notecraft_backups_${worldId || 'school_campus_main'}`;
 }
 
+// Keep inside pianopad_tournaments/ so existing Firebase RTDB rules allow read/write
 function getUserWorldsPath(userId) {
     const safeId = String(userId || 'default').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    return `pianopad_notecraft_user_worlds/${safeId}`;
+    return `pianopad_tournaments/notecraft_user_worlds/${safeId}`;
+}
+
+function getLocalStorageIndexKey(userId) {
+    const safeId = String(userId || 'default').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    return `notecraft_saved_worlds_index_${safeId}`;
+}
+
+function getLocalStorageWorldKey(worldId) {
+    return `notecraft_world_data_${worldId || 'school_campus_main'}`;
+}
+
+function saveWorldLocally(worldId, meta, blocks, owners, locks) {
+    try {
+        localStorage.setItem(
+            getLocalStorageWorldKey(worldId),
+            JSON.stringify({ meta, blocks, owners, locks, savedAt: Date.now() })
+        );
+    } catch (e) {
+        console.warn('Local world cache full:', e);
+    }
+}
+
+function loadWorldLocally(worldId) {
+    try {
+        const raw = localStorage.getItem(getLocalStorageWorldKey(worldId));
+        return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function upsertLocalWorldIndex(userId, entry) {
+    try {
+        const key = getLocalStorageIndexKey(userId);
+        const existing = JSON.parse(localStorage.getItem(key) || '{}');
+        existing[entry.id] = entry;
+        localStorage.setItem(key, JSON.stringify(existing));
+    } catch (_) {}
+}
+
+function getLocalWorldIndex(userId) {
+    try {
+        return JSON.parse(localStorage.getItem(getLocalStorageIndexKey(userId)) || '{}');
+    } catch (_) {
+        return {};
+    }
 }
 
 export function isCustomWorld(worldId = ncState.worldId) {
@@ -24,13 +72,30 @@ export function isCustomWorld(worldId = ncState.worldId) {
 export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
     disconnectNoteCraftNetwork();
     ncState.worldId = worldId || 'school_campus_main';
-    ncState.worldMeta = {
-        id: ncState.worldId,
-        name: ncState.worldId === 'school_campus_main' ? 'Edmund Rice College Campus' : 'Custom World',
-        ownerId: null,
-        ownerName: null,
-        members: {}
-    };
+
+    // Load local cached copy immediately so blocks appear even before Firebase responds
+    const localCached = loadWorldLocally(ncState.worldId);
+    if (localCached && isCustomWorld(ncState.worldId)) {
+        ncState.worldMeta = localCached.meta || {
+            id: ncState.worldId,
+            name: ncState.worldId,
+            ownerId: localPlayerInfo.id,
+            ownerName: localPlayerInfo.name,
+            members: {}
+        };
+        ncState.world.deltas = localCached.blocks || {};
+        ncState.world.owners = localCached.owners || {};
+        ncState.world.locks = localCached.locks || {};
+        ncState.world.dirty = true;
+    } else {
+        ncState.worldMeta = {
+            id: ncState.worldId,
+            name: ncState.worldId === 'school_campus_main' ? 'Edmund Rice College Campus' : 'Custom World',
+            ownerId: null,
+            ownerName: null,
+            members: {}
+        };
+    }
 
     if (!window.firebaseDb || !window.firebaseRef) return;
 
@@ -58,27 +123,38 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
         const blocksRef = window.firebaseRef(window.firebaseDb, `${basePath}/blocks`);
         const unsubBlocks = onValue(blocksRef, (snapshot) => {
             if (!ncState.active) return;
-            const data = snapshot.val() || {};
-            ncState.world.deltas = data;
-            ncState.world.dirty = true;
+            const data = snapshot.val();
+            if (data !== null) {
+                ncState.world.deltas = data;
+                ncState.world.dirty = true;
+                if (isCustomWorld(ncState.worldId)) {
+                    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+                }
+            }
         });
 
         // 3. Load & listen to per-block creator ownership
         const ownersRef = window.firebaseRef(window.firebaseDb, `${basePath}/owners`);
         const unsubOwners = onValue(ownersRef, (snapshot) => {
             if (!ncState.active) return;
-            ncState.world.owners = snapshot.val() || {};
+            const data = snapshot.val();
+            if (data !== null) {
+                ncState.world.owners = data;
+            }
         });
 
         // 4. Load & listen to creation locks
         const locksRef = window.firebaseRef(window.firebaseDb, `${basePath}/locks`);
         const unsubLocks = onValue(locksRef, (snapshot) => {
             if (!ncState.active) return;
-            ncState.world.locks = snapshot.val() || {};
-            ncState.world.dirty = true;
+            const data = snapshot.val();
+            if (data !== null) {
+                ncState.world.locks = data;
+                ncState.world.dirty = true;
+            }
         });
 
-        // 5. Register local builder presence (auto-removed on tab close)
+        // 5. Register local builder presence
         const myPlayerRef = window.firebaseRef(window.firebaseDb, `${basePath}/players/${localPlayerInfo.id}`);
         await set(myPlayerRef, {
             id: localPlayerInfo.id,
@@ -94,7 +170,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             window.firebaseOnDisconnect(myPlayerRef).remove();
         }
 
-        // 6. Listen to classmate/teammate avatars (ignore stale records > 25s)
+        // 6. Listen to classmate/teammate avatars
         const playersRef = window.firebaseRef(window.firebaseDb, `${basePath}/players`);
         const unsubPlayers = onValue(playersRef, (snapshot) => {
             if (!ncState.active) return;
@@ -137,7 +213,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             }
         };
     } catch (err) {
-        console.warn('NoteCraft Firebase sync unavailable, running in local offline sandbox:', err);
+        console.warn('NoteCraft Firebase sync error:', err);
     }
 }
 
@@ -167,26 +243,37 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
         }
     };
 
-    if (window.firebaseDb && window.firebaseRef) {
-        const { set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
-        const basePath = getWorldBasePath(newWorldId);
-        await set(window.firebaseRef(window.firebaseDb, `${basePath}/meta`), meta);
-        await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), clonedBlocks);
-        await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), clonedOwners);
-        await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), clonedLocks);
+    const indexEntry = {
+        id: newWorldId,
+        name: cleanName,
+        ownerId: localPlayerInfo.id,
+        ownerName: localPlayerInfo.name || 'Builder',
+        role: 'owner',
+        updatedAt: Date.now()
+    };
 
-        // Index world in creator's directory (both by playerId and normalized name for easy invites)
-        const indexEntry = {
-            id: newWorldId,
-            name: cleanName,
-            ownerId: localPlayerInfo.id,
-            ownerName: localPlayerInfo.name || 'Builder',
-            role: 'owner',
-            updatedAt: Date.now()
-        };
-        await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(localPlayerInfo.id)}/${newWorldId}`), indexEntry);
-        if (localPlayerInfo.name) {
-            await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(`name_${localPlayerInfo.name}`)}/${newWorldId}`), indexEntry);
+    // Always persist locally first as guaranteed fallback
+    saveWorldLocally(newWorldId, meta, clonedBlocks, clonedOwners, clonedLocks);
+    upsertLocalWorldIndex(localPlayerInfo.id, indexEntry);
+
+    let firebaseSaved = false;
+    if (window.firebaseDb && window.firebaseRef) {
+        try {
+            const { set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+            const basePath = getWorldBasePath(newWorldId);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/meta`), meta);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), clonedBlocks);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), clonedOwners);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), clonedLocks);
+
+            await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(localPlayerInfo.id)}/${newWorldId}`), indexEntry);
+            if (localPlayerInfo.name) {
+                await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(`name_${localPlayerInfo.name}`)}/${newWorldId}`), indexEntry);
+            }
+            firebaseSaved = true;
+        } catch (err) {
+            console.error('Firebase world duplicate write failed:', err);
+            showNoteCraftToast(`⚠️ Saved locally only (Firebase error: ${err.code || err.message})`, '#facc15', 4000);
         }
     }
 
@@ -199,7 +286,13 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
     await connectNoteCraftNetwork(newWorldId, localPlayerInfo);
     ncState.worldMeta = meta;
 
-    return { ok: true, worldId: newWorldId, name: cleanName, blockCount: Object.keys(clonedBlocks).length };
+    return {
+        ok: true,
+        worldId: newWorldId,
+        name: cleanName,
+        blockCount: Object.keys(clonedBlocks).length,
+        firebaseSaved
+    };
 }
 
 export async function renameCurrentWorld(newName, localPlayerInfo) {
@@ -208,23 +301,39 @@ export async function renameCurrentWorld(newName, localPlayerInfo) {
     if (ncState.worldId === 'school_campus_main') return { error: 'CANNOT_RENAME_MAIN' };
 
     if (ncState.worldMeta) ncState.worldMeta.name = cleanName;
+    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+
+    if (localPlayerInfo?.id) {
+        upsertLocalWorldIndex(localPlayerInfo.id, {
+            id: ncState.worldId,
+            name: cleanName,
+            ownerId: ncState.worldMeta?.ownerId || localPlayerInfo.id,
+            ownerName: ncState.worldMeta?.ownerName || localPlayerInfo.name || 'Builder',
+            role: 'owner',
+            updatedAt: Date.now()
+        });
+    }
 
     if (window.firebaseDb && window.firebaseRef) {
-        const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
-        const basePath = getWorldBasePath(ncState.worldId);
-        await update(window.firebaseRef(window.firebaseDb, `${basePath}/meta`), { name: cleanName });
+        try {
+            const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+            const basePath = getWorldBasePath(ncState.worldId);
+            await update(window.firebaseRef(window.firebaseDb, `${basePath}/meta`), { name: cleanName });
 
-        if (localPlayerInfo?.id) {
-            await update(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(localPlayerInfo.id)}/${ncState.worldId}`), {
-                name: cleanName,
-                updatedAt: Date.now()
-            }).catch(() => {});
-        }
-        if (localPlayerInfo?.name) {
-            await update(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(`name_${localPlayerInfo.name}`)}/${ncState.worldId}`), {
-                name: cleanName,
-                updatedAt: Date.now()
-            }).catch(() => {});
+            if (localPlayerInfo?.id) {
+                await update(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(localPlayerInfo.id)}/${ncState.worldId}`), {
+                    name: cleanName,
+                    updatedAt: Date.now()
+                }).catch(() => {});
+            }
+            if (localPlayerInfo?.name) {
+                await update(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(`name_${localPlayerInfo.name}`)}/${ncState.worldId}`), {
+                    name: cleanName,
+                    updatedAt: Date.now()
+                }).catch(() => {});
+            }
+        } catch (err) {
+            console.warn('Rename sync error:', err);
         }
     }
     return { ok: true, name: cleanName };
@@ -251,24 +360,28 @@ export async function inviteTeammateToWorld(targetNameOrId, localPlayerInfo) {
 
     if (!ncState.worldMeta.members) ncState.worldMeta.members = {};
     ncState.worldMeta.members[memberKey] = memberObj;
+    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
 
     if (window.firebaseDb && window.firebaseRef) {
-        const { set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
-        const basePath = getWorldBasePath(ncState.worldId);
-        await set(window.firebaseRef(window.firebaseDb, `${basePath}/meta/members/${memberKey}`), memberObj);
+        try {
+            const { set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+            const basePath = getWorldBasePath(ncState.worldId);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/meta/members/${memberKey}`), memberObj);
 
-        const inviteRecord = {
-            id: ncState.worldId,
-            name: meta.name || ncState.worldId,
-            ownerId: meta.ownerId || localPlayerInfo.id,
-            ownerName: meta.ownerName || localPlayerInfo.name || 'Builder',
-            role: 'teammate',
-            invitedBy: localPlayerInfo.name || 'Builder',
-            updatedAt: Date.now()
-        };
-        // Save invite under both ID and normalized student name so it appears in their list automatically
-        await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(memberKey)}/${ncState.worldId}`), inviteRecord);
-        await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(`name_${rawTarget}`)}/${ncState.worldId}`), inviteRecord);
+            const inviteRecord = {
+                id: ncState.worldId,
+                name: meta.name || ncState.worldId,
+                ownerId: meta.ownerId || localPlayerInfo.id,
+                ownerName: meta.ownerName || localPlayerInfo.name || 'Builder',
+                role: 'teammate',
+                invitedBy: localPlayerInfo.name || 'Builder',
+                updatedAt: Date.now()
+            };
+            await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(memberKey)}/${ncState.worldId}`), inviteRecord);
+            await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(`name_${rawTarget}`)}/${ncState.worldId}`), inviteRecord);
+        } catch (err) {
+            console.warn('Invite sync error:', err);
+        }
     }
 
     return { ok: true, member: memberObj, worldCode: ncState.worldId };
@@ -307,6 +420,7 @@ export async function joinWorldByCode(worldCodeInput, localPlayerInfo) {
                 role: 'teammate',
                 updatedAt: Date.now()
             };
+            upsertLocalWorldIndex(localPlayerInfo.id, indexEntry);
             await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(localPlayerInfo.id)}/${code}`), indexEntry);
             if (localPlayerInfo.name) {
                 await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(`name_${localPlayerInfo.name}`)}/${code}`), indexEntry);
@@ -330,33 +444,42 @@ export async function fetchAccessibleWorlds(localPlayerInfo) {
         role: 'public'
     });
 
-    if (!window.firebaseDb || !window.firebaseRef) {
-        return Array.from(results.values());
+    // 1. Merge locally cached worlds first
+    const localMap = getLocalWorldIndex(localPlayerInfo.id);
+    for (const [wid, info] of Object.entries(localMap)) {
+        if (info && typeof info === 'object') {
+            results.set(wid, info);
+        }
     }
 
-    try {
-        const { get } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
-        const paths = [getUserWorldsPath(localPlayerInfo.id)];
-        if (localPlayerInfo.name) {
-            paths.push(getUserWorldsPath(`name_${localPlayerInfo.name}`));
-        }
+    // 2. Merge Firebase worlds (by playerId and student name)
+    if (window.firebaseDb && window.firebaseRef) {
+        try {
+            const { get } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+            const paths = [getUserWorldsPath(localPlayerInfo.id)];
+            if (localPlayerInfo.name) {
+                paths.push(getUserWorldsPath(`name_${localPlayerInfo.name}`));
+            }
 
-        for (const p of paths) {
-            const snap = await get(window.firebaseRef(window.firebaseDb, p));
-            const val = snap.val() || {};
-            for (const [wid, info] of Object.entries(val)) {
-                if (info && typeof info === 'object') {
-                    results.set(wid, {
-                        id: wid,
-                        name: info.name || wid,
-                        ownerName: info.ownerName || 'Builder',
-                        role: info.role || 'teammate'
-                    });
+            for (const p of paths) {
+                const snap = await get(window.firebaseRef(window.firebaseDb, p));
+                const val = snap.val() || {};
+                for (const [wid, info] of Object.entries(val)) {
+                    if (info && typeof info === 'object') {
+                        const entry = {
+                            id: wid,
+                            name: info.name || wid,
+                            ownerName: info.ownerName || 'Builder',
+                            role: info.role || 'teammate'
+                        };
+                        results.set(wid, entry);
+                        upsertLocalWorldIndex(localPlayerInfo.id, entry);
+                    }
                 }
             }
+        } catch (err) {
+            console.warn('Could not load Firebase worlds list:', err);
         }
-    } catch (err) {
-        console.warn('Could not load accessible worlds:', err);
     }
 
     return Array.from(results.values());
@@ -388,7 +511,14 @@ export async function clearRemoteBuilders() {
 }
 
 export async function syncBlockChange(change) {
-    if (!change || !window.firebaseDb || !window.firebaseRef) return;
+    if (!change) return;
+
+    // Keep local cache up to date for custom worlds
+    if (isCustomWorld()) {
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+    }
+
+    if (!window.firebaseDb || !window.firebaseRef) return;
     try {
         const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
         const basePath = getWorldBasePath(ncState.worldId);
@@ -405,6 +535,11 @@ export async function syncBlockChange(change) {
 
 export async function syncLockUpdates(updatedLocks) {
     if (!Array.isArray(updatedLocks) || updatedLocks.length === 0) return;
+
+    if (isCustomWorld()) {
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+    }
+
     if (!window.firebaseDb || !window.firebaseRef) return;
     try {
         const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
@@ -525,6 +660,10 @@ export async function importWorldSnapshotJson(rawJsonText) {
         ncState.world.locks = cleanLocks;
         ncState.world.undoStack = [];
         ncState.world.dirty = true;
+
+        if (isCustomWorld()) {
+            saveWorldLocally(ncState.worldId, ncState.worldMeta, cleanBlocks, cleanOwners, cleanLocks);
+        }
 
         return {
             ok: true,
