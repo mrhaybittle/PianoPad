@@ -30,6 +30,43 @@ export function isBlockLocked(x, y, z) {
     return Boolean(locks[getCoordKey(x, y, z)]);
 }
 
+export function getBlockOwner(x, y, z) {
+    const owners = ncState.world && ncState.world.owners ? ncState.world.owners : {};
+    return owners[getCoordKey(x, y, z)] || null;
+}
+
+export function canUserModifyBlock(x, y, z, options = {}) {
+    if (options.ignoreOwnership || isTeacherBuilder()) return true;
+    const bx = Math.floor(x);
+    const by = Math.floor(y);
+    const bz = Math.floor(z);
+    const key = getCoordKey(bx, by, bz);
+    const lpId = ncState.localPlayer?.id;
+
+    // 1. Check explicit lock
+    const lockInfo = ncState.world?.locks?.[key];
+    if (lockInfo && lockInfo.ownerId && lockInfo.ownerId !== lpId) {
+        return false;
+    }
+
+    // 2. Check block creator ownership
+    const ownerInfo = ncState.world?.owners?.[key];
+    if (ownerInfo && ownerInfo.ownerId && ownerInfo.ownerId !== lpId) {
+        return false;
+    }
+
+    // 3. Protect legacy/unattributed non-air blocks that aren't part of the base terrain
+    const currentBlock = getBlockAt(bx, by, bz);
+    if (currentBlock !== BLOCKS.AIR && !ownerInfo) {
+        const baseBlock = getBaseTerrainBlock(bx, by, bz);
+        if (currentBlock !== baseBlock) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 export function toggleLockOnTargetOrLastBuild() {
     if (!ncState.world.locks) ncState.world.locks = {};
     const lp = ncState.localPlayer;
@@ -40,8 +77,12 @@ export function toggleLockOnTargetOrLastBuild() {
     if (target && target.hit && target.y > 1) {
         const key = getCoordKey(target.x, target.y, target.z);
         const existing = ncState.world.locks[key];
+        const blockOwner = ncState.world.owners ? ncState.world.owners[key] : null;
         if (existing && existing.ownerId && existing.ownerId !== lp.id && !teacher) {
             return { error: 'NOT_OWNER', ownerName: existing.ownerName || 'another builder' };
+        }
+        if (blockOwner && blockOwner.ownerId && blockOwner.ownerId !== lp.id && !teacher) {
+            return { error: 'NOT_OWNER', ownerName: blockOwner.ownerName || 'another builder' };
         }
         if (existing) {
             delete ncState.world.locks[key];
@@ -141,16 +182,29 @@ export function setBlockAt(x, y, z, blockId, options = {}) {
     if (by < 1 || by >= 23) return null;
 
     const key = getCoordKey(bx, by, bz);
-    if (!options.ignoreLocks && isBlockLocked(bx, by, bz) && !isTeacherBuilder()) {
+    if (!options.ignoreLocks && !canUserModifyBlock(bx, by, bz, options)) {
         return null;
     }
 
+    if (!ncState.world.owners) ncState.world.owners = {};
     ncState.world.deltas[key] = blockId;
-    if (!options.ignoreLocks && blockId === BLOCKS.AIR && ncState.world.locks && ncState.world.locks[key]) {
-        delete ncState.world.locks[key];
+
+    let ownerData = null;
+    if (blockId === BLOCKS.AIR) {
+        delete ncState.world.owners[key];
+        if (!options.ignoreLocks && ncState.world.locks && ncState.world.locks[key]) {
+            delete ncState.world.locks[key];
+        }
+    } else {
+        ownerData = {
+            ownerId: options.ownerId || ncState.localPlayer?.id || 'unknown',
+            ownerName: options.ownerName || ncState.localPlayer?.name || 'Builder'
+        };
+        ncState.world.owners[key] = ownerData;
     }
+
     ncState.world.dirty = true;
-    return { key, x: bx, y: by, z: bz, blockId };
+    return { key, x: bx, y: by, z: bz, blockId, ownerData };
 }
 
 export function isBlockSolid(blockId) {
@@ -226,11 +280,24 @@ export function pushUndoEntry(changesArray) {
 export function breakTargetBlock() {
     const target = ncState.targetBlock;
     if (!target || !target.hit || target.y <= 1) return null; // Protect y=1 floor
+
     const teacher = isTeacherBuilder();
-    const lockInfo = ncState.world.locks ? ncState.world.locks[getCoordKey(target.x, target.y, target.z)] : null;
-    if (lockInfo && !teacher) {
-        return { error: 'LOCKED_BLOCK', ownerName: lockInfo.ownerName || 'a builder' };
+    const key = getCoordKey(target.x, target.y, target.z);
+    const lockInfo = ncState.world.locks ? ncState.world.locks[key] : null;
+    const ownerInfo = ncState.world.owners ? ncState.world.owners[key] : null;
+
+    if (!teacher) {
+        if (lockInfo && lockInfo.ownerId !== ncState.localPlayer?.id) {
+            return { error: 'LOCKED_BLOCK', ownerName: lockInfo.ownerName || 'another builder' };
+        }
+        if (ownerInfo && ownerInfo.ownerId && ownerInfo.ownerId !== ncState.localPlayer?.id) {
+            return { error: 'NOT_BLOCK_OWNER', ownerName: ownerInfo.ownerName || 'another builder' };
+        }
+        if (!ownerInfo && getBlockAt(target.x, target.y, target.z) !== getBaseTerrainBlock(target.x, target.y, target.z)) {
+            return { error: 'NOT_BLOCK_OWNER', ownerName: 'another builder' };
+        }
     }
+
     const prevBlockId = getBlockAt(target.x, target.y, target.z);
     const change = setBlockAt(target.x, target.y, target.z, BLOCKS.AIR);
     if (!change) return null;
@@ -262,7 +329,7 @@ function detonateExplosion(exp) {
     const changes = [];
     const radiusSq = EXPLOSION_RADIUS * EXPLOSION_RADIUS;
 
-    if (exp.y > 1 && getBlockAt(exp.x, exp.y, exp.z) !== BLOCKS.AIR) {
+    if (exp.y > 1 && getBlockAt(exp.x, exp.y, exp.z) !== BLOCKS.AIR && canUserModifyBlock(exp.x, exp.y, exp.z)) {
         const selfClear = setBlockAt(exp.x, exp.y, exp.z, BLOCKS.AIR);
         if (selfClear) changes.push(selfClear);
     }
@@ -277,7 +344,7 @@ function detonateExplosion(exp) {
                 const bz = exp.z + dz;
 
                 if (by <= 1) continue;
-                if (isBlockLocked(bx, by, bz) && !isTeacherBuilder()) continue;
+                if (!canUserModifyBlock(bx, by, bz)) continue;
                 if (getBlockAt(bx, by, bz) === BLOCKS.AIR) continue;
 
                 const cleared = setBlockAt(bx, by, bz, BLOCKS.AIR);
@@ -486,7 +553,7 @@ export function placeSelectedBlock() {
         for (const pt of spanCoords) {
             const prev = getBlockAt(pt.x, pt.y, pt.z);
             if (prev === renderId) continue;
-            if (isBlockLocked(pt.x, pt.y, pt.z) && !teacher) continue;
+            if (!canUserModifyBlock(pt.x, pt.y, pt.z)) continue;
             candidates.push({ x: pt.x, y: pt.y, z: pt.z, prev });
         }
 
@@ -606,7 +673,7 @@ export function undoLastAction() {
     let totalRefund = 0;
 
     for (const action of actionSet) {
-        if (isBlockLocked(action.x, action.y, action.z) && !teacher) continue;
+        if (!canUserModifyBlock(action.x, action.y, action.z) && !teacher) continue;
         const c = setBlockAt(action.x, action.y, action.z, action.prevBlockId);
         if (c) syncedChanges.push(c);
         if (action.refundedCost > 0) totalRefund += action.refundedCost;
@@ -630,7 +697,6 @@ export function updatePlayerPhysics(dt) {
         lp.speedBoostTimer = Math.max(0, lp.speedBoostTimer - dt);
     }
 
-    // 1. Grapple Gun / Flying Fox Zipline Movement
     if (ncState.grapple && ncState.grapple.active && ncState.grapple.anchor) {
         const a = ncState.grapple.anchor;
         const dx = a.x - lp.x;
@@ -666,7 +732,6 @@ export function updatePlayerPhysics(dt) {
         }
     }
 
-    // 2. Check block directly beneath player's feet
     const footBlock = getBlockAt(Math.floor(lp.x), Math.floor(lp.y - 0.12), Math.floor(lp.z));
     if (footBlock === BLOCKS.SPEED_STRIP) {
         lp.speedBoostTimer = 1.5;
@@ -691,7 +756,6 @@ export function updatePlayerPhysics(dt) {
     let moveX = (-sinY * forward + cosY * strafe) * speed;
     let moveZ = (-cosY * forward - sinY * strafe) * speed;
 
-    // 3. Sliding Ramp Block Mechanics (ice momentum + downhill slope acceleration)
     if (!lp.slideMomentum) lp.slideMomentum = { x: 0, z: 0 };
     if (footBlock === BLOCKS.SLIDE_BLOCK && lp.isGrounded) {
         lp.slideMomentum.x = lp.slideMomentum.x * 0.92 + moveX * 0.14;
