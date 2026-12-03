@@ -1,7 +1,7 @@
 // js/games/noteCraft/hud.js
 import { BLOCKS, BLOCK_COSTS } from './constants.js';
 import { ncState } from './state.js';
-import { WORLD_HALF_X, WORLD_HALF_Z, getCurrentCampusZone, isBlockLocked } from './engine.js';
+import { WORLD_HALF_X, WORLD_HALF_Z, getCurrentCampusZone, isBlockLocked, getBlockOwner } from './engine.js';
 import { isTeacherBuilder, CREATURE_CHALLENGES, isCreatureChallengeCompleted } from './economy.js';
 import campusPreset from './campusPreset.js';
 
@@ -79,8 +79,8 @@ function getCurrentBuildingOrZone(x, z) {
 }
 
 function drawActionButtons(ctx, W, teacher) {
-    const btnW = 106;
-    const btnH = 30;
+    const btnW = 112;
+    const btnH = 29;
     const bx = W - btnW - 12;
 
     // 1. Quit Button
@@ -96,12 +96,28 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 10.5px sans-serif';
+    ctx.font = '900 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 19);
+    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 18);
 
-    // 2. Download / Export World JSON Button
-    const exportY = quitY + btnH + 5;
+    // 2. Worlds & Teams Manager Button
+    const worldsY = quitY + btnH + 5;
+    ncState.worldsButtonRect = { x: bx, y: worldsY, w: btnW, h: btnH };
+
+    ctx.fillStyle = 'rgba(88, 28, 135, 0.94)';
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, worldsY, btnW, btnH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 10px sans-serif';
+    ctx.fillText('👥 WORLDS [M]', bx + btnW / 2, worldsY + 18);
+
+    // 3. Download / Export World JSON Button
+    const exportY = worldsY + btnH + 5;
     ncState.exportButtonRect = { x: bx, y: exportY, w: btnW, h: btnH };
 
     ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
@@ -113,10 +129,10 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 10.5px sans-serif';
-    ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 19);
+    ctx.font = '900 10px sans-serif';
+    ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 18);
 
-    // 3. Password-Protected Import JSON Button
+    // 4. Import JSON Button
     const importY = exportY + btnH + 5;
     ncState.importButtonRect = { x: bx, y: importY, w: btnW, h: btnH };
 
@@ -129,10 +145,10 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.stroke();
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 10.5px sans-serif';
-    ctx.fillText('⬆️ IMPORT [I]', bx + btnW / 2, importY + 19);
+    ctx.font = '900 10px sans-serif';
+    ctx.fillText('⬆️ IMPORT [I]', bx + btnW / 2, importY + 18);
 
-    // 4. Teacher Snapshot Restore Button
+    // 5. Teacher Snapshot Restore Button
     if (teacher) {
         const restoreY = importY + btnH + 5;
         ncState.restoreButtonRect = { x: bx, y: restoreY, w: btnW, h: btnH };
@@ -146,8 +162,8 @@ function drawActionButtons(ctx, W, teacher) {
         ctx.stroke();
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 10px sans-serif';
-        ctx.fillText('⏪ RESTORE [O]', bx + btnW / 2, restoreY + 19);
+        ctx.font = '900 9.5px sans-serif';
+        ctx.fillText('⏪ RESTORE [O]', bx + btnW / 2, restoreY + 18);
     } else {
         ncState.restoreButtonRect = null;
     }
@@ -280,11 +296,11 @@ function drawBuildModeToggleSwitch(ctx, W, H) {
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 215, sy - 19, 430, 16, 6);
+    ctx.roundRect(W / 2 - 225, sy - 19, 450, 16, 6);
     ctx.fill();
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 9px sans-serif';
-    ctx.fillText(`[T] Flat/Block • [B] Brush: ${brushMode}${anchorStr} • [G] Grapple • [L] Lock • [P] Export`, W / 2, sy - 8);
+    ctx.fillText(`[T] Flat/Block • [B] Brush: ${brushMode}${anchorStr} • [G] Grapple • [M] Worlds/Teams`, W / 2, sy - 8);
 }
 
 export function renderHudFrame(now) {
@@ -299,11 +315,13 @@ export function renderHudFrame(now) {
 
     const cx = W / 2; const cy = H / 2;
     const target = ncState.targetBlock;
-    const hasTarget = Boolean(target && target.hit);
+    const hasTarget = Boolean(target && target.hit && target.y > 1);
     const targetLocked = hasTarget && isBlockLocked(target.x, target.y, target.z);
+    const targetOwner = hasTarget ? getBlockOwner(target.x, target.y, target.z) : null;
+    const otherOwner = targetOwner && targetOwner.ownerId && targetOwner.ownerId !== lp.id;
     const grappleActive = Boolean(ncState.grapple && ncState.grapple.active);
 
-    ctx.strokeStyle = targetLocked
+    ctx.strokeStyle = (targetLocked || otherOwner)
         ? '#f87171'
         : (grappleActive ? '#38bdf8' : (hasTarget ? '#facc15' : 'rgba(255, 255, 255, 0.85)'));
     ctx.lineWidth = 2;
@@ -317,6 +335,11 @@ export function renderHudFrame(now) {
         ctx.font = '900 10px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('🔒 LOCKED', cx, cy + 20);
+    } else if (otherOwner) {
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = '900 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`🧱 Built by ${targetOwner.ownerName || 'Teammate'}`, cx, cy + 20);
     } else if (grappleActive) {
         ctx.fillStyle = '#38bdf8';
         ctx.font = '900 10px sans-serif';
@@ -326,12 +349,14 @@ export function renderHudFrame(now) {
 
     const builderCount = Object.keys(ncState.remotePlayers).length + 1;
     const zone = getCurrentBuildingOrZone(lp.x, lp.z);
+    const worldName = ncState.worldMeta?.name || 'Edmund Rice College Campus';
+    const memberCount = Object.keys(ncState.worldMeta?.members || {}).length;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.strokeStyle = teacher ? '#4ade80' : '#facc15';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(12, 10, 355, 66, 8);
+    ctx.roundRect(12, 10, 385, 66, 8);
     ctx.fill();
     ctx.stroke();
 
@@ -343,10 +368,10 @@ export function renderHudFrame(now) {
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = 'bold 11px sans-serif';
-    const flyText = lp.isFlying ? ` • 🪽 FLYING (${Math.ceil(lp.flightTimer)}s)` : '';
+    const flyText = lp.isFlying ? ` • 🪽 FLY (${Math.ceil(lp.flightTimer)}s)` : '';
     const boostText = lp.speedBoostTimer > 0 ? ` • ⚡ BOOST (${lp.speedBoostTimer.toFixed(1)}s)` : '';
-    const clearHint = teacher && builderCount > 1 ? ' • [K] Clear Ghosts' : '';
-    ctx.fillText(`🏫 Builders: ${builderCount}${flyText}${boostText}${clearHint}`, 22, 47);
+    const teamTag = memberCount > 0 ? ` • 👥 Team: ${memberCount}` : '';
+    ctx.fillText(`🌍 ${worldName} (${builderCount} online${teamTag})${flyText}${boostText}`, 22, 47);
 
     ctx.fillStyle = zone.color;
     ctx.font = '900 11px sans-serif';
@@ -363,12 +388,12 @@ export function renderHudFrame(now) {
     ctx.fillStyle = '#38bdf8';
     ctx.font = '900 11px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText('WASD: Move • Space: Jump • L-Click/E: Build • R-Click/Q: Break', W - 22, 28);
+    ctx.fillText('WASD: Move • Space: Jump • L-Click/E: Build • R-Click/Q: Break Own', W - 22, 28);
 
     const undoCount = Array.isArray(ncState.world.undoStack) ? ncState.world.undoStack.length : 0;
     ctx.fillStyle = undoCount > 0 ? '#facc15' : '#94a3b8';
     ctx.font = '900 11.5px sans-serif';
-    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 🪝 [G] Grapple • 🔒 [L] Lock • ⬇️ [P] Export`, W - 22, 46);
+    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 👥 [M] Worlds/Teams • 🔒 [L] Lock • ⬇️ [P] Export`, W - 22, 46);
 
     const dragonChallenge = CREATURE_CHALLENGES[BLOCKS.DRAGON];
     const dragonReady = isCreatureChallengeCompleted(BLOCKS.DRAGON) || teacher;
@@ -399,7 +424,7 @@ export function renderHudFrame(now) {
     drawSatelliteMinimap(ctx, H);
     drawBuildModeToggleSwitch(ctx, W, H);
 
-    // Hotbar slots (auto-scaled so 19 slots + Undo fit cleanly on screen)
+    // Hotbar slots
     const slots = lp.inventory.length || 19;
     const gap = 3;
     const maxAvailW = Math.max(520, W - 310);
@@ -477,6 +502,7 @@ export function renderHudFrame(now) {
 
 export function disposeHud() {
     ncState.quitButtonRect = null;
+    ncState.worldsButtonRect = null;
     ncState.exportButtonRect = null;
     ncState.importButtonRect = null;
     ncState.restoreButtonRect = null;
