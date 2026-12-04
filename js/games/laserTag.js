@@ -17,6 +17,10 @@ import {
 } from './laserTag/constants.js';
 import { gameState } from './laserTag/state.js';
 import {
+    findActionForKeyCode,
+    openLaserTagKeybindModal
+} from './laserTag/keybindings.js';
+import {
     getSuitColorForAvatar,
     parseNoteDetails,
     normalizePitchClass,
