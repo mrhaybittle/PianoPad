@@ -4,6 +4,7 @@ import { arcadeState } from './miniGames.js';
 import { startNoteCraft, stopNoteCraft } from './games/noteCraft/notecraft.js';
 import { startLaserTag } from './games/laserTag.js';
 import { renderAvatarHtml } from './avatarHelper.js';
+import { openLaserTagKeybindModal } from './games/laserTag/keybindings.js';
 
 export const ER_HOUSES = {
     Crown:     { name: 'Crown',     icon: '👑', color: '#facc15', textColor: '#000000' },
