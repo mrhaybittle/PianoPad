@@ -617,8 +617,11 @@ export function initSwissTournamentUI() {
                             Connected to Class Battle! Waiting for Teacher to start Round 1...
                         </div>
                         <button type="button" id="btn-ko-student-calibrate" class="btn-midi" style="font-size:0.78rem; padding:6px 12px;" onclick="promptKnockoutCalibration(true)">
-                            🎹 Calibrate MIDI Keyboard
-                        </button>
+    🎹 Calibrate MIDI Keyboard
+</button>
+<button type="button" id="btn-ko-student-keybinds" class="btn-midi" style="font-size:0.78rem; padding:6px 12px; border-color:#38bdf8; color:#38bdf8;">
+    ⌨️ Laser Tag Keybindings
+</button>
                     </div>
 
                     <div id="ko-team-picker-box" style="display:none; background:#111; border:1px solid #4b5563; border-radius:10px; padding:12px;">
@@ -639,6 +642,9 @@ export function initSwissTournamentUI() {
             </div>
         `;
         document.body.appendChild(koModal);
+        document.getElementById('btn-ko-student-keybinds')?.addEventListener('click', () => {
+    openLaserTagKeybindModal();
+});
 
         document.getElementById('ko-mode-select').addEventListener('change', async (e) => {
             const modeVal = e.target.value;
