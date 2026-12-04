@@ -17,10 +17,6 @@ import {
 } from './laserTag/constants.js';
 import { gameState } from './laserTag/state.js';
 import {
-    findActionForKeyCode,
-    openLaserTagKeybindModal
-} from './laserTag/keybindings.js';
-import {
     getSuitColorForAvatar,
     parseNoteDetails,
     normalizePitchClass,
@@ -38,6 +34,10 @@ import {
 import { renderFirstPerson3D } from './laserTag/render3d.js';
 import { renderSpectatorOverheadView, renderMinimapAndTopHud } from './laserTag/hud.js';
 import { loadSongChallenges, getRandomChallenge } from './laserTag/songChallenges.js';
+import {
+    findActionForKeyCode,
+    openLaserTagKeybindModal
+} from './laserTag/keybindings.js';
 
 const MIDI_PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const activeComputerKeys = new Set();
@@ -101,9 +101,24 @@ function attachUniversalReleaseListeners() {
 
     window.addEventListener('keydown', (e) => {
         if (gameState.gamePhase !== 'playing' && gameState.gamePhase !== 'spectating') return;
+
+        // Do not intercept keys while typing into an input/select field or while keybind modal is open
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+        if (document.getElementById('lt-keybind-modal')) return;
+
         if (!e.repeat && e.code) {
             activeComputerKeys.add(e.code);
+
+            // Trigger custom Laser Tag keybindings
+            const bound = findActionForKeyCode(e.code);
+            if (bound && window._laserTagBridge) {
+                e.preventDefault();
+                bound.notes.forEach(noteStr => {
+                    handleLaserTagInput(noteStr, window._laserTagBridge);
+                });
+            }
         }
+
         if (e.key && e.key.length === 1) {
             gameState.typedCheatBuffer = (gameState.typedCheatBuffer + e.key).slice(-8);
             if (gameState.typedCheatBuffer.toLowerCase().endsWith('test')) {
@@ -114,9 +129,17 @@ function attachUniversalReleaseListeners() {
     });
 
     window.addEventListener('keyup', (e) => {
-        if (e.code) activeComputerKeys.delete(e.code);
-        const k = (e.key || '').toLowerCase();
+        if (e.code) {
+            activeComputerKeys.delete(e.code);
 
+            // Release any notes/chords bound to this keycode
+            const bound = findActionForKeyCode(e.code);
+            if (bound) {
+                bound.notes.forEach(noteStr => handleLaserTagRelease(noteStr));
+            }
+        }
+
+        const k = (e.key || '').toLowerCase();
         if (k === 'z' || k === 'q' || k === ',') handleLaserTagRelease('C');
         if (k === 's' || k === '2' || k === 'l') handleLaserTagRelease('C#');
         if (k === 'x' || k === 'w' || k === '.') handleLaserTagRelease('D');
@@ -781,6 +804,9 @@ export function stopLaserTag() {
         gameState.roomUnsubscribe();
         gameState.roomUnsubscribe = null;
     }
+    document.getElementById('lt-startup-modal')?.remove();
+    document.getElementById('lt-keybind-modal')?.remove();
+
     gameState.animFrameId = null;
     gameState.syncIntervalId = null;
     gameState.pendingActionTimer = null;
@@ -806,6 +832,70 @@ export function stopLaserTag() {
     gameState.incomingAlertBanner = null;
     gameState.maxPeakPlayers = 1;
     gameState.gamePhase = 'lobby';
+}
+
+function showLaserTagStartupScreen(defaultRoomCode = '123') {
+    return new Promise((resolve) => {
+        document.getElementById('lt-startup-modal')?.remove();
+
+        const startupModal = document.createElement('div');
+        startupModal.id = 'lt-startup-modal';
+        startupModal.className = 'modal-overlay open';
+        startupModal.style.zIndex = '400';
+        startupModal.innerHTML = `
+            <div class="modal" style="max-width: 440px; width: 92%; background: #090d16; border: 2px solid #38bdf8; text-align: center; box-shadow: 0 0 40px rgba(56,189,248,0.35);">
+                <h2 style="margin:0 0 6px 0; color:#38bdf8; font-size:1.45rem;">🛸 3D NEON LASER TAG</h2>
+                <p style="margin:0 0 16px 0; color:#94a3b8; font-size:0.85rem;">Configure your keybindings or enter a room code before entering the arena.</p>
+
+                <div style="margin-bottom:14px; text-align:left;">
+                    <label style="display:block; font-size:0.75rem; font-weight:800; color:#cbd5e1; margin-bottom:5px;">3-DIGIT ROOM CODE:</label>
+                    <input id="lt-startup-room-input" type="text" value="${defaultRoomCode}" maxlength="6"
+                        style="width:100%; box-sizing:border-box; background:#0f172a; color:#fff; border:1px solid #38bdf8; border-radius:8px; padding:10px 12px; font-size:1.1rem; font-weight:900; text-align:center; letter-spacing:0.15em;" />
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <button type="button" id="btn-lt-startup-keybinds" style="background:#1e293b; color:#facc15; border:1px solid #facc15; border-radius:8px; padding:10px; font-weight:800; font-size:0.9rem; cursor:pointer;">
+                        ⌨️ Configure Keybindings
+                    </button>
+                    <button type="button" id="btn-lt-startup-play" class="btn-success" style="background:#22c55e; color:#000; border-radius:8px; padding:12px; font-weight:900; font-size:1rem; cursor:pointer;">
+                        ▶ Enter 3D Arena
+                    </button>
+                    <button type="button" id="btn-lt-startup-cancel" class="btn-danger" style="padding:7px; font-size:0.8rem; cursor:pointer;">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(startupModal);
+
+        const roomInput = document.getElementById('lt-startup-room-input');
+        roomInput?.focus();
+        roomInput?.select();
+
+        const submitRoom = () => {
+            const code = roomInput ? roomInput.value.trim() : '';
+            startupModal.remove();
+            resolve(code);
+        };
+
+        document.getElementById('btn-lt-startup-keybinds').addEventListener('click', () => {
+            openLaserTagKeybindModal();
+        });
+
+        document.getElementById('btn-lt-startup-play').addEventListener('click', submitRoom);
+
+        roomInput?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitRoom();
+            }
+        });
+
+        document.getElementById('btn-lt-startup-cancel').addEventListener('click', () => {
+            startupModal.remove();
+            resolve(null);
+        });
+    });
 }
 
 export async function startLaserTag(bridge, autoRoomCode = null, isHost = false) {
@@ -843,9 +933,20 @@ export async function startLaserTag(bridge, autoRoomCode = null, isHost = false)
 
     const state = bridge.getState ? bridge.getState() : {};
     gameState.localId = state.localStudentId || ('stu_' + Math.random().toString(36).slice(2, 9));
-    gameState.activeRoomCode = String(autoRoomCode || prompt("Enter a 3-Digit Room Code for 3D Laser Tag:", "123") || '').trim();
 
-    if (!gameState.activeRoomCode || !window.firebaseDb) {
+    let resolvedRoomCode = autoRoomCode ? String(autoRoomCode).trim() : null;
+    if (!resolvedRoomCode) {
+        resolvedRoomCode = await showLaserTagStartupScreen('123');
+    }
+
+    gameState.activeRoomCode = resolvedRoomCode || '';
+
+    if (!gameState.activeRoomCode) {
+        bridge.exitActiveMiniGame();
+        return;
+    }
+
+    if (!window.firebaseDb) {
         alert("Firebase required for Laser Tag. Returning to menu.");
         bridge.exitActiveMiniGame();
         return;
@@ -1467,7 +1568,7 @@ export function handleLaserTagRelease(noteStr) {
     const { pitchClass } = parseNoteDetails(noteStr);
     if (!pitchClass) return;
 
-    unmarkPitchHeld(pitchClass);
+    unmarkPitchHeld(pitchClass, noteStr);
 
     if (pitchClass === 'C' || pitchClass === 'D') {
         const leftHeld = isPitchStillPhysicallyHeld('C');
@@ -2013,3 +2114,4 @@ function gameLoop(now, bridge) {
 
     gameState.animFrameId = requestAnimationFrame((t) => gameLoop(t, bridge));
 }
+```[cite: 11]
