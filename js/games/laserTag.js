@@ -2114,4 +2114,4 @@ function gameLoop(now, bridge) {
 
     gameState.animFrameId = requestAnimationFrame((t) => gameLoop(t, bridge));
 }
-```[cite: 11]
+
