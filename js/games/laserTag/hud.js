@@ -15,6 +15,7 @@ import {
 } from './arena.js';
 import { getSuitColorForAvatar, normalizePitchClass, isPlayerActiveInRoom } from './utils.js';
 import { isImageAvatar } from '../../avatarHelper.js';
+import { getLaserTagBindings, formatKeyCode } from './keybindings.js';
 
 const hudAvatarCache = new Map();
 
@@ -273,6 +274,8 @@ function renderMineChordPrompt(ctx, W, H, now) {
     const lp = gameState.localPlayer;
     if (!lp.isAlive || (lp.minesCarried || 0) <= 0) return;
 
+    const kb = getLaserTagBindings();
+    const mineKey = formatKeyCode(kb.abilityMine.code);
     const notesStr = MINE_CHORD.notes.join(' + ');
     const cooldownSecs = now < (lp.lastMineDeployAt || 0)
         ? Math.ceil(((lp.lastMineDeployAt || 0) - now) / 1000)
@@ -285,7 +288,7 @@ function renderMineChordPrompt(ctx, W, H, now) {
     ctx.strokeStyle = '#fb923c';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 185, H - 96, 370, 28, 8);
+    ctx.roundRect(W / 2 - 205, H - 96, 410, 28, 8);
     ctx.fill();
     ctx.stroke();
 
@@ -294,8 +297,8 @@ function renderMineChordPrompt(ctx, W, H, now) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const label = cooldownSecs > 0
-        ? `💣 MINE READY (x${lp.minesCarried}) — Wait ${cooldownSecs}s • Play ${MINE_CHORD.id} (${notesStr})`
-        : `💣 DROP MINE (x${lp.minesCarried}): Play ${MINE_CHORD.id} (${notesStr})`;
+        ? `💣 MINE READY (x${lp.minesCarried}) — Wait ${cooldownSecs}s • [${mineKey}] or ${MINE_CHORD.id}`
+        : `💣 DROP MINE (x${lp.minesCarried}): Press [${mineKey}] or ${MINE_CHORD.id} (${notesStr})`;
     ctx.fillText(label, W / 2, H - 82);
     ctx.restore();
 }
@@ -387,6 +390,7 @@ function renderSniperScopeOverlay(ctx, W, H, now) {
 
 export function renderFirstPersonHud(ctx, W, H, dt, now, activelyMoving, isBoosted, horizon = H * 0.52) {
     const lp = gameState.localPlayer;
+    const kb = getLaserTagBindings();
 
     if (lp.isAlive) {
         lp.jamFlash = Math.max(0, lp.jamFlash - dt * 2.5);
@@ -547,25 +551,34 @@ export function renderFirstPersonHud(ctx, W, H, dt, now, activelyMoving, isBoost
         }
 
         const g = lp.currentGear;
+        const fwdKey = formatKeyCode(kb.moveFwd.code);
         const boostTag = isBoosted ? ' • ⚡ 2.5x BOOST!' : '';
         const comboTag = (lp.comboCount >= 2 && now < lp.comboExpiresAt) ? ' • 🌈 2x COMBO!' : '';
         const wpnTag = hasSpread ? ` • 🔫 3X LASER (${Math.ceil((lp.weaponUpgradeUntil - now) / 1000)}s)` : '';
         const mineTag = ` • 💣x${lp.minesCarried || 0}`;
-        const throttleText = activelyMoving ? ` • 🟢 C# THRUST${boostTag}${comboTag}${wpnTag}${mineTag}` : ` • ⚪ HOLD C#${boostTag}${comboTag}${wpnTag}${mineTag}`;
+        const throttleText = activelyMoving
+            ? ` • 🟢 ${fwdKey}/C# THRUST${boostTag}${comboTag}${wpnTag}${mineTag}`
+            : ` • ⚪ HOLD ${fwdKey}/C#${boostTag}${comboTag}${wpnTag}${mineTag}`;
+
+        const flipKey = formatKeyCode(kb.flip180.code);
+        const snpKey = formatKeyCode(kb.abilitySniper.code);
+        const ocKey = formatKeyCode(kb.abilityOvercharge.code);
+        const empKey = formatKeyCode(kb.abilityEmp.code);
+        const decKey = formatKeyCode(kb.abilityDecoy.code);
 
         const snpStr = now < (lp.sniperUntil || 0)
             ? `Sniper:${Math.ceil((lp.sniperUntil - now) / 1000)}s`
-            : (now >= (lp.sniperReadyAt || 0) ? 'sus4:🔭' : `Sniper:${Math.ceil((lp.sniperReadyAt - now) / 1000)}s`);
-        const ocStr = now >= lp.overchargeReadyAt ? 'Cmaj7/Fmaj7:⚡' : `Maj7:${Math.ceil((lp.overchargeReadyAt - now) / 1000)}s`;
-        const empStr = now >= lp.empReadyAt ? 'Bdim7:🌀' : `EMP:${Math.ceil((lp.empReadyAt - now) / 1000)}s`;
-        const decStr = now >= lp.decoyReadyAt ? 'Dm7/Em7:👥' : `Decoy:${Math.ceil((lp.decoyReadyAt - now) / 1000)}s`;
+            : (now >= (lp.sniperReadyAt || 0) ? `${snpKey}/sus4:🔭` : `Sniper:${Math.ceil((lp.sniperReadyAt - now) / 1000)}s`);
+        const ocStr = now >= lp.overchargeReadyAt ? `${ocKey}/Maj7:⚡` : `Maj7:${Math.ceil((lp.overchargeReadyAt - now) / 1000)}s`;
+        const empStr = now >= lp.empReadyAt ? `${empKey}/Bdim7:🌀` : `EMP:${Math.ceil((lp.empReadyAt - now) / 1000)}s`;
+        const decStr = now >= lp.decoyReadyAt ? `${decKey}/Dm7:👥` : `Decoy:${Math.ceil((lp.decoyReadyAt - now) / 1000)}s`;
 
         ctx.save();
         ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
         ctx.strokeStyle = isBoosted ? '#22c55e' : g.color;
         ctx.lineWidth = (lp.gearBannerFlash > 0 || isBoosted) ? 3 : 1.8;
         ctx.beginPath();
-        ctx.roundRect(W / 2 - 260, H - 56, 520, 38, 8);
+        ctx.roundRect(W / 2 - 275, H - 56, 550, 38, 8);
         ctx.fill();
         ctx.stroke();
 
@@ -576,7 +589,7 @@ export function renderFirstPersonHud(ctx, W, H, dt, now, activelyMoving, isBoost
 
         ctx.fillStyle = '#cbd5e1';
         ctx.font = 'bold 9.5px sans-serif';
-        ctx.fillText(`C2+C4:180° • ${snpStr} • ${ocStr} • ${empStr} • ${decStr}`, W / 2, H - 25);
+        ctx.fillText(`${flipKey}/C2+C4:180° • ${snpStr} • ${ocStr} • ${empStr} • ${decStr}`, W / 2, H - 25);
         ctx.restore();
 
         if (lp.jamFlash > 0) {
@@ -619,6 +632,7 @@ export function renderFirstPersonHud(ctx, W, H, dt, now, activelyMoving, isBoost
 
 export function renderMinimapAndTopHud(ctx, W, H, now, activePlayers) {
     const lp = gameState.localPlayer;
+    const kb = getLaserTagBindings();
 
     if (lp.isAlive) {
         const mmSize = 162;
@@ -786,11 +800,14 @@ export function renderMinimapAndTopHud(ctx, W, H, now, activePlayers) {
 
     const aliveCount = Math.max(1, activePlayers.length);
     const heartsDisplay = '❤️'.repeat(lp.lives) + '🖤'.repeat(Math.max(0, 3 - lp.lives));
+    const leftKey = formatKeyCode(kb.moveLeft.code);
+    const rightKey = formatKeyCode(kb.moveRight.code);
+    const fwdKey = formatKeyCode(kb.moveFwd.code);
 
     ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
-    ctx.fillRect(W - 355, 10, 345, 56);
+    ctx.fillRect(W - 365, 10, 355, 56);
     ctx.strokeStyle = lp.currentGear.color;
-    ctx.strokeRect(W - 355, 10, 345, 56);
+    ctx.strokeRect(W - 365, 10, 355, 56);
 
     ctx.fillStyle = lp.currentGear.color;
     ctx.font = '900 13px sans-serif';
@@ -799,7 +816,7 @@ export function renderMinimapAndTopHud(ctx, W, H, now, activePlayers) {
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(`C: Left • D: Right • Hold C#: Forward • Chords: Speed`, W - 18, 50);
+    ctx.fillText(`${leftKey}/C: Left • ${rightKey}/D: Right • ${fwdKey}/C#: Fwd • 1-6: Gears`, W - 18, 50);
 
     if (gameState.maxPeakPlayers >= 2 && activePlayers.length === 1) {
         renderMvpPodiumOverlay(ctx, W, H);
