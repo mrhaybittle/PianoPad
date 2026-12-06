@@ -1,6 +1,6 @@
 // js/games/noteCraft/notecraft.js
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { BLOCKS, BLOCK_COSTS, BUILDING_PREFABS } from './constants.js';
+import { BLOCKS, BLOCK_COSTS, BUILDING_PREFABS, PLAYER_EYE_HEIGHT } from './constants.js';
 import {
     ncState,
     SPRITE_NAME_PREFIXES,
@@ -91,11 +91,12 @@ let contextMenuHandler = null;
 let resizeHandler = null;
 let activeSessionToken = 0;
 
-const BRUSH_MODES = ['single', 'line', 'wall', 'fill', 'hollow'];
+// Expanded Brush Modes (includes #10 Dome, #11 Tower, #12 Stairs)
+const BRUSH_MODES = ['single', 'line', 'wall', 'fill', 'hollow', 'stairs', 'tower', 'dome'];
 const IMPORT_PASSWORD = 'REBUILD';
 const CUSTOM_SPRITE_COST = 40;
 
-// Walk-on Note Block Web Audio synthesizer state
+// Web Audio state
 let ncAudioCtx = null;
 let lastWalkedNoteKey = '';
 let lastWalkedNoteAt = 0;
@@ -110,6 +111,54 @@ const parkourState = {
     bestTimeSec: null,
     lastFireRespawnAt: 0
 };
+
+// ==========================================
+// 30 NEW SINGLE-FILE FEATURES STATE
+// ==========================================
+// #1 Metronome & Beat Pulse
+const metronomeState = { active: false, bpm: 110, beatCount: 0, lastTickAt: 0 };
+// #2 Walk-On Percussion Mode
+let walkPercussionActive = false;
+let lastPercussionStepKey = '';
+// #3 Rapid 3-Note Arpeggio Auto-Staircase
+let recentArpeggioNotes = [];
+// #4 Musical Secret Door Walls
+const musicalDoors = []; // { note, blocks: [{x,y,z,blockId}], openUntil }
+// #5 3D Pitch Fireworks
+let activeFireworks = [];
+// #7 Note Block Echo Repeater
+let pendingEchoTimers = [];
+// #8 8-Step Floor Sequencer
+const sequencerState = { active: false, origin: null, dirX: 1, dirZ: 0, step: 0, lastStepAt: 0 };
+// #9 Symmetry Mirror Build Axis
+const symmetryState = { active: false, axis: 'x', coord: 0 };
+// #16 3D Elevation Ruler
+let rulerStartPoint = null;
+// #17 15 Floating Gold NoteCoin Tokens
+let coinTokens = [];
+// #18 Musical Freeze-Tag (Red-Light / Green-Light)
+const freezeTagState = { active: false, isRed: false, nextSwitchAt: 0, lastPlayerX: 0, lastPlayerZ: 0 };
+// #19 Floor-Is-Lava 60s Survival Challenge
+const lavaChallengeState = { active: false, endsAt: 0 };
+// #20 5 Aerial Speedrun Rings
+let speedrunRings = [];
+let speedrunRingIdx = 0;
+let speedrunStartAt = 0;
+// #21 Musical Simon Says Mini-Game
+const simonSaysState = { active: false, sequence: [], inputIndex: 0 };
+// #22 King of the Hill Rooftop Timer
+let kothSeconds = 0;
+let kothLastAwardSec = 0;
+// #24 Spyglass Zoom, #25 Orbit Drone Camera, #26 Third-Person View
+let spyglassActive = false;
+let orbitDroneActive = false;
+let orbitDroneAngle = 0;
+let thirdPersonActive = false;
+// #27 Weather System ('none' | 'rain' | 'snow')
+let weatherMode = 'none';
+let weatherPoints = null;
+// #28 Architect Rank & Stats
+const sessionStats = { blocksPlaced: 0, coinsEarned: 0, questsSolved: 0, ringsCleared: 0 };
 
 // ERC Campus Sight-Reading Treasure Hunt state
 const TREASURE_QUESTS = [
@@ -160,6 +209,15 @@ const SAFE_PRESET_LABELS = [
 ];
 let presetLabelSprites = [];
 
+function getAudioContext() {
+    if (!ncAudioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) ncAudioCtx = new Ctx();
+    }
+    if (ncAudioCtx && ncAudioCtx.state === 'suspended') ncAudioCtx.resume();
+    return ncAudioCtx;
+}
+
 function noteToFrequency(noteStr) {
     const clean = normalizeNoteToken(noteStr || 'C4');
     const match = clean.match(/^([A-G]#?)(-?\d+)$/);
@@ -174,29 +232,58 @@ function noteToFrequency(noteStr) {
     return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-function playSynthNoteFrequency(noteStr, durationSec = 0.35) {
+function playSynthNoteFrequency(noteStr, durationSec = 0.35, waveType = 'triangle', peakGain = 0.22) {
     try {
-        if (!ncAudioCtx) {
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            if (Ctx) ncAudioCtx = new Ctx();
-        }
-        if (!ncAudioCtx) return;
-        if (ncAudioCtx.state === 'suspended') ncAudioCtx.resume();
-
-        const now = ncAudioCtx.currentTime;
-        const osc = ncAudioCtx.createOscillator();
-        const gain = ncAudioCtx.createGain();
-        osc.type = 'triangle';
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = waveType;
         osc.frequency.setValueAtTime(noteToFrequency(noteStr), now);
 
         gain.gain.setValueAtTime(0.001, now);
-        gain.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
 
         osc.connect(gain);
-        gain.connect(ncAudioCtx.destination);
+        gain.connect(ctx.destination);
         osc.start(now);
         osc.stop(now + durationSec + 0.02);
+    } catch (_) {}
+}
+
+function playPercussionHit(kind = 'kick') {
+    try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        if (kind === 'kick') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(140, now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + 0.16);
+            gain.gain.setValueAtTime(0.32, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        } else if (kind === 'snare') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(240, now);
+            osc.frequency.exponentialRampToValueAtTime(95, now + 0.11);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        } else {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(1150, now);
+            gain.gain.setValueAtTime(0.10, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        }
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.2);
     } catch (_) {}
 }
 
@@ -211,6 +298,749 @@ function quitNoteCraft() {
         document.exitPointerLock?.();
     }
     stopNoteCraft(true);
+}
+
+// ==========================================
+// #1 METRONOME & #8 STEP SEQUENCER LOOP
+// ==========================================
+function updateMetronomeAndSequencer(now) {
+    if (metronomeState.active) {
+        const intervalMs = 60000 / metronomeState.bpm;
+        if (now - metronomeState.lastTickAt >= intervalMs) {
+            metronomeState.lastTickAt = now;
+            metronomeState.beatCount = (metronomeState.beatCount % 4) + 1;
+            const isDownbeat = metronomeState.beatCount === 1;
+            playSynthNoteFrequency(isDownbeat ? 'C6' : 'G5', 0.06, 'sine', isDownbeat ? 0.18 : 0.09);
+
+            const scene = getThreeScene();
+            if (scene) {
+                scene.traverse((obj) => {
+                    if (obj.isHemisphereLight) {
+                        obj.intensity = isDownbeat ? 1.28 : 1.08;
+                    }
+                });
+            }
+        }
+    }
+
+    if (sequencerState.active && sequencerState.origin) {
+        const stepMs = 380;
+        if (now - sequencerState.lastStepAt >= stepMs) {
+            sequencerState.lastStepAt = now;
+            const sx = sequencerState.origin.x + sequencerState.dirX * sequencerState.step;
+            const sy = sequencerState.origin.y;
+            const sz = sequencerState.origin.z + sequencerState.dirZ * sequencerState.step;
+            if (getBlockAt(sx, sy, sz) === BLOCKS.NOTE_BLOCK) {
+                const warp = getNoteWarpAt(sx, sy, sz);
+                playSynthNoteFrequency(warp?.note || 'C4', 0.30, 'triangle', 0.22);
+            }
+            sequencerState.step = (sequencerState.step + 1) % 8;
+        }
+    }
+}
+
+// ==========================================
+// #4 MUSICAL SECRET DOORS & #5 3D FIREWORKS
+// ==========================================
+function bindMusicalSecretDoor() {
+    const target = ncState.targetBlock;
+    if (!target || !target.hit || target.y <= 1) {
+        showNoteCraftToast('Aim at a built wall first, then press [Shift+G] to bind a Musical Door!', '#facc15', 2400);
+        return;
+    }
+    const note = normalizeNoteToken(ncState.localPlayer.lastPlayedNote || 'C4');
+    const blocks = [];
+    for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dz = -1; dz <= 1; dz++) {
+                const bx = target.x + dx;
+                const by = target.y + dy;
+                const bz = target.z + dz;
+                if (by <= 1) continue;
+                const bid = getBlockAt(bx, by, bz);
+                if (bid && bid !== BLOCKS.AIR && canUserModifyBlock(bx, by, bz)) {
+                    blocks.push({ x: bx, y: by, z: bz, blockId: bid });
+                }
+            }
+        }
+    }
+    if (blocks.length === 0) return;
+    musicalDoors.push({ note, blocks, openUntil: 0, isOpen: false });
+    showNoteCraftToast(`🚪 Secret Wall bound to "${note}" (${blocks.length} blocks)! Play ${note} to open for 4s!`, '#c084fc', 3200);
+}
+
+function triggerMatchingMusicalDoors(noteToken) {
+    const now = performance.now();
+    let triggered = false;
+    for (const door of musicalDoors) {
+        if (door.note !== noteToken) continue;
+        door.openUntil = now + 4000;
+        if (!door.isOpen) {
+            door.isOpen = true;
+            const changes = [];
+            for (const b of door.blocks) {
+                const c = setBlockAt(b.x, b.y, b.z, BLOCKS.AIR);
+                if (c) changes.push(c);
+            }
+            if (changes.length > 0) syncBatchBlockChanges(changes);
+        }
+        triggered = true;
+    }
+    if (triggered) {
+        showNoteCraftToast(`🚪 Secret Musical Wall [${noteToken}] opened for 4 seconds!`, '#c084fc', 2000);
+    }
+}
+
+function updateMusicalDoors(now) {
+    for (const door of musicalDoors) {
+        if (door.isOpen && now >= door.openUntil) {
+            door.isOpen = false;
+            const changes = [];
+            for (const b of door.blocks) {
+                if (getBlockAt(b.x, b.y, b.z) === BLOCKS.AIR) {
+                    const c = setBlockAt(b.x, b.y, b.z, b.blockId);
+                    if (c) changes.push(c);
+                }
+            }
+            if (changes.length > 0) syncBatchBlockChanges(changes);
+        }
+    }
+}
+
+function launchNoteFirework(noteToken) {
+    const scene = getThreeScene();
+    if (!scene) return;
+    const lp = ncState.localPlayer;
+    const letter = String(noteToken || 'C').charAt(0);
+    const colorMap = {
+        'C': 0xef4444, 'D': 0xf97316, 'E': 0xfacc15, 'F': 0x22c55e,
+        'G': 0x38bdf8, 'A': 0x6366f1, 'B': 0xe879f9
+    };
+    const hex = colorMap[letter] || 0xfacc15;
+    const cx = lp.x - Math.sin(lp.yaw) * 6;
+    const cy = lp.y + 9;
+    const cz = lp.z - Math.cos(lp.yaw) * 6;
+
+    const particles = [];
+    const geo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+    const mat = new THREE.MeshBasicMaterial({ color: hex });
+    for (let i = 0; i < 18; i++) {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(cx, cy, cz);
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.random() * Math.PI;
+        const spd = 3.5 + Math.random() * 3.5;
+        scene.add(mesh);
+        particles.push({
+            mesh,
+            vx: Math.sin(phi) * Math.cos(theta) * spd,
+            vy: Math.cos(phi) * spd,
+            vz: Math.sin(phi) * Math.sin(theta) * spd
+        });
+    }
+    playSynthNoteFrequency(noteToken || 'C5', 0.45, 'sine', 0.25);
+    activeFireworks.push({ particles, geo, mat, expiresAt: performance.now() + 1200 });
+}
+
+function updateFireworks(dt, now) {
+    const scene = getThreeScene();
+    for (let i = activeFireworks.length - 1; i >= 0; i--) {
+        const fw = activeFireworks[i];
+        if (now >= fw.expiresAt) {
+            for (const p of fw.particles) {
+                if (scene) scene.remove(p.mesh);
+            }
+            fw.geo.dispose();
+            fw.mat.dispose();
+            activeFireworks.splice(i, 1);
+            continue;
+        }
+        for (const p of fw.particles) {
+            p.vy -= 4.2 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y += p.vy * dt;
+            p.mesh.position.z += p.vz * dt;
+        }
+    }
+}
+
+// ==========================================
+// #17 COIN TOKENS & #20 AERIAL SPEEDRUN RINGS
+// ==========================================
+function initCollectiblesAndRings(scene) {
+    disposeCollectiblesAndRings(scene);
+    if (!scene) return;
+
+    // 15 Spinning Gold NoteCoin Tokens across campus landmarks & roofs
+    const coinCoords = [
+        [12, 11, -18], [20, 7, -36], [28, 11, -60], [74, 11, -49], [90, 11, -30],
+        [67, 7, -17],  [34, 7, -16], [15, 8, 2],    [17, 7, 19],   [24, 11, 40],
+        [-25, 11, 13], [-33, 11, -28],[-29, 3, 39],  [0, 3, -120],  [0, 3, 120]
+    ];
+    const coinGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.12, 12);
+    coinGeo.rotateX(Math.PI / 2);
+    coinTokens = coinCoords.map(([x, y, z], idx) => {
+        const mat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+        const mesh = new THREE.Mesh(coinGeo, mat);
+        mesh.position.set(x + 0.5, y + 0.6, z + 0.5);
+        scene.add(mesh);
+        return { id: `coin_${idx}`, x: x + 0.5, y: y + 0.6, z: z + 0.5, mesh, mat, collected: false };
+    });
+
+    // 5 Aerial Speedrun Rings
+    const ringCoords = [
+        [12, 6, -15], [45, 9, -35], [75, 11, -20], [20, 8, 25], [-25, 9, 15]
+    ];
+    const ringGeo = new THREE.TorusGeometry(1.6, 0.14, 8, 20);
+    speedrunRings = ringCoords.map(([x, y, z], idx) => {
+        const mat = new THREE.MeshBasicMaterial({ color: idx === 0 ? 0x4ade80 : 0x38bdf8 });
+        const mesh = new THREE.Mesh(ringGeo, mat);
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+        return { x, y, z, mesh, mat };
+    });
+    speedrunRingIdx = 0;
+    speedrunStartAt = 0;
+}
+
+function updateCollectiblesAndRings(dt, now) {
+    const lp = ncState.localPlayer;
+    const scene = getThreeScene();
+
+    // Update 15 NoteCoin Tokens
+    for (const c of coinTokens) {
+        if (c.collected) continue;
+        c.mesh.rotation.y += dt * 3.0;
+        if (Math.hypot(c.x - lp.x, c.y - (lp.y + 0.9), c.z - lp.z) < 1.5) {
+            c.collected = true;
+            if (scene) scene.remove(c.mesh);
+            c.mesh.geometry?.dispose();
+            c.mat?.dispose();
+            sessionStats.coinsEarned += 10;
+            if (!isTeacherBuilder()) {
+                lp.noteCoins += 10;
+                saveStudentWallet(lp.name);
+            }
+            playSynthNoteFrequency('E5', 0.18, 'sine', 0.2);
+            showNoteCraftToast('🪙 Collected Rooftop NoteCoin! (+10 NoteCoins)', '#facc15', 1600);
+        }
+    }
+
+    // Update 5 Aerial Speedrun Rings
+    if (speedrunRings.length > 0) {
+        const targetRing = speedrunRings[speedrunRingIdx];
+        if (targetRing) {
+            targetRing.mesh.rotation.y += dt * 1.4;
+            if (Math.hypot(targetRing.x - lp.x, targetRing.y - (lp.y + 0.9), targetRing.z - lp.z) < 2.1) {
+                if (speedrunRingIdx === 0) speedrunStartAt = now;
+                targetRing.mat.color.setHex(0x94a3b8);
+                speedrunRingIdx++;
+                playSynthNoteFrequency('G5', 0.2, 'triangle', 0.22);
+
+                if (speedrunRingIdx >= speedrunRings.length) {
+                    const totalSec = ((now - speedrunStartAt) / 1000).toFixed(2);
+                    sessionStats.ringsCleared += 1;
+                    if (!isTeacherBuilder()) {
+                        lp.noteCoins += 35;
+                        saveStudentWallet(lp.name);
+                    }
+                    showNoteCraftToast(`🏁 Aerial Ring Course Cleared in ${totalSec}s! (+35 NoteCoins)`, '#4ade80', 3600);
+                    speedrunRingIdx = 0;
+                    speedrunRings.forEach((r, idx) => r.mat.color.setHex(idx === 0 ? 0x4ade80 : 0x38bdf8));
+                } else {
+                    speedrunRings[speedrunRingIdx].mat.color.setHex(0x4ade80);
+                    showNoteCraftToast(`⭕ Ring ${speedrunRingIdx}/5 cleared! Follow the next green ring!`, '#38bdf8', 1800);
+                }
+            }
+        }
+    }
+}
+
+function disposeCollectiblesAndRings(scene) {
+    for (const c of coinTokens) {
+        if (!c.collected && scene) scene.remove(c.mesh);
+        c.mesh?.geometry?.dispose();
+        c.mat?.dispose();
+    }
+    coinTokens = [];
+
+    for (const r of speedrunRings) {
+        if (scene) scene.remove(r.mesh);
+        r.mesh?.geometry?.dispose();
+        r.mat?.dispose();
+    }
+    speedrunRings = [];
+}
+
+// ==========================================
+// #18 FREEZE TAG, #19 FLOOR-IS-LAVA & #22 KING OF THE HILL
+// ==========================================
+function updateMiniGamesAndWeather(dt, now) {
+    const lp = ncState.localPlayer;
+
+    // #18 Musical Freeze-Tag
+    if (freezeTagState.active) {
+        if (now >= freezeTagState.nextSwitchAt) {
+            freezeTagState.isRed = !freezeTagState.isRed;
+            freezeTagState.nextSwitchAt = now + (freezeTagState.isRed ? 2800 : 4200);
+            freezeTagState.lastPlayerX = lp.x;
+            freezeTagState.lastPlayerZ = lp.z;
+            playSynthNoteFrequency(freezeTagState.isRed ? 'C3' : 'G4', 0.25, 'square', 0.18);
+            showNoteCraftToast(
+                freezeTagState.isRed
+                    ? '🛑 RED LIGHT! FREEZE! (Or play C4 to shield!)'
+                    : '🟢 GREEN LIGHT! MOVE!',
+                freezeTagState.isRed ? '#ef4444' : '#4ade80',
+                2200
+            );
+        } else if (freezeTagState.isRed) {
+            const moved = Math.hypot(lp.x - freezeTagState.lastPlayerX, lp.z - freezeTagState.lastPlayerZ);
+            if (moved > 0.65) {
+                lp.x = 12; lp.y = 3; lp.z = 2;
+                freezeTagState.lastPlayerX = lp.x;
+                freezeTagState.lastPlayerZ = lp.z;
+                showNoteCraftToast('🚨 Caught moving on RED LIGHT! Sent back to Spawn!', '#ef4444', 2200);
+            }
+        }
+    }
+
+    // #19 60-Second Floor-Is-Lava Survival
+    if (lavaChallengeState.active && now >= lavaChallengeState.endsAt) {
+        lavaChallengeState.active = false;
+        if (lp.y >= 10) {
+            sessionStats.coinsEarned += 40;
+            if (!isTeacherBuilder()) {
+                lp.noteCoins += 40;
+                saveStudentWallet(lp.name);
+            }
+            showNoteCraftToast('🌋 FLOOR-IS-LAVA SURVIVED! You reached high ground (+40 NoteCoins)!', '#4ade80', 3800);
+        } else {
+            showNoteCraftToast('🌋 Time up! You needed to climb to height Y ≥ 10 to survive!', '#f87171', 3000);
+        }
+    }
+
+    // #22 King of the Hill Rooftop Zone (y >= 12)
+    if (lp.y >= 12 && !lp.isFlying) {
+        kothSeconds += dt;
+        const whole15 = Math.floor(kothSeconds / 15);
+        if (whole15 > kothLastAwardSec) {
+            kothLastAwardSec = whole15;
+            sessionStats.coinsEarned += 5;
+            if (!isTeacherBuilder()) {
+                lp.noteCoins += 5;
+                saveStudentWallet(lp.name);
+            }
+            showNoteCraftToast(`👑 King of the High Roof (${Math.floor(kothSeconds)}s)! +5 NoteCoins!`, '#facc15', 2000);
+        }
+    }
+
+    // #27 Rain / Snow Weather Particles
+    if (weatherMode !== 'none' && weatherPoints) {
+        const posAttr = weatherPoints.geometry.getAttribute('position');
+        const fallSpeed = weatherMode === 'rain' ? 18.0 : 3.2;
+        for (let i = 0; i < posAttr.count; i++) {
+            let py = posAttr.getY(i) - fallSpeed * dt;
+            if (py < 1.5) py = 26;
+            posAttr.setY(i, py);
+        }
+        posAttr.needsUpdate = true;
+    }
+}
+
+function cycleWeatherEffect() {
+    const scene = getThreeScene();
+    if (!scene) return;
+    if (weatherPoints) {
+        scene.remove(weatherPoints);
+        weatherPoints.geometry?.dispose();
+        weatherPoints.material?.dispose();
+        weatherPoints = null;
+    }
+
+    const order = ['none', 'rain', 'snow'];
+    weatherMode = order[(order.indexOf(weatherMode) + 1) % order.length];
+
+    if (weatherMode !== 'none') {
+        const count = 900;
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+            positions[i * 3] = (Math.random() - 0.5) * 180;
+            positions[i * 3 + 1] = 2 + Math.random() * 24;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * 180;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({
+            color: weatherMode === 'rain' ? 0x38bdf8 : 0xffffff,
+            size: weatherMode === 'rain' ? 0.22 : 0.35
+        });
+        weatherPoints = new THREE.Points(geo, mat);
+        scene.add(weatherPoints);
+    }
+
+    showNoteCraftToast(`🌦️ Campus Weather: ${weatherMode.toUpperCase()}`, '#38bdf8', 2000);
+}
+
+// ==========================================
+// #10 DOME, #11 TOWER, #12 STAIRS & HOLLOW SHELL BRUSHES
+// ==========================================
+function handleAdvancedShapeBrushPlacement() {
+    const mode = ncState.brushMode;
+    if (!['hollow', 'stairs', 'tower', 'dome'].includes(mode)) return false;
+
+    const target = ncState.targetBlock;
+    const lp = ncState.localPlayer;
+    if (!target || !target.hit) return true;
+
+    const blockId = lp.inventory[lp.selectedSlot];
+    const isPrefab = (blockId === BLOCKS.TREE || blockId === BLOCKS.ROCK || blockId === BLOCKS.DRAGON || blockId === BLOCKS.GRENADE);
+    if (!blockId || isPrefab) return false;
+
+    const endPt = {
+        x: target.x + target.normal.x,
+        y: Math.max(2, target.y + target.normal.y),
+        z: target.z + target.normal.z
+    };
+
+    if (!ncState.brushAnchor) {
+        ncState.brushAnchor = endPt;
+        showNoteCraftToast(
+            `📍 ${mode.toUpperCase()} anchor set at (${endPt.x}, ${endPt.y}, ${endPt.z}) — click second point!`,
+            '#38bdf8',
+            2400
+        );
+        return true;
+    }
+
+    const a = ncState.brushAnchor;
+    ncState.brushAnchor = null;
+    const coords = [];
+
+    if (mode === 'hollow') {
+        const minX = Math.min(a.x, endPt.x), maxX = Math.max(a.x, endPt.x);
+        const minY = Math.max(2, Math.min(a.y, endPt.y)), maxY = Math.max(minY, Math.max(a.y, endPt.y));
+        const minZ = Math.min(a.z, endPt.z), maxZ = Math.max(a.z, endPt.z);
+        for (let x = minX; x <= maxX; x++) {
+            for (let y = minY; y <= maxY; y++) {
+                for (let z = minZ; z <= maxZ; z++) {
+                    if (x === minX || x === maxX || y === minY || y === maxY || z === minZ || z === maxZ) {
+                        coords.push({ x, y, z });
+                    }
+                }
+            }
+        }
+    } else if (mode === 'stairs') {
+        // #12 Diagonal Staircase Auto-Builder
+        const dx = endPt.x - a.x;
+        const dy = endPt.y - a.y;
+        const dz = endPt.z - a.z;
+        const steps = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz), 1);
+        const seen = new Set();
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const sx = Math.round(a.x + dx * t);
+            const sy = Math.max(2, Math.round(a.y + dy * t));
+            const sz = Math.round(a.z + dz * t);
+            const k = `${sx}_${sy}_${sz}`;
+            if (!seen.has(k)) {
+                seen.add(k);
+                coords.push({ x: sx, y: sy, z: sz });
+            }
+        }
+    } else if (mode === 'tower') {
+        // #11 Circular Hollow Tower Brush
+        const r = Math.max(2, Math.min(12, Math.round(Math.hypot(endPt.x - a.x, endPt.z - a.z))));
+        const minY = Math.max(2, Math.min(a.y, endPt.y));
+        const maxY = Math.max(minY + 3, Math.max(a.y, endPt.y));
+        for (let y = minY; y <= maxY; y++) {
+            for (let dx = -r; dx <= r; dx++) {
+                for (let dz = -r; dz <= r; dz++) {
+                    const d = Math.hypot(dx, dz);
+                    if (d >= r - 1.1 && d <= r + 0.35) {
+                        coords.push({ x: a.x + dx, y, z: a.z + dz });
+                    }
+                }
+            }
+        }
+    } else if (mode === 'dome') {
+        // #10 Hollow Hemisphere Dome Brush
+        const r = Math.max(3, Math.min(11, Math.round(Math.hypot(endPt.x - a.x, endPt.z - a.z))));
+        for (let dx = -r; dx <= r; dx++) {
+            for (let dy = 0; dy <= r; dy++) {
+                for (let dz = -r; dz <= r; dz++) {
+                    const d = Math.hypot(dx, dy, dz);
+                    if (d >= r - 1.05 && d <= r + 0.35) {
+                        coords.push({ x: a.x + dx, y: a.y + dy, z: a.z + dz });
+                    }
+                }
+            }
+        }
+    }
+
+    if (coords.length > MAX_BRUSH_SPAN) {
+        showNoteCraftToast(`Shape too large (${coords.length} > ${MAX_BRUSH_SPAN} blocks).`, '#f87171', 2400);
+        return true;
+    }
+
+    const teacher = isTeacherBuilder();
+    const unitCost = teacher ? 0 : (BLOCK_COSTS[blockId] || 0);
+    const candidates = [];
+    for (const pt of coords) {
+        const prev = getBlockAt(pt.x, pt.y, pt.z);
+        if (prev === blockId) continue;
+        if (!canUserModifyBlock(pt.x, pt.y, pt.z)) continue;
+        candidates.push({ x: pt.x, y: pt.y, z: pt.z, prev });
+    }
+
+    const totalCost = teacher ? 0 : unitCost * candidates.length;
+    if (!teacher && lp.noteCoins < totalCost) {
+        showNoteCraftToast(`Need ${totalCost} NoteCoins to build this ${mode}!`, '#f87171', 2400);
+        return true;
+    }
+
+    const generatedChanges = [];
+    const recordedUndo = [];
+    for (const item of candidates) {
+        const c = setBlockAt(item.x, item.y, item.z, blockId);
+        if (c) {
+            generatedChanges.push(c);
+            recordedUndo.push({ x: item.x, y: item.y, z: item.z, prevBlockId: item.prev, refundedCost: 0, change: c });
+        }
+    }
+
+    if (generatedChanges.length > 0) {
+        sessionStats.blocksPlaced += generatedChanges.length;
+        if (!teacher) lp.noteCoins -= totalCost;
+        recordedUndo[0].refundedCost = totalCost;
+        pushUndoEntry(recordedUndo);
+        syncBatchBlockChanges(generatedChanges);
+        if (!teacher) saveStudentWallet(lp.name);
+        showNoteCraftToast(`✨ Built ${mode.toUpperCase()} (${generatedChanges.length} blocks)!`, '#4ade80', 2400);
+    }
+    return true;
+}
+
+// ==========================================
+// #13 SURFACE REPLACER, #14 GARDEN SCATTER & #16 3D RULER
+// ==========================================
+function handleSurfaceReplaceAction() {
+    const target = ncState.targetBlock;
+    const lp = ncState.localPlayer;
+    if (!target || !target.hit || target.y <= 1) {
+        showNoteCraftToast('Aim at a floor/wall surface (Y ≥ 2) and press [Shift+R] to flood-replace!', '#facc15', 2400);
+        return;
+    }
+    const newBlockId = lp.inventory[lp.selectedSlot];
+    const oldBlockId = getBlockAt(target.x, target.y, target.z);
+    if (!newBlockId || newBlockId === oldBlockId || newBlockId === BLOCKS.GRENADE) return;
+
+    const visited = new Set([`${target.x}_${target.z}`]);
+    const queue = [{ x: target.x, z: target.z }];
+    const found = [];
+
+    while (queue.length > 0 && found.length < 180) {
+        const curr = queue.shift();
+        if (getBlockAt(curr.x, target.y, curr.z) === oldBlockId && canUserModifyBlock(curr.x, target.y, curr.z)) {
+            found.push({ x: curr.x, y: target.y, z: curr.z });
+            for (const [nx, nz] of [[curr.x + 1, curr.z], [curr.x - 1, curr.z], [curr.x, curr.z + 1], [curr.x, curr.z - 1]]) {
+                const k = `${nx}_${nz}`;
+                if (!visited.has(k) && Math.abs(nx - target.x) <= 14 && Math.abs(nz - target.z) <= 14) {
+                    visited.add(k);
+                    queue.push({ x: nx, z: nz });
+                }
+            }
+        }
+    }
+
+    const teacher = isTeacherBuilder();
+    const cost = teacher ? 0 : (BLOCK_COSTS[newBlockId] || 0) * found.length;
+    if (!teacher && lp.noteCoins < cost) {
+        showNoteCraftToast(`Need ${cost} NoteCoins to replace ${found.length} surface blocks!`, '#f87171', 2400);
+        return;
+    }
+
+    const changes = [];
+    const undo = [];
+    for (const pt of found) {
+        const c = setBlockAt(pt.x, pt.y, pt.z, newBlockId);
+        if (c) {
+            changes.push(c);
+            undo.push({ x: pt.x, y: pt.y, z: pt.z, prevBlockId: oldBlockId, refundedCost: 0, change: c });
+        }
+    }
+    if (changes.length > 0) {
+        if (!teacher) lp.noteCoins -= cost;
+        undo[0].refundedCost = cost;
+        pushUndoEntry(undo);
+        syncBatchBlockChanges(changes);
+        syncRiverCrocodiles(true);
+        showNoteCraftToast(`🎨 Replaced ${changes.length} connected surface blocks!`, '#4ade80', 2200);
+    }
+}
+
+function handleGardenScatterAction() {
+    const target = ncState.targetBlock;
+    const lp = ncState.localPlayer;
+    const cx = target && target.hit ? target.x : Math.round(lp.x - Math.sin(lp.yaw) * 6);
+    const cz = target && target.hit ? target.z : Math.round(lp.z - Math.cos(lp.yaw) * 6);
+
+    const changes = [];
+    const undo = [];
+    const add = (x, y, z, id) => {
+        if (y < 2 || y >= 23 || !canUserModifyBlock(x, y, z)) return;
+        const prev = getBlockAt(x, y, z);
+        if (prev === id) return;
+        const c = setBlockAt(x, y, z, id);
+        if (c) {
+            changes.push(c);
+            undo.push({ x, y, z, prevBlockId: prev, refundedCost: 0, change: c });
+        }
+    };
+
+    for (let i = 0; i < 6; i++) {
+        const ox = cx + Math.round((Math.random() - 0.5) * 10);
+        const oz = cz + Math.round((Math.random() - 0.5) * 10);
+        if (i < 2) {
+            for (let ty = 2; ty <= 4; ty++) add(ox, ty, oz, BLOCKS.WOOD);
+            for (let lx = -1; lx <= 1; lx++) {
+                for (let lz = -1; lz <= 1; lz++) add(ox + lx, 5, oz + lz, BLOCKS.LEAVES);
+            }
+        } else if (i < 4) {
+            add(ox, 2, oz, BLOCKS.LEAVES);
+            add(ox + 1, 2, oz, BLOCKS.LEAVES);
+        } else {
+            add(ox, 2, oz, BLOCKS.STONE);
+        }
+    }
+
+    if (changes.length > 0) {
+        pushUndoEntry(undo);
+        syncBatchBlockChanges(changes);
+        showNoteCraftToast(`🌳 Scattered Trees, Hedges & Rocks (${changes.length} blocks)!`, '#4ade80', 2200);
+    }
+}
+
+function handleElevationRulerAction() {
+    const target = ncState.targetBlock;
+    if (!target || !target.hit) {
+        showNoteCraftToast('Aim at a block and press [Shift+E] to measure 3D distance!', '#38bdf8', 2000);
+        return;
+    }
+    if (!rulerStartPoint) {
+        rulerStartPoint = { x: target.x, y: target.y, z: target.z };
+        showNoteCraftToast(`📏 Ruler Point A set at (${target.x}, ${target.y}, ${target.z}) — aim at Point B & press [Shift+E]!`, '#38bdf8', 2800);
+    } else {
+        const dx = Math.abs(target.x - rulerStartPoint.x);
+        const dy = Math.abs(target.y - rulerStartPoint.y);
+        const dz = Math.abs(target.z - rulerStartPoint.z);
+        const dist = Math.hypot(dx, dy, dz).toFixed(1);
+        rulerStartPoint = null;
+        showNoteCraftToast(`📐 Measurement: ΔX=${dx}, Height ΔY=${dy}, ΔZ=${dz} • 3D Distance = ${dist} blocks`, '#facc15', 4200);
+    }
+}
+
+// ==========================================
+// #28 ARCHITECT RANK & #30 IN-GAME HELP OVERLAY ([F1])
+// ==========================================
+function handleArchitectScorecardModal() {
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    const existing = document.getElementById('notecraft-stats-modal');
+    if (existing) existing.remove();
+
+    const lp = ncState.localPlayer;
+    const totalScore = sessionStats.blocksPlaced + sessionStats.coinsEarned + (completedTreasureIds.size * 50);
+    let rank = '🥉 Apprentice Builder';
+    if (totalScore >= 500) rank = '👑 Grand Campus Composer';
+    else if (totalScore >= 200) rank = '🥇 Master Voxel Architect';
+    else if (totalScore >= 60) rank = '🥈 Junior Designer';
+
+    const container = document.getElementById('visualizer-wrapper') || document.body;
+    const modal = document.createElement('div');
+    modal.id = 'notecraft-stats-modal';
+    modal.style.cssText = 'position:absolute; inset:0; z-index:129; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.84); backdrop-filter:blur(4px);';
+    modal.innerHTML = `
+        <div style="background:#0f172a; border:2px solid #facc15; border-radius:12px; padding:18px 22px; width:400px; max-width:94%; color:#fff; font-family:sans-serif; box-shadow:0 16px 40px rgba(0,0,0,0.7);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div style="font-weight:900; font-size:15px; color:#facc15;">🏅 ARCHITECT RANK & SCORECARD</div>
+                <button id="nc-st-close" type="button" style="background:transparent; border:none; color:#94a3b8; font-size:18px; font-weight:900; cursor:pointer;">✕</button>
+            </div>
+            <div style="background:#1e293b; border:1px solid #facc15; border-radius:8px; padding:10px; text-align:center; margin-bottom:12px;">
+                <div style="font-size:11px; color:#94a3b8;">CURRENT RANK</div>
+                <div style="font-size:17px; font-weight:900; color:#4ade80; margin-top:2px;">${rank}</div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px;">
+                <div style="background:#1e293b; padding:8px; border-radius:6px;">🧱 Blocks Built: <strong>${sessionStats.blocksPlaced}</strong></div>
+                <div style="background:#1e293b; padding:8px; border-radius:6px;">🎵 NoteCoins: <strong>${lp.noteCoins}</strong></div>
+                <div style="background:#1e293b; padding:8px; border-radius:6px;">💎 Treasures: <strong>${completedTreasureIds.size}/8</strong></div>
+                <div style="background:#1e293b; padding:8px; border-radius:6px;">⭕ Ring Courses: <strong>${sessionStats.ringsCleared}</strong></div>
+            </div>
+        </div>
+    `;
+    container.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('#nc-st-close').onclick = close;
+    modal.onclick = (e) => { if (e.target === modal) close(); };
+    modal.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); };
+}
+
+function handleHelpCheatSheetModal() {
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    const existing = document.getElementById('notecraft-help-modal');
+    if (existing) existing.remove();
+
+    const container = document.getElementById('visualizer-wrapper') || document.body;
+    const modal = document.createElement('div');
+    modal.id = 'notecraft-help-modal';
+    modal.style.cssText = 'position:absolute; inset:0; z-index:129; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.86); backdrop-filter:blur(4px);';
+    modal.innerHTML = `
+        <div style="background:#0f172a; border:2px solid #38bdf8; border-radius:12px; padding:16px 20px; width:640px; max-width:95%; max-height:90%; overflow-y:auto; color:#fff; font-family:sans-serif; box-shadow:0 16px 40px rgba(0,0,0,0.75);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div style="font-weight:900; font-size:15px; color:#38bdf8;">📖 NOTECRAFT CONTROLS & SHORTCUTS GUIDE</div>
+                <button id="nc-hlp-close" type="button" style="background:transparent; border:none; color:#94a3b8; font-size:18px; font-weight:900; cursor:pointer;">✕</button>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:11px; line-height:1.45;">
+                <div style="background:#1e293b; padding:9px; border-radius:8px;">
+                    <div style="font-weight:900; color:#facc15; margin-bottom:4px;">🧱 BUILDING & BRUSHES</div>
+                    <div><strong>[V]</strong> 10 Instant Buildings • <strong>[U]</strong> Sprite Studio</div>
+                    <div><strong>[B]</strong> Brushes (Single, Line, Wall, Fill, Hollow, Stairs, Tower, Dome)</div>
+                    <div><strong>[C] / [Shift+V]</strong> Copy 7×7×7 & Stamp</div>
+                    <div><strong>[Shift+X]</strong> Symmetry Mirror • <strong>[Shift+R]</strong> Replace Surface</div>
+                    <div><strong>[Shift+T]</strong> Scatter Garden • <strong>[Shift+E]</strong> 3D Ruler</div>
+                    <div><strong>[T]</strong> Flat/3D • <strong>[L]</strong> Lock • <strong>[Z]</strong> Undo</div>
+                </div>
+                <div style="background:#1e293b; padding:9px; border-radius:8px;">
+                    <div style="font-weight:900; color:#4ade80; margin-bottom:4px;">🎹 MUSICAL POWERS</div>
+                    <div><strong>Note Block (8)</strong> Play note to bind & warp!</div>
+                    <div><strong>[Shift+G]</strong> Bind Secret Musical Wall Door</div>
+                    <div><strong>[Shift+F]</strong> Launch Pitch-Colored Firework</div>
+                    <div><strong>[Shift+M]</strong> Metronome • <strong>[Shift+D]</strong> Floor Drums</div>
+                    <div><strong>[Shift+S]</strong> 8-Step Floor Sequencer</div>
+                    <div><strong>[Shift+Q]</strong> Musical Simon Says (+30 Coins)</div>
+                </div>
+                <div style="background:#1e293b; padding:9px; border-radius:8px;">
+                    <div style="font-weight:900; color:#f472b6; margin-bottom:4px;">🏃 ACTION & MINI-GAMES</div>
+                    <div><strong>[G]</strong> Grapple Gun • <strong>[H]</strong> 3s Shake Grenade</div>
+                    <div><strong>[R]</strong> Obby Checkpoint & Stopwatch</div>
+                    <div><strong>[Shift+L]</strong> Musical Red-Light / Green-Light</div>
+                    <div><strong>[Shift+A]</strong> 60s Floor-Is-Lava Survival (+40 Coins)</div>
+                    <div><strong>[Backspace]</strong> Instant Unstuck to Spawn</div>
+                </div>
+                <div style="background:#1e293b; padding:9px; border-radius:8px;">
+                    <div style="font-weight:900; color:#c084fc; margin-bottom:4px;">🎥 CAMERA, WORLDS & TOOLS</div>
+                    <div><strong>[J]</strong> Teleport Menu • <strong>[M]</strong> Worlds & Teams</div>
+                    <div><strong>[N]</strong> Preset Zone Labels • <strong>[Y]</strong> Sky Cycle</div>
+                    <div><strong>[Shift+W]</strong> Rain / Snow • <strong>[Alt]</strong> Spyglass Zoom</div>
+                    <div><strong>[F4]</strong> Orbit Drone • <strong>[F5]</strong> 3rd-Person View</div>
+                    <div><strong>[F2]</strong> Postcard PNG • <strong>[Shift+I]</strong> Architect Rank</div>
+                </div>
+            </div>
+        </div>
+    `;
+    container.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('#nc-hlp-close').onclick = close;
+    modal.onclick = (e) => { if (e.target === modal) close(); };
+    modal.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); };
 }
 
 // ==========================================
@@ -280,7 +1110,6 @@ function handleSpriteBuilderModal() {
             </div>
 
             <div style="display:grid; grid-template-columns: 220px 1fr; gap:14px; align-items:start;">
-                <!-- Left: Live 3D Spinning Preview -->
                 <div style="background:#1e293b; border:1.5px solid #475569; border-radius:10px; padding:10px; text-align:center;">
                     <canvas id="nc-spr-preview-canvas" width="196" height="210" style="width:196px; height:210px; border-radius:8px; background:#020617; display:block; margin:0 auto;"></canvas>
                     <div id="nc-spr-live-name" style="margin-top:8px; font-weight:900; font-size:13px; color:#facc15;">
@@ -289,9 +1118,7 @@ function handleSpriteBuilderModal() {
                     <div style="font-size:10px; color:#94a3b8; margin-top:2px;">Live 3D Preview</div>
                 </div>
 
-                <!-- Right: Controls & 8x8 Pixel Face Painter -->
                 <div style="display:flex; flex-direction:column; gap:9px;">
-                    <!-- Name Mixer (500 safe words combined) -->
                     <div style="background:#1e293b; border:1px solid #334155; border-radius:8px; padding:8px;">
                         <div style="font-size:10.5px; font-weight:900; color:#facc15; margin-bottom:5px;">🏷️ MIX-AND-MATCH NAME (500 SAFE WORDS)</div>
                         <div style="display:flex; gap:6px; align-items:center;">
@@ -305,7 +1132,6 @@ function handleSpriteBuilderModal() {
                         </div>
                     </div>
 
-                    <!-- Body Type, Head & Accessory -->
                     <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
                         <div>
                             <label style="display:block; font-size:10px; font-weight:800; color:#cbd5e1; margin-bottom:2px;">Body & Gait</label>
@@ -341,7 +1167,6 @@ function handleSpriteBuilderModal() {
                         </div>
                     </div>
 
-                    <!-- Primary & Accent Colors -->
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#1e293b; padding:7px; border-radius:8px; border:1px solid #334155;">
                         <div>
                             <div style="font-size:10px; font-weight:800; color:#cbd5e1; margin-bottom:4px;">Primary Body Color</div>
@@ -357,7 +1182,6 @@ function handleSpriteBuilderModal() {
                         </div>
                     </div>
 
-                    <!-- 8x8 Symmetrical Face Pixel Painter -->
                     <div style="background:#1e293b; padding:8px; border-radius:8px; border:1px solid #334155;">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
                             <span style="font-size:10px; font-weight:900; color:#38bdf8;">🖌️ 8×8 FACE PIXEL PAINTER</span>
@@ -391,7 +1215,6 @@ function handleSpriteBuilderModal() {
                 </div>
             </div>
 
-            <!-- Spawn Footer & Active Custom Sprites -->
             <div style="margin-top:10px; padding-top:10px; border-top:1px solid #334155; display:flex; justify-content:space-between; align-items:center; gap:10px;">
                 <div style="font-size:11px; color:#cbd5e1;">
                     Spawn Cost: <strong style="color:#4ade80;">${teacher ? 'FREE (Teacher)' : `${CUSTOM_SPRITE_COST} 🎵 NoteCoins`}</strong>
@@ -411,7 +1234,6 @@ function handleSpriteBuilderModal() {
 
     container.appendChild(modal);
 
-    // Setup Live 3D Three.js Preview inside modal
     const previewCanvas = modal.querySelector('#nc-spr-preview-canvas');
     let previewRenderer = null;
     let previewScene = null;
@@ -475,7 +1297,6 @@ function handleSpriteBuilderModal() {
     modal.onclick = (e) => { if (e.target === modal) closeModal(); };
     modal.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') closeModal(); };
 
-    // Name Dropdowns & Random Mixer
     const prefixSel = modal.querySelector('#nc-spr-prefix');
     const suffixSel = modal.querySelector('#nc-spr-suffix');
     prefixSel.onchange = () => { draft.prefixIndex = Number(prefixSel.value); rebuildPreviewModel(); };
@@ -488,12 +1309,10 @@ function handleSpriteBuilderModal() {
         rebuildPreviewModel();
     };
 
-    // Archetype, Head & Accessory Selectors
     modal.querySelector('#nc-spr-archetype').onchange = (e) => { draft.archetype = e.target.value; rebuildPreviewModel(); };
     modal.querySelector('#nc-spr-head').onchange = (e) => { draft.headStyle = e.target.value; rebuildPreviewModel(); };
     modal.querySelector('#nc-spr-acc').onchange = (e) => { draft.accessory = e.target.value; rebuildPreviewModel(); };
 
-    // Color Swatches
     modal.querySelectorAll('[data-prim-col]').forEach(btn => {
         btn.onclick = () => {
             draft.primaryColor = btn.getAttribute('data-prim-col');
@@ -512,7 +1331,6 @@ function handleSpriteBuilderModal() {
         };
     });
 
-    // Pixel Grid Painting
     const refreshPixelGridDom = () => {
         modal.querySelectorAll('[data-px-idx]').forEach(cell => {
             const idx = Number(cell.getAttribute('data-px-idx'));
@@ -551,7 +1369,6 @@ function handleSpriteBuilderModal() {
         };
     });
 
-    // Remove Existing Custom Sprite
     modal.querySelectorAll('[data-del-sprite]').forEach(btn => {
         btn.onclick = async () => {
             const sid = btn.getAttribute('data-del-sprite');
@@ -561,7 +1378,6 @@ function handleSpriteBuilderModal() {
         };
     });
 
-    // Spawn New Custom Sprite into World
     modal.querySelector('#nc-spr-spawn-btn').onclick = async () => {
         if (!teacher && lp.noteCoins < CUSTOM_SPRITE_COST) {
             showNoteCraftToast(`Need ${CUSTOM_SPRITE_COST} NoteCoins to spawn a custom sprite!`, '#f87171', 2400);
@@ -607,7 +1423,7 @@ function handleSpriteBuilderModal() {
 }
 
 // ==========================================
-// WALK-ON NOTE BLOCKS & PARKOUR OBBY
+// WALK-ON NOTE BLOCKS, #2 DRUM PADS & PARKOUR OBBY
 // ==========================================
 function updateWalkOnMechanics(now) {
     const lp = ncState.localPlayer;
@@ -615,11 +1431,21 @@ function updateWalkOnMechanics(now) {
     const fy = Math.floor(lp.y - 0.15);
     const fz = Math.floor(lp.z);
     const footBlock = getBlockAt(fx, fy, fz);
+    const stepKey = `${fx}_${fy}_${fz}`;
+
+    // #2 Walk-On Percussion Mode
+    if (walkPercussionActive && stepKey !== lastPercussionStepKey && footBlock !== BLOCKS.AIR) {
+        lastPercussionStepKey = stepKey;
+        if (footBlock === BLOCKS.STONE) playPercussionHit('kick');
+        else if (footBlock === BLOCKS.WOOD) playPercussionHit('snare');
+        else if (footBlock === BLOCKS.GLASS) playPercussionHit('hat');
+    } else if (footBlock === BLOCKS.AIR) {
+        lastPercussionStepKey = '';
+    }
 
     if (footBlock === BLOCKS.NOTE_BLOCK) {
-        const key = `${fx}_${fy}_${fz}`;
-        if (key !== lastWalkedNoteKey || (now - lastWalkedNoteAt) > 450) {
-            lastWalkedNoteKey = key;
+        if (stepKey !== lastWalkedNoteKey || (now - lastWalkedNoteAt) > 450) {
+            lastWalkedNoteKey = stepKey;
             lastWalkedNoteAt = now;
             const warpInfo = getNoteWarpAt(fx, fy, fz);
             const pitch = warpInfo?.note || lp.lastPlayedNote || 'C4';
@@ -665,95 +1491,6 @@ function handleSetParkourCheckpoint() {
         '#38bdf8',
         3400
     );
-}
-
-// ==========================================
-// HOLLOW ROOM SHELL BRUSH
-// ==========================================
-function handleHollowShellBrushPlacement() {
-    const target = ncState.targetBlock;
-    const lp = ncState.localPlayer;
-    if (!target || !target.hit) return true;
-
-    const blockId = lp.inventory[lp.selectedSlot];
-    const isPrefab = (blockId === BLOCKS.TREE || blockId === BLOCKS.ROCK || blockId === BLOCKS.DRAGON || blockId === BLOCKS.GRENADE);
-    if (!blockId || isPrefab) return false;
-
-    const px = target.x + target.normal.x;
-    const py = target.y + target.normal.y;
-    const pz = target.z + target.normal.z;
-    const endPt = { x: px, y: Math.max(2, py), z: pz };
-
-    if (!ncState.brushAnchor) {
-        ncState.brushAnchor = endPt;
-        showNoteCraftToast(
-            `📦 HOLLOW ROOM corner 1 set at (${endPt.x}, ${endPt.y}, ${endPt.z}) — click opposite top corner!`,
-            '#38bdf8',
-            2600
-        );
-        return true;
-    }
-
-    const a = ncState.brushAnchor;
-    ncState.brushAnchor = null;
-
-    const minX = Math.min(a.x, endPt.x);
-    const maxX = Math.max(a.x, endPt.x);
-    const minY = Math.max(2, Math.min(a.y, endPt.y));
-    const maxY = Math.max(minY, Math.max(a.y, endPt.y));
-    const minZ = Math.min(a.z, endPt.z);
-    const maxZ = Math.max(a.z, endPt.z);
-
-    const coords = [];
-    for (let x = minX; x <= maxX; x++) {
-        for (let y = minY; y <= maxY; y++) {
-            for (let z = minZ; z <= maxZ; z++) {
-                const isShell = (x === minX || x === maxX || y === minY || y === maxY || z === minZ || z === maxZ);
-                if (isShell) coords.push({ x, y, z });
-            }
-        }
-    }
-
-    if (coords.length > MAX_BRUSH_SPAN) {
-        showNoteCraftToast(`Hollow shell too large (${coords.length} > ${MAX_BRUSH_SPAN} blocks).`, '#f87171', 2600);
-        return true;
-    }
-
-    const teacher = isTeacherBuilder();
-    const unitCost = teacher ? 0 : (BLOCK_COSTS[blockId] || 0);
-    const candidates = [];
-    for (const pt of coords) {
-        const prev = getBlockAt(pt.x, pt.y, pt.z);
-        if (prev === blockId) continue;
-        if (!canUserModifyBlock(pt.x, pt.y, pt.z)) continue;
-        candidates.push({ x: pt.x, y: pt.y, z: pt.z, prev });
-    }
-
-    const totalCost = teacher ? 0 : unitCost * candidates.length;
-    if (!teacher && lp.noteCoins < totalCost) {
-        showNoteCraftToast(`Need ${totalCost} NoteCoins to build this hollow room!`, '#f87171', 2400);
-        return true;
-    }
-
-    const generatedChanges = [];
-    const recordedUndo = [];
-    for (const item of candidates) {
-        const c = setBlockAt(item.x, item.y, item.z, blockId);
-        if (c) {
-            generatedChanges.push(c);
-            recordedUndo.push({ x: item.x, y: item.y, z: item.z, prevBlockId: item.prev, refundedCost: 0, change: c });
-        }
-    }
-
-    if (generatedChanges.length > 0) {
-        if (!teacher) lp.noteCoins -= totalCost;
-        recordedUndo[0].refundedCost = totalCost;
-        pushUndoEntry(recordedUndo);
-        syncBatchBlockChanges(generatedChanges);
-        if (!teacher) saveStudentWallet(lp.name);
-        showNoteCraftToast(`🏠 Built Hollow Room Shell (${generatedChanges.length} blocks)!`, '#4ade80', 2400);
-    }
-    return true;
 }
 
 // ==========================================
@@ -852,6 +1589,7 @@ function handleStampBlueprintAction() {
     }
 
     if (generatedChanges.length > 0) {
+        sessionStats.blocksPlaced += generatedChanges.length;
         if (!teacher) lp.noteCoins -= totalCost;
         recordedUndo[0].refundedCost = totalCost;
         pushUndoEntry(recordedUndo);
@@ -910,6 +1648,8 @@ function checkTreasureQuestNote(normalizedNote) {
             activeTreasureQuest = null;
             treasureNoteProgress = 0;
             completedTreasureIds.add(finished.id);
+            sessionStats.questsSolved += 1;
+            sessionStats.coinsEarned += 50;
 
             const scene = getThreeScene();
             const idx = treasureMeshes.findIndex(m => m.quest.id === finished.id);
@@ -1303,6 +2043,7 @@ function handleInstantBuildingsModal() {
                 return;
             }
             if (res.changes && res.changes.length > 0) {
+                sessionStats.blocksPlaced += res.changes.length;
                 syncBatchBlockChanges(res.changes);
                 syncRiverCrocodiles(true);
                 if (!isTeacherBuilder()) saveStudentWallet(ncState.localPlayer.name);
@@ -1686,7 +2427,10 @@ function cycleBrushMode() {
         line: 'Line Span (2 clicks)',
         wall: 'Wall Span (2 clicks)',
         fill: 'Fill Region (2 clicks)',
-        hollow: 'Hollow Room Shell (2 clicks)'
+        hollow: 'Hollow Room Shell (2 clicks)',
+        stairs: 'Diagonal Staircase (2 clicks)',
+        tower: 'Circular Hollow Tower (2 clicks)',
+        dome: 'Hemisphere Dome (2 clicks)'
     };
     showNoteCraftToast(`🖌️ Brush Mode: ${labels[ncState.brushMode]}`, '#38bdf8', 2200);
 }
@@ -1733,6 +2477,22 @@ function handleThrowGrenadeAction() {
     }
 }
 
+// #9 Apply Symmetry Mirroring to any placed block batch
+function applySymmetryMirrorToChanges(changes) {
+    if (!symmetryState.active || !Array.isArray(changes) || changes.length === 0) return changes;
+    const extra = [];
+    for (const c of changes) {
+        if (!c || c.blockId === BLOCKS.AIR) continue;
+        const mx = symmetryState.axis === 'x' ? (2 * symmetryState.coord - c.x) : c.x;
+        const mz = symmetryState.axis === 'z' ? (2 * symmetryState.coord - c.z) : c.z;
+        if (mx === c.x && mz === c.z) continue;
+        if (!canUserModifyBlock(mx, c.y, mz)) continue;
+        const mc = setBlockAt(mx, c.y, mz, c.blockId);
+        if (mc) extra.push(mc);
+    }
+    return changes.concat(extra);
+}
+
 function handlePlaceBlockAction() {
     const lp = ncState.localPlayer;
     const selectedBlockId = lp.inventory[lp.selectedSlot];
@@ -1742,8 +2502,8 @@ function handlePlaceBlockAction() {
         return;
     }
 
-    if (ncState.brushMode === 'hollow') {
-        if (handleHollowShellBrushPlacement()) return;
+    if (['hollow', 'stairs', 'tower', 'dome'].includes(ncState.brushMode)) {
+        if (handleAdvancedShapeBrushPlacement()) return;
     }
 
     const res = placeSelectedBlock();
@@ -1773,29 +2533,32 @@ function handlePlaceBlockAction() {
         return;
     }
     if (res.changes && res.changes.length > 0) {
-        if (res.changes.some(c => c && c.blockId === BLOCKS.NOTE_BLOCK && c.noteWarpData)) {
-            const noteLabel = res.changes.find(c => c.noteWarpData)?.noteWarpData?.note;
+        const finalChanges = applySymmetryMirrorToChanges(res.changes);
+        sessionStats.blocksPlaced += finalChanges.length;
+
+        if (finalChanges.some(c => c && c.blockId === BLOCKS.NOTE_BLOCK && c.noteWarpData)) {
+            const noteLabel = finalChanges.find(c => c.noteWarpData)?.noteWarpData?.note;
             playSynthNoteFrequency(noteLabel, 0.35);
             showNoteCraftToast(`🎵 Tuned Note Warp Block placed for "${noteLabel}"! Play ${noteLabel} anytime to warp here.`, '#e879f9', 3200);
         }
-        if (res.changes.some(c => c && c.blockId === BLOCKS.WATER)) {
+        if (finalChanges.some(c => c && c.blockId === BLOCKS.WATER)) {
             const crocRes = syncRiverCrocodiles(true);
             if (crocRes?.spawnedNew) {
                 showNoteCraftToast(`🐊 River formed! ${crocRes.totalCrocs} Crocodile(s) moved into the water!`, '#4ade80', 3400);
             }
         }
-        if (res.changes.some(c => c && c.blockId === BLOCKS.BRICK)) {
+        if (finalChanges.some(c => c && c.blockId === BLOCKS.BRICK)) {
             const hasActiveTnt = (ncState.activeExplosions || []).some(
-                exp => res.changes.some(c => c.x === exp.x && c.y === exp.y && c.z === exp.z)
+                exp => finalChanges.some(c => c.x === exp.x && c.y === exp.y && c.z === exp.z)
             );
             if (hasActiveTnt) {
                 showNoteCraftToast('💣 TNT armed! 5s fuse before 3-block blast!', '#ef4444', 2200);
             }
         }
-        if (res.changes.length > 1) {
-            syncBatchBlockChanges(res.changes);
+        if (finalChanges.length > 1) {
+            syncBatchBlockChanges(finalChanges);
         } else {
-            res.changes.forEach(c => { if (c) syncBlockChange(c); });
+            finalChanges.forEach(c => { if (c) syncBlockChange(c); });
         }
         if (!isTeacherBuilder()) saveStudentWallet(ncState.localPlayer.name);
     }
@@ -1819,6 +2582,11 @@ function handleBreakBlockAction() {
 }
 
 function handleUndoAction() {
+    // #15 Undo History Preview Toast
+    const stack = ncState.world.undoStack || [];
+    const nextBatch = stack[stack.length - 1];
+    const previewCount = Array.isArray(nextBatch) ? nextBatch.length : 0;
+
     const undone = undoLastAction();
     if (!undone || !undone.changes || undone.changes.length === 0) {
         showNoteCraftToast('Nothing left to undo (or blocks belong to another builder)!', '#94a3b8', 1800);
@@ -1833,9 +2601,9 @@ function handleUndoAction() {
 
     if (undone.refundedCost > 0 && !isTeacherBuilder()) {
         saveStudentWallet(ncState.localPlayer.name);
-        showNoteCraftToast(`↩️ Undid build (+${undone.refundedCost} NoteCoins refunded)`, '#facc15', 1800);
+        showNoteCraftToast(`↩️ Undid ${previewCount} block(s) (+${undone.refundedCost} NoteCoins refunded)`, '#facc15', 1800);
     } else {
-        showNoteCraftToast(`↩️ Undid last build (${undone.remaining} left in undo history)`, '#facc15', 1800);
+        showNoteCraftToast(`↩️ Undid ${previewCount} block(s) (${undone.remaining} left in history)`, '#facc15', 1800);
     }
 }
 
@@ -1844,6 +2612,64 @@ function attachInputListeners(containerEl) {
 
     keyDownHandler = (e) => {
         if (!ncState.active) return;
+
+        // #24 Hold Alt for Spyglass Binocular Zoom
+        if (e.code === 'AltLeft' || e.code === 'AltRight') {
+            e.preventDefault();
+            spyglassActive = true;
+            return;
+        }
+
+        // #30 In-Game Controls & Help Cheat Sheet ([F1] or [?])
+        if (e.code === 'F1' || (e.code === 'Slash' && e.shiftKey)) {
+            e.preventDefault();
+            handleHelpCheatSheetModal();
+            return;
+        }
+
+        // #25 Cinematic Orbit Drone Camera ([F4])
+        if (e.code === 'F4') {
+            e.preventDefault();
+            orbitDroneActive = !orbitDroneActive;
+            if (orbitDroneActive) thirdPersonActive = false;
+            showNoteCraftToast(orbitDroneActive ? '🎥 Orbit Drone Camera: ON' : '🎥 First-Person Camera: ON', '#38bdf8', 1800);
+            return;
+        }
+
+        // #26 Third-Person Over-Shoulder Camera ([F5])
+        if (e.code === 'F5') {
+            e.preventDefault();
+            thirdPersonActive = !thirdPersonActive;
+            if (thirdPersonActive) orbitDroneActive = false;
+            showNoteCraftToast(thirdPersonActive ? '🏃 Third-Person View: ON' : '👁️ First-Person View: ON', '#38bdf8', 1800);
+            return;
+        }
+
+        // #23 Auto-Respawn Unstuck Safety Net ([Backspace])
+        if (e.code === 'Backspace') {
+            e.preventDefault();
+            const lp = ncState.localPlayer;
+            lp.x = 12; lp.y = 3; lp.z = 2;
+            lp.velocity = { x: 0, y: 0, z: 0 };
+            showNoteCraftToast('🛟 Unstuck! Teleported back to Main Quad Spawn (12, 3, 2).', '#4ade80', 2200);
+            return;
+        }
+
+        if (e.code === 'KeyX' && e.shiftKey) {
+            // #9 Symmetry Mirror Axis Toggle ([Shift+X])
+            e.preventDefault();
+            symmetryState.active = !symmetryState.active;
+            symmetryState.axis = Math.abs(Math.cos(ncState.localPlayer.yaw)) >= Math.abs(Math.sin(ncState.localPlayer.yaw)) ? 'x' : 'z';
+            symmetryState.coord = symmetryState.axis === 'x' ? Math.round(ncState.localPlayer.x) : Math.round(ncState.localPlayer.z);
+            showNoteCraftToast(
+                symmetryState.active
+                    ? `🪞 Symmetry Mirror ON (${symmetryState.axis.toUpperCase()} = ${symmetryState.coord})`
+                    : '🪞 Symmetry Mirror OFF',
+                '#c084fc',
+                2200
+            );
+            return;
+        }
 
         if (e.code === 'KeyX' || (e.code === 'Escape' && e.shiftKey)) {
             e.preventDefault();
@@ -1854,6 +2680,131 @@ function attachInputListeners(containerEl) {
         if (e.code === 'F2' || (e.code === 'KeyP' && e.shiftKey)) {
             e.preventDefault();
             captureCampusPostcard();
+            return;
+        }
+
+        // #1 Metronome Toggle ([Shift+M])
+        if (e.code === 'KeyM' && e.shiftKey) {
+            e.preventDefault();
+            metronomeState.active = !metronomeState.active;
+            metronomeState.beatCount = 0;
+            metronomeState.lastTickAt = 0;
+            showNoteCraftToast(metronomeState.active ? `⏱️ Musical Metronome ON (${metronomeState.bpm} BPM)` : '⏱️ Musical Metronome OFF', '#facc15', 2000);
+            return;
+        }
+
+        // #2 Walk-On Percussion Toggle ([Shift+D])
+        if (e.code === 'KeyD' && e.shiftKey) {
+            e.preventDefault();
+            walkPercussionActive = !walkPercussionActive;
+            showNoteCraftToast(walkPercussionActive ? '🥁 Walk-On Drum Pads ON (Stone=Kick, Wood=Snare, Glass=Hat)' : '🥁 Walk-On Drum Pads OFF', '#38bdf8', 2400);
+            return;
+        }
+
+        // #4 Musical Secret Door Bind ([Shift+G])
+        if (e.code === 'KeyG' && e.shiftKey) {
+            e.preventDefault();
+            bindMusicalSecretDoor();
+            return;
+        }
+
+        // #5 Pitch Firework Launcher ([Shift+F])
+        if (e.code === 'KeyF' && e.shiftKey) {
+            e.preventDefault();
+            launchNoteFirework(ncState.localPlayer.lastPlayedNote || 'C5');
+            showNoteCraftToast(`🎆 Launched Musical Firework (${ncState.localPlayer.lastPlayedNote || 'C5'})!`, '#facc15', 1600);
+            return;
+        }
+
+        // #8 8-Step Floor Sequencer ([Shift+S])
+        if (e.code === 'KeyS' && e.shiftKey) {
+            e.preventDefault();
+            sequencerState.active = !sequencerState.active;
+            if (sequencerState.active) {
+                const lp = ncState.localPlayer;
+                sequencerState.origin = { x: Math.floor(lp.x), y: Math.floor(lp.y - 0.15), z: Math.floor(lp.z) };
+                sequencerState.dirX = Math.round(-Math.sin(lp.yaw));
+                sequencerState.dirZ = Math.round(-Math.cos(lp.yaw));
+                sequencerState.step = 0;
+                showNoteCraftToast('🎼 8-Step Floor Sequencer PLAYING across Note Blocks in front of you!', '#4ade80', 2600);
+            } else {
+                showNoteCraftToast('⏹️ Floor Sequencer STOPPED', '#94a3b8', 1600);
+            }
+            return;
+        }
+
+        // #13 Surface Replacer ([Shift+R])
+        if (e.code === 'KeyR' && e.shiftKey) {
+            e.preventDefault();
+            handleSurfaceReplaceAction();
+            return;
+        }
+
+        // #14 Garden Scatter ([Shift+T])
+        if (e.code === 'KeyT' && e.shiftKey) {
+            e.preventDefault();
+            handleGardenScatterAction();
+            return;
+        }
+
+        // #16 3D Elevation Ruler ([Shift+E])
+        if (e.code === 'KeyE' && e.shiftKey) {
+            e.preventDefault();
+            handleElevationRulerAction();
+            return;
+        }
+
+        // #18 Musical Freeze-Tag ([Shift+L])
+        if (e.code === 'KeyL' && e.shiftKey) {
+            e.preventDefault();
+            freezeTagState.active = !freezeTagState.active;
+            freezeTagState.isRed = false;
+            freezeTagState.nextSwitchAt = performance.now() + 3500;
+            showNoteCraftToast(freezeTagState.active ? '🚦 Musical Freeze-Tag STARTED! Green = Move, Red = Freeze!' : '🚦 Musical Freeze-Tag STOPPED', '#facc15', 2600);
+            return;
+        }
+
+        // #19 Floor-Is-Lava 60s Survival ([Shift+A])
+        if (e.code === 'KeyA' && e.shiftKey) {
+            e.preventDefault();
+            lavaChallengeState.active = true;
+            lavaChallengeState.endsAt = performance.now() + 60000;
+            showNoteCraftToast('🌋 FLOOR IS LAVA! Climb to height Y ≥ 10 within 60 seconds to win +40 NoteCoins!', '#ef4444', 4200);
+            return;
+        }
+
+        // #21 Musical Simon Says ([Shift+Q])
+        if (e.code === 'KeyQ' && e.shiftKey) {
+            e.preventDefault();
+            const pool = ['C4', 'D4', 'E4', 'G4', 'A4'];
+            simonSaysState.sequence = Array.from({ length: 4 }, () => pool[Math.floor(Math.random() * pool.length)]);
+            simonSaysState.inputIndex = 0;
+            simonSaysState.active = true;
+            simonSaysState.sequence.forEach((n, idx) => {
+                setTimeout(() => playSynthNoteFrequency(n, 0.35, 'triangle', 0.24), idx * 450);
+            });
+            showNoteCraftToast(`🎹 SIMON SAYS! Play back: ${simonSaysState.sequence.join(' → ')} (+30 NoteCoins)`, '#38bdf8', 5000);
+            return;
+        }
+
+        // #27 Rain / Snow Weather Cycle ([Shift+W])
+        if (e.code === 'KeyW' && e.shiftKey) {
+            e.preventDefault();
+            cycleWeatherEffect();
+            return;
+        }
+
+        // #28 Architect Rank & Scorecard ([Shift+I])
+        if (e.code === 'KeyI' && e.shiftKey) {
+            e.preventDefault();
+            handleArchitectScorecardModal();
+            return;
+        }
+
+        // #29 Teacher Gather Alert Banner ([Shift+B])
+        if (e.code === 'KeyB' && e.shiftKey && isTeacherBuilder()) {
+            e.preventDefault();
+            showNoteCraftToast('📢 TEACHER ANNOUNCEMENT: Everyone gather at Main Quad & Br. Pelin Hall!', '#facc15', 5500);
             return;
         }
 
@@ -1928,7 +2879,6 @@ function attachInputListeners(containerEl) {
             return;
         }
 
-        // Staff Override (Ctrl+Shift+U) vs Custom Sprite Studio (U)
         if (e.code === 'KeyU' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
             e.preventDefault();
             localStorage.setItem('pianopad_is_teacher', 'true');
@@ -2032,7 +2982,12 @@ function attachInputListeners(containerEl) {
         ncState.keysHeld.add(e.code);
     };
 
-    keyUpHandler = (e) => { ncState.keysHeld.delete(e.code); };
+    keyUpHandler = (e) => {
+        if (e.code === 'AltLeft' || e.code === 'AltRight') {
+            spyglassActive = false;
+        }
+        ncState.keysHeld.delete(e.code);
+    };
 
     mouseDownHandler = (e) => {
         if (!ncState.active) return;
@@ -2098,7 +3053,7 @@ function attachInputListeners(containerEl) {
         if (!ncState.active) return;
         const canvas = document.getElementById('notecraft-canvas');
         if (document.pointerLockElement !== canvas) return;
-        const sensitivity = 0.0024;
+        const sensitivity = spyglassActive ? 0.0008 : 0.0024;
         ncState.localPlayer.yaw -= e.movementX * sensitivity;
         ncState.localPlayer.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, ncState.localPlayer.pitch - e.movementY * sensitivity));
     };
@@ -2145,6 +3100,70 @@ export function handleNoteCraftInput(event) {
     if (event.type === 'note' || event.type === 'noteOn') {
         const rawNote = String(event.noteName || event.note || '').toUpperCase();
         const normalizedNote = normalizeNoteToken(rawNote);
+        const now = performance.now();
+
+        // #4 Open any Musical Secret Door tuned to this note
+        triggerMatchingMusicalDoors(normalizedNote);
+
+        // #7 Note Block Echo Repeater when standing near a Note Block
+        const lp = ncState.localPlayer;
+        if (getBlockAt(Math.floor(lp.x), Math.floor(lp.y - 0.15), Math.floor(lp.z)) === BLOCKS.NOTE_BLOCK) {
+            const tid = setTimeout(() => {
+                if (ncState.active) playSynthNoteFrequency(normalizedNote, 0.35, 'sine', 0.12);
+            }, 900);
+            pendingEchoTimers.push(tid);
+        }
+
+        // #18 Freeze-Tag Shield on C4
+        if (freezeTagState.active && freezeTagState.isRed && normalizedNote === 'C4') {
+            freezeTagState.lastPlayerX = lp.x;
+            freezeTagState.lastPlayerZ = lp.z;
+            showNoteCraftToast('🛡️ C4 Musical Shield! Safe to reposition during Red Light!', '#38bdf8', 1500);
+        }
+
+        // #21 Simon Says Check
+        if (simonSaysState.active) {
+            const expected = simonSaysState.sequence[simonSaysState.inputIndex];
+            if (normalizedNote === expected) {
+                simonSaysState.inputIndex++;
+                if (simonSaysState.inputIndex >= simonSaysState.sequence.length) {
+                    simonSaysState.active = false;
+                    sessionStats.coinsEarned += 30;
+                    if (!isTeacherBuilder()) {
+                        lp.noteCoins += 30;
+                        saveStudentWallet(lp.name);
+                    }
+                    showNoteCraftToast('🎉 SIMON SAYS PERFECT! +30 NoteCoins!', '#4ade80', 3000);
+                }
+            }
+        }
+
+        // #3 Rapid 3-Note Arpeggio Auto-Staircase (< 1.2s)
+        recentArpeggioNotes.push({ note: normalizedNote, at: now });
+        recentArpeggioNotes = recentArpeggioNotes.filter(n => now - n.at < 1200);
+        if (recentArpeggioNotes.length >= 3) {
+            const distinct = new Set(recentArpeggioNotes.slice(-3).map(n => n.note));
+            if (distinct.size === 3) {
+                recentArpeggioNotes = [];
+                const fx = -Math.sin(lp.yaw);
+                const fz = -Math.cos(lp.yaw);
+                const blockId = lp.inventory[lp.selectedSlot] || BLOCKS.WOOD;
+                const changes = [];
+                for (let s = 1; s <= 3; s++) {
+                    const bx = Math.round(lp.x + fx * s);
+                    const by = Math.max(2, Math.floor(lp.y) + s - 1);
+                    const bz = Math.round(lp.z + fz * s);
+                    if (canUserModifyBlock(bx, by, bz) && getBlockAt(bx, by, bz) === BLOCKS.AIR) {
+                        const c = setBlockAt(bx, by, bz, blockId);
+                        if (c) changes.push(c);
+                    }
+                }
+                if (changes.length > 0) {
+                    syncBatchBlockChanges(changes);
+                    showNoteCraftToast('🎶 Rapid Arpeggio! Auto-built 3-step staircase!', '#4ade80', 1800);
+                }
+            }
+        }
 
         if (checkTreasureQuestNote(normalizedNote)) {
             return;
@@ -2213,6 +3232,13 @@ export function handleNoteCraftInput(event) {
         const lp = ncState.localPlayer;
         const blockId = lp.inventory[lp.selectedSlot] || BLOCKS.STONE;
         const target = ncState.targetBlock;
+
+        // #6 Add9 Super-Sprint Aura
+        if (quality.includes('add9') || quality.includes('9')) {
+            lp.speedBoostTimer = 6.0;
+            showNoteCraftToast('⚡ 9th Chord Aura! 6-Second Super-Sprint activated!', '#facc15', 2200);
+            return;
+        }
 
         if (quality.includes('octave') || quality.includes('8va')) {
             lp.velocity.y = 19.5;
@@ -2287,6 +3313,37 @@ export function handleNoteCraftInput(event) {
     }
 }
 
+// Apply #24 Spyglass FOV, #25 Orbit Drone Camera, and #26 Third-Person Over-Shoulder Camera
+function applyCustomCameraOverrides(dt) {
+    const scene = getThreeScene();
+    if (!scene) return;
+    let cam = null;
+    scene.traverse((o) => { if (o.isCamera) cam = o; });
+    if (!cam) return;
+
+    const targetFov = spyglassActive ? 22 : 72;
+    if (Math.abs(cam.fov - targetFov) > 0.2) {
+        cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 12);
+        cam.updateProjectionMatrix();
+    }
+
+    const lp = ncState.localPlayer;
+    if (orbitDroneActive) {
+        orbitDroneAngle += dt * 0.65;
+        const radius = 14;
+        cam.position.set(
+            lp.x + Math.cos(orbitDroneAngle) * radius,
+            lp.y + 8.5,
+            lp.z + Math.sin(orbitDroneAngle) * radius
+        );
+        cam.lookAt(lp.x, lp.y + 1.5, lp.z);
+    } else if (thirdPersonActive) {
+        const backX = Math.sin(lp.yaw) * 3.6;
+        const backZ = Math.cos(lp.yaw) * 3.6;
+        cam.position.set(lp.x + backX, lp.y + PLAYER_EYE_HEIGHT + 0.9, lp.z + backZ);
+    }
+}
+
 function gameLoop(now, sessionToken) {
     if (!ncState.active || sessionToken !== activeSessionToken) return;
     const dt = Math.min(0.05, Math.max(0.001, (now - (ncState.lastFrameTime || now)) / 1000));
@@ -2294,7 +3351,12 @@ function gameLoop(now, sessionToken) {
 
     updatePlayerPhysics(dt);
     updateWalkOnMechanics(now);
+    updateMetronomeAndSequencer(now);
+    updateMusicalDoors(now);
+    updateFireworks(dt, now);
     updateTreasureHunt(now);
+    updateCollectiblesAndRings(dt, now);
+    updateMiniGamesAndWeather(dt, now);
     updateExplosions(now, (change) => {
         if (change) syncBlockChange(change);
     });
@@ -2310,6 +3372,7 @@ function gameLoop(now, sessionToken) {
     updateWildlifeAndCrocodiles(dt, now);
     updateAvatarSprites(getThreeScene(), dt);
     render3DFrame(now);
+    applyCustomCameraOverrides(dt);
     renderHudFrame(now);
     ncState.animFrameId = requestAnimationFrame((t) => gameLoop(t, sessionToken));
 }
@@ -2350,6 +3413,19 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     activeTreasureQuest = null;
     treasureNoteProgress = 0;
     skyPresetIndex = 0;
+    metronomeState.active = false;
+    walkPercussionActive = false;
+    sequencerState.active = false;
+    symmetryState.active = false;
+    freezeTagState.active = false;
+    lavaChallengeState.active = false;
+    simonSaysState.active = false;
+    spyglassActive = false;
+    orbitDroneActive = false;
+    thirdPersonActive = false;
+    weatherMode = 'none';
+    kothSeconds = 0;
+    kothLastAwardSec = 0;
 
     ncState.isTeacher = Boolean(
         (bridge && (bridge.isTeacher || bridge.isHost || bridge.mode === 'host')) ||
@@ -2404,8 +3480,10 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     initCampusWildlife();
     initRender3D(wrapper);
     initHud(wrapper);
-    initAvatarSprites(getThreeScene());
-    initTreasureHuntMarkers(getThreeScene());
+    const scene = getThreeScene();
+    initAvatarSprites(scene);
+    initTreasureHuntMarkers(scene);
+    initCollectiblesAndRings(scene);
     attachInputListeners(wrapper);
 
     showNoteCraftSplash(wrapper);
@@ -2420,9 +3498,9 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
         lp.isFlying = true;
         lp.flightTimer = 3600;
         updateInventory();
-        showNoteCraftToast('👑 Teacher Mode: [U] Sprite Studio • [V] Buildings • [J] Teleport • [Y] Sky', '#4ade80', 4400);
+        showNoteCraftToast('👑 Teacher Mode: Press [F1] for All 40+ Shortcuts • [U] Sprite Studio • [V] Buildings', '#4ade80', 4600);
     } else {
-        showNoteCraftToast('[U] Sprite Studio • [V] Buildings • [J] Teleport • [C]/[Shift+V] Copy/Stamp', '#38bdf8', 4200);
+        showNoteCraftToast('Press [F1] for Controls Guide • [U] Sprite Studio • [V] Buildings • [J] Teleport', '#38bdf8', 4400);
     }
 
     ncState.lastFrameTime = performance.now();
@@ -2441,12 +3519,30 @@ export function stopNoteCraft(notifyBridge = true) {
     ncState.customSprites = {};
     ncState.brushAnchor = null;
     ncState.grapple = { active: false, anchor: null, ropeLength: 0, ziplineSpeed: 14.5 };
+
+    pendingEchoTimers.forEach(id => clearTimeout(id));
+    pendingEchoTimers = [];
+
     if (ncState.animFrameId !== null) { cancelAnimationFrame(ncState.animFrameId); ncState.animFrameId = null; }
     if (document.pointerLockElement) document.exitPointerLock?.();
     detachInputListeners();
     disconnectNoteCraftNetwork();
 
     const scene = getThreeScene();
+    if (weatherPoints && scene) {
+        scene.remove(weatherPoints);
+        weatherPoints.geometry?.dispose();
+        weatherPoints.material?.dispose();
+        weatherPoints = null;
+    }
+    for (const fw of activeFireworks) {
+        for (const p of fw.particles) if (scene) scene.remove(p.mesh);
+        fw.geo.dispose();
+        fw.mat.dispose();
+    }
+    activeFireworks = [];
+
+    disposeCollectiblesAndRings(scene);
     disposeTreasureHuntMarkers(scene);
     disposePresetLabels(scene);
     disposeAvatarSprites(scene);
@@ -2466,6 +3562,7 @@ export function awardNoteCraftSongReward(songTitle, difficulty, accuracy, tempoP
     if (!ncState.active) return;
     const earned = calculateRoundReward(songTitle, difficulty, accuracy, tempoPercent, isFirstTime);
     if (earned > 0) {
+        sessionStats.coinsEarned += earned;
         ncState.localPlayer.noteCoins += earned;
         if (songTitle && !ncState.localPlayer.masteredSongs.includes(songTitle)) ncState.localPlayer.masteredSongs.push(songTitle);
         updateInventory();
