@@ -1,7 +1,17 @@
 // js/games/noteCraft/engine.js
-import { BLOCKS, BLOCK_COSTS, GRAVITY, PLAYER_EYE_HEIGHT, PLAYER_RADIUS } from './constants.js';
+import {
+    BLOCKS,
+    BLOCK_COSTS,
+    BUILDING_PREFABS,
+    GRENADE_CONFIG,
+    NOTE_WARP_CONFIG,
+    WILDLIFE_CONFIG,
+    GRAVITY,
+    PLAYER_EYE_HEIGHT,
+    PLAYER_RADIUS
+} from './constants.js';
 import { ncState } from './state.js';
-import { isTeacherBuilder, isCreatureChallengeCompleted, CREATURE_CHALLENGES } from './economy.js';
+import { isTeacherBuilder, isCreatureChallengeCompleted, CREATURE_CHALLENGES, normalizeNoteToken } from './economy.js';
 import campusPreset from './campusPreset.js';
 
 export const WORLD_HALF_X = 128;
@@ -33,6 +43,11 @@ export function isBlockLocked(x, y, z) {
 export function getBlockOwner(x, y, z) {
     const owners = ncState.world && ncState.world.owners ? ncState.world.owners : {};
     return owners[getCoordKey(x, y, z)] || null;
+}
+
+export function getNoteWarpAt(x, y, z) {
+    const warps = ncState.world && ncState.world.noteWarps ? ncState.world.noteWarps : {};
+    return warps[getCoordKey(x, y, z)] || null;
 }
 
 export function canUserModifyBlock(x, y, z, options = {}) {
@@ -187,11 +202,19 @@ export function setBlockAt(x, y, z, blockId, options = {}) {
     }
 
     if (!ncState.world.owners) ncState.world.owners = {};
+    if (!ncState.world.noteWarps) ncState.world.noteWarps = {};
+
     ncState.world.deltas[key] = blockId;
 
     let ownerData = null;
+    let noteWarpData = undefined;
+
     if (blockId === BLOCKS.AIR) {
         delete ncState.world.owners[key];
+        if (ncState.world.noteWarps[key]) {
+            delete ncState.world.noteWarps[key];
+            noteWarpData = null;
+        }
         if (!options.ignoreLocks && ncState.world.locks && ncState.world.locks[key]) {
             delete ncState.world.locks[key];
         }
@@ -201,15 +224,33 @@ export function setBlockAt(x, y, z, blockId, options = {}) {
             ownerName: options.ownerName || ncState.localPlayer?.name || 'Builder'
         };
         ncState.world.owners[key] = ownerData;
+
+        if (blockId === BLOCKS.NOTE_BLOCK) {
+            const assignedNote = normalizeNoteToken(options.note || ncState.localPlayer?.lastPlayedNote || NOTE_WARP_CONFIG.DEFAULT_NOTE);
+            noteWarpData = {
+                note: assignedNote,
+                ownerId: ownerData.ownerId,
+                ownerName: ownerData.ownerName
+            };
+            ncState.world.noteWarps[key] = noteWarpData;
+        } else if (ncState.world.noteWarps[key]) {
+            delete ncState.world.noteWarps[key];
+            noteWarpData = null;
+        }
     }
 
     ncState.world.dirty = true;
-    return { key, x: bx, y: by, z: bz, blockId, ownerData };
+    const result = { key, x: bx, y: by, z: bz, blockId, ownerData };
+    if (noteWarpData !== undefined) {
+        result.noteWarpData = noteWarpData;
+    }
+    return result;
 }
 
 export function isBlockSolid(blockId) {
     return blockId !== BLOCKS.AIR &&
            blockId !== BLOCKS.FIRE &&
+           blockId !== BLOCKS.WATER &&
            blockId !== undefined &&
            blockId !== null;
 }
@@ -260,7 +301,7 @@ export function raycastVoxel(maxDist = 6.5) {
         if (bx === prevBx && by === prevBy && bz === prevBz) continue;
 
         const blockId = getBlockAt(bx, by, bz);
-        if (isBlockSolid(blockId)) {
+        if (isBlockSolid(blockId) || blockId === BLOCKS.WATER) {
             return { hit: true, x: bx, y: by, z: bz, blockId, normal: { x: prevBx - bx, y: prevBy - by, z: prevBz - bz } };
         }
 
@@ -279,7 +320,7 @@ export function pushUndoEntry(changesArray) {
 
 export function breakTargetBlock() {
     const target = ncState.targetBlock;
-    if (!target || !target.hit || target.y <= 1) return null; // Protect y=1 floor
+    if (!target || !target.hit || target.y <= 1) return null;
 
     const teacher = isTeacherBuilder();
     const key = getCoordKey(target.x, target.y, target.z);
@@ -299,19 +340,635 @@ export function breakTargetBlock() {
     }
 
     const prevBlockId = getBlockAt(target.x, target.y, target.z);
+    const prevNoteWarp = getNoteWarpAt(target.x, target.y, target.z);
     const change = setBlockAt(target.x, target.y, target.z, BLOCKS.AIR);
     if (!change) return null;
-    pushUndoEntry([{ x: target.x, y: target.y, z: target.z, prevBlockId, refundedCost: 0, change }]);
+    pushUndoEntry([{ x: target.x, y: target.y, z: target.z, prevBlockId, prevNoteWarp, refundedCost: 0, change }]);
     return { changes: [change], cost: 0 };
 }
 
 function resolveTerrainBlockId(blockId) {
-    if (blockId === BLOCKS.PATH) return BLOCKS.DIRT;
-    if (blockId === BLOCKS.WATER) return BLOCKS.GLASS;
+    // Preserve true BLOCKS.WATER and BLOCKS.PATH so rivers & paths render properly!
     if (blockId === BLOCKS.TNT) return BLOCKS.BRICK;
     return blockId;
 }
 
+// ==========================================
+// TUNED NOTE WARP BLOCKS (MUSICAL JUMP)
+// ==========================================
+export function triggerNoteBlockWarp(playedNoteStr) {
+    const token = normalizeNoteToken(playedNoteStr);
+    if (!token) return null;
+
+    const now = performance.now();
+    const lp = ncState.localPlayer;
+    if (now - (lp.lastWarpAt || 0) < NOTE_WARP_CONFIG.WARP_COOLDOWN_MS) return null;
+
+    const warps = ncState.world?.noteWarps || {};
+    let bestTarget = null;
+    let bestDist = Infinity;
+
+    for (const [key, info] of Object.entries(warps)) {
+        if (!info || normalizeNoteToken(info.note) !== token) continue;
+        const [wx, wy, wz] = key.split('_').map(Number);
+        if (getBlockAt(wx, wy, wz) !== BLOCKS.NOTE_BLOCK) continue;
+
+        const destX = wx + 0.5;
+        const destY = wy + 1.05;
+        const destZ = wz + 0.5;
+        const dist = Math.hypot(destX - lp.x, destY - lp.y, destZ - lp.z);
+
+        // Ignore if already standing directly on top of that exact Note Block
+        if (dist < 1.35 || dist > NOTE_WARP_CONFIG.MAX_RANGE) continue;
+
+        if (dist < bestDist) {
+            bestDist = dist;
+            bestTarget = { x: destX, y: destY, z: destZ, dist };
+        }
+    }
+
+    if (!bestTarget) return null;
+
+    // Find clear landing height above the Note Block
+    let landY = bestTarget.y;
+    for (let dy = 0; dy <= 3; dy++) {
+        if (!collidesAt(bestTarget.x, bestTarget.y + dy, bestTarget.z)) {
+            landY = bestTarget.y + dy;
+            break;
+        }
+    }
+
+    lp.lastWarpAt = now;
+    lp.x = Math.max(-WORLD_HALF_X + 1, Math.min(WORLD_HALF_X - 1, bestTarget.x));
+    lp.z = Math.max(-WORLD_HALF_Z + 1, Math.min(WORLD_HALF_Z - 1, bestTarget.z));
+    lp.y = landY;
+    lp.velocity.y = 5.4; // Crisp arrival hop
+    lp.isGrounded = false;
+    detachGrappleGun(false);
+
+    return { warped: true, note: token, distance: bestTarget.dist };
+}
+
+// ==========================================
+// THROWABLE 3-SECOND SHAKE GRENADES
+// ==========================================
+export function throwShakeGrenade() {
+    const now = performance.now();
+    const lp = ncState.localPlayer;
+    const teacher = isTeacherBuilder();
+
+    const elapsed = now - (lp.lastGrenadeThrowAt || 0);
+    if (elapsed < GRENADE_CONFIG.COOLDOWN_MS) {
+        return {
+            error: 'COOLDOWN',
+            remainingSec: ((GRENADE_CONFIG.COOLDOWN_MS - elapsed) / 1000).toFixed(1)
+        };
+    }
+
+    const cost = teacher ? 0 : (BLOCK_COSTS[BLOCKS.GRENADE] || 5);
+    if (!teacher && lp.noteCoins < cost) {
+        return { error: 'INSUFFICIENT_COINS', cost };
+    }
+
+    if (!teacher) lp.noteCoins -= cost;
+    lp.lastGrenadeThrowAt = now;
+
+    const cosPitch = Math.cos(lp.pitch);
+    const dirX = -Math.sin(lp.yaw) * cosPitch;
+    const dirY = Math.sin(lp.pitch);
+    const dirZ = -Math.cos(lp.yaw) * cosPitch;
+
+    if (!Array.isArray(ncState.activeGrenades)) ncState.activeGrenades = [];
+    ncState.activeGrenades.push({
+        id: `grenade_${lp.id}_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        x: lp.x + dirX * 0.65,
+        y: lp.y + PLAYER_EYE_HEIGHT - 0.15,
+        z: lp.z + dirZ * 0.65,
+        vx: dirX * GRENADE_CONFIG.THROW_SPEED,
+        vy: dirY * GRENADE_CONFIG.THROW_SPEED + GRENADE_CONFIG.THROW_UPWARD,
+        vz: dirZ * GRENADE_CONFIG.THROW_SPEED,
+        thrownAt: now,
+        explodeAt: now + GRENADE_CONFIG.FUSE_MS
+    });
+
+    return { thrown: true, cost };
+}
+
+export function updateGrenades(dt, now, onDetonatePlayersHit) {
+    if (!Array.isArray(ncState.activeGrenades) || ncState.activeGrenades.length === 0) return;
+
+    const remaining = [];
+    for (const g of ncState.activeGrenades) {
+        if (now >= g.explodeAt) {
+            // Non-destructive detonation: checks splash radius against all remote players
+            const hitIds = [];
+            let maxIntensity = 1.0;
+            for (const [pid, pObj] of Object.entries(ncState.remotePlayers || {})) {
+                if (!pObj) continue;
+                const dist = Math.hypot(
+                    Number(pObj.x || 0) - g.x,
+                    (Number(pObj.y || 1) + 0.8) - g.y,
+                    Number(pObj.z || 0) - g.z
+                );
+                if (dist <= GRENADE_CONFIG.BLAST_RADIUS) {
+                    hitIds.push(pid);
+                    const falloff = Math.max(0.55, 1.35 - (dist / GRENADE_CONFIG.BLAST_RADIUS) * 0.6);
+                    if (falloff > maxIntensity) maxIntensity = falloff;
+                }
+            }
+            if (typeof onDetonatePlayersHit === 'function') {
+                onDetonatePlayersHit(hitIds, maxIntensity);
+            }
+            continue;
+        }
+
+        // Parabolic gravity & voxel bounce
+        g.vy += GRAVITY * 0.85 * dt;
+
+        const nextX = g.x + g.vx * dt;
+        if (isBlockSolid(getBlockAt(Math.floor(nextX), Math.floor(g.y), Math.floor(g.z)))) {
+            g.vx = -g.vx * 0.55;
+        } else {
+            g.x = Math.max(-WORLD_HALF_X + 1, Math.min(WORLD_HALF_X - 1, nextX));
+        }
+
+        const nextZ = g.z + g.vz * dt;
+        if (isBlockSolid(getBlockAt(Math.floor(g.x), Math.floor(g.y), Math.floor(nextZ)))) {
+            g.vz = -g.vz * 0.55;
+        } else {
+            g.z = Math.max(-WORLD_HALF_Z + 1, Math.min(WORLD_HALF_Z - 1, nextZ));
+        }
+
+        const nextY = g.y + g.vy * dt;
+        if (nextY <= 1.25 || isBlockSolid(getBlockAt(Math.floor(g.x), Math.floor(nextY - 0.18), Math.floor(g.z)))) {
+            g.vy = Math.abs(g.vy) * 0.42;
+            g.vx *= 0.72;
+            g.vz *= 0.72;
+            if (g.vy < 0.6) g.vy = 0;
+        } else {
+            g.y = nextY;
+        }
+
+        remaining.push(g);
+    }
+
+    ncState.activeGrenades = remaining;
+}
+
+// ==========================================
+// 10 INSTANT MULTI-BLOCK BUILDING PREFABS
+// ==========================================
+function generateBuildingPrefabBlocks(prefabId) {
+    const blocks = [];
+    const put = (dx, dy, dz, blockId) => {
+        blocks.push({ dx, dy, dz, blockId });
+    };
+    const fillBox = (x1, y1, z1, x2, y2, z2, blockId) => {
+        for (let x = x1; x <= x2; x++) {
+            for (let y = y1; y <= y2; y++) {
+                for (let z = z1; z <= z2; z++) {
+                    put(x, y, z, blockId);
+                }
+            }
+        }
+    };
+    const hollowBox = (x1, y1, z1, x2, y2, z2, wallId, floorId = BLOCKS.STONE, roofId = BLOCKS.STONE) => {
+        for (let x = x1; x <= x2; x++) {
+            for (let y = y1; y <= y2; y++) {
+                for (let z = z1; z <= z2; z++) {
+                    const isEdgeX = x === x1 || x === x2;
+                    const isEdgeZ = z === z1 || z === z2;
+                    if (y === y1 && floorId !== null) put(x, y, z, floorId);
+                    else if (y === y2 && roofId !== null) put(x, y, z, roofId);
+                    else if (isEdgeX || isEdgeZ) put(x, y, z, wallId);
+                }
+            }
+        }
+    };
+
+    if (prefabId === 'glass_skyscraper') {
+        // 1. Glass Skyscraper (7x7x18)
+        hollowBox(-3, 0, -3, 3, 16, 3, BLOCKS.GLASS, BLOCKS.STONE, BLOCKS.STONE);
+        for (let y = 0; y <= 16; y++) {
+            put(-3, y, -3, BLOCKS.STONE);
+            put(3, y, -3, BLOCKS.STONE);
+            put(-3, y, 3, BLOCKS.STONE);
+            put(3, y, 3, BLOCKS.STONE);
+            if (y > 0 && y % 4 === 0) fillBox(-2, y, -2, 2, y, 2, BLOCKS.WOOD);
+        }
+        put(0, 1, -3, BLOCKS.AIR);
+        put(0, 2, -3, BLOCKS.AIR);
+        put(0, 17, 0, BLOCKS.NOTE_BLOCK);
+        put(0, 18, 0, BLOCKS.FIRE);
+    } else if (prefabId === 'concert_hall') {
+        // 2. Grand Concert Hall (13x15x8)
+        hollowBox(-6, 0, -7, 6, 7, 7, BLOCKS.BRICK, BLOCKS.WOOD, BLOCKS.STONE);
+        // Tall glass acoustic windows
+        for (let z = -5; z <= 5; z += 2) {
+            fillBox(-6, 2, z, -6, 5, z, BLOCKS.GLASS);
+            fillBox(6, 2, z, 6, 5, z, BLOCKS.GLASS);
+        }
+        // Entrance doors
+        fillBox(-1, 1, -7, 1, 3, -7, BLOCKS.AIR);
+        // Raised stage & Note Blocks at back
+        fillBox(-4, 1, 3, 4, 1, 6, BLOCKS.WOOD);
+        put(-2, 2, 5, BLOCKS.NOTE_BLOCK);
+        put(0, 2, 5, BLOCKS.NOTE_BLOCK);
+        put(2, 2, 5, BLOCKS.NOTE_BLOCK);
+    } else if (prefabId === 'medieval_castle') {
+        // 3. Medieval Stone Castle (14x14x9)
+        hollowBox(-6, 0, -6, 6, 6, 6, BLOCKS.STONE, BLOCKS.PATH, null);
+        // Crenellations
+        for (let i = -6; i <= 6; i += 2) {
+            put(i, 7, -6, BLOCKS.STONE);
+            put(i, 7, 6, BLOCKS.STONE);
+            put(-6, 7, i, BLOCKS.STONE);
+            put(6, 7, i, BLOCKS.STONE);
+        }
+        // 4 Corner Watchtowers
+        const corners = [[-6, -6], [4, -6], [-6, 4], [4, 4]];
+        for (const [cx, cz] of corners) {
+            hollowBox(cx, 0, cz, cx + 2, 9, cz + 2, BLOCKS.STONE, BLOCKS.WOOD, BLOCKS.WOOD);
+            put(cx + 1, 10, cz + 1, BLOCKS.FIRE);
+        }
+        // Castle gate
+        fillBox(-1, 1, -6, 1, 3, -6, BLOCKS.AIR);
+    } else if (prefabId === 'japanese_pagoda') {
+        // 4. Japanese Pagoda (9x9x13)
+        const tiers = [
+            { r: 4, y0: 0, h: 3 },
+            { r: 3, y0: 4, h: 3 },
+            { r: 2, y0: 8, h: 3 }
+        ];
+        for (const t of tiers) {
+            hollowBox(-t.r + 1, t.y0, -t.r + 1, t.r - 1, t.y0 + t.h - 1, t.r - 1, BLOCKS.WOOD, BLOCKS.WOOD, BLOCKS.BRICK);
+            // Overhanging brick eaves
+            fillBox(-t.r, t.y0 + t.h, -t.r, t.r, t.y0 + t.h, t.r, BLOCKS.BRICK);
+        }
+        put(0, 1, -3, BLOCKS.AIR);
+        put(0, 2, -3, BLOCKS.AIR);
+        put(0, 12, 0, BLOCKS.STONE);
+        put(0, 13, 0, BLOCKS.FIRE);
+    } else if (prefabId === 'solar_villa') {
+        // 5. Modern Solar Villa (11x9x6)
+        hollowBox(-5, 0, -4, 1, 5, 4, BLOCKS.WOOD, BLOCKS.STONE, BLOCKS.GLASS);
+        fillBox(-4, 2, -4, 0, 4, -4, BLOCKS.GLASS);
+        fillBox(-1, 1, -4, 0, 2, -4, BLOCKS.AIR);
+        // Outdoor deck & blue swimming pool
+        fillBox(2, 0, -4, 5, 0, 4, BLOCKS.PATH);
+        fillBox(3, 0, -2, 4, 0, 2, BLOCKS.WATER);
+    } else if (prefabId === 'sandstone_pyramid') {
+        // 6. Golden Pyramid (13x13x7)
+        for (let layer = 0; layer < 7; layer++) {
+            const r = 6 - layer;
+            hollowBox(-r, layer, -r, r, layer, r, BLOCKS.WOOD, layer === 0 ? BLOCKS.WOOD : null, layer === 6 ? BLOCKS.WOOD : null);
+        }
+        // Entrance tunnel & interior Note Block
+        fillBox(0, 1, -6, 0, 2, -4, BLOCKS.AIR);
+        put(0, 1, 0, BLOCKS.NOTE_BLOCK);
+        put(0, 7, 0, BLOCKS.FIRE);
+    } else if (prefabId === 'gothic_cathedral') {
+        // 7. Gothic Cathedral (9x15x14)
+        hollowBox(-4, 0, -6, 4, 8, 7, BLOCKS.STONE, BLOCKS.PATH, BLOCKS.BRICK);
+        for (let z = -4; z <= 5; z += 3) {
+            fillBox(-4, 2, z, -4, 6, z, BLOCKS.GLASS);
+            fillBox(4, 2, z, 4, 6, z, BLOCKS.GLASS);
+        }
+        // Front bell spire
+        hollowBox(-2, 8, -6, 2, 13, -3, BLOCKS.STONE, BLOCKS.WOOD, BLOCKS.BRICK);
+        put(0, 10, -4, BLOCKS.NOTE_BLOCK);
+        put(0, 14, -4, BLOCKS.FIRE);
+        fillBox(-1, 1, -6, 1, 3, -6, BLOCKS.AIR);
+    } else if (prefabId === 'treehouse_fort') {
+        // 8. Canopy Treehouse (9x9x11)
+        fillBox(-1, 0, -1, 1, 7, 1, BLOCKS.WOOD);
+        // Elevated wooden platform & cabin
+        fillBox(-4, 5, -4, 4, 5, 4, BLOCKS.WOOD);
+        hollowBox(-3, 6, -3, 3, 9, 3, BLOCKS.WOOD, null, BLOCKS.LEAVES);
+        fillBox(-4, 9, -4, 4, 10, 4, BLOCKS.LEAVES);
+        fillBox(-2, 11, -2, 2, 11, 2, BLOCKS.LEAVES);
+        put(0, 6, -3, BLOCKS.AIR);
+        put(0, 7, -3, BLOCKS.AIR);
+    } else if (prefabId === 'cyber_bunker') {
+        // 9. Neon Parkour Arena (11x11x6)
+        hollowBox(-5, 0, -5, 5, 5, 5, BLOCKS.STONE, BLOCKS.SPEED_STRIP, BLOCKS.BOUNCE_BLOCK);
+        fillBox(-1, 1, -5, 1, 3, -5, BLOCKS.AIR);
+        put(0, 1, 0, BLOCKS.JUMP_PAD);
+        put(0, 6, 0, BLOCKS.JUMP_PAD);
+        put(-4, 6, -4, BLOCKS.FIRE);
+        put(4, 6, 4, BLOCKS.FIRE);
+    } else {
+        // 10. Open-Air Amphitheatre (13x11x5)
+        fillBox(-6, 0, -5, 6, 0, 5, BLOCKS.PATH);
+        // Timber stage at front
+        fillBox(-4, 1, -4, 4, 1, -2, BLOCKS.WOOD);
+        put(0, 2, -3, BLOCKS.NOTE_BLOCK);
+        // Tiered seating rows
+        fillBox(-5, 1, 1, 5, 1, 5, BLOCKS.STONE);
+        fillBox(-6, 2, 2, 6, 2, 5, BLOCKS.STONE);
+        fillBox(-6, 3, 3, 6, 3, 5, BLOCKS.STONE);
+        fillBox(-6, 4, 4, 6, 4, 5, BLOCKS.STONE);
+    }
+
+    return blocks;
+}
+
+export function placeInstantBuildingPrefab(prefabIndex = 0) {
+    const prefab = BUILDING_PREFABS[prefabIndex] || BUILDING_PREFABS[0];
+    if (!prefab) return null;
+
+    const lp = ncState.localPlayer;
+    const teacher = isTeacherBuilder();
+    const cost = teacher ? 0 : (prefab.cost || 80);
+
+    if (!teacher && lp.noteCoins < cost) {
+        return { error: 'INSUFFICIENT_COINS', cost, prefab };
+    }
+
+    // Place anchor 11 blocks in front of where the player is looking
+    const forwardX = -Math.sin(lp.yaw);
+    const forwardZ = -Math.cos(lp.yaw);
+    const anchorX = Math.round(lp.x + forwardX * 11);
+    const anchorZ = Math.round(lp.z + forwardZ * 11);
+    const baseY = 2;
+
+    // Snap rotation to nearest 90-degree cardinal direction so entrance faces player
+    const quarterTurns = Math.round(lp.yaw / (Math.PI / 2)) & 3;
+    const rotateOffset = (dx, dz) => {
+        if (quarterTurns === 1) return { rx: -dz, rz: dx };
+        if (quarterTurns === 2) return { rx: -dx, rz: -dz };
+        if (quarterTurns === 3) return { rx: dz, rz: -dx };
+        return { rx: dx, rz: dz };
+    };
+
+    const rawBlueprint = generateBuildingPrefabBlocks(prefab.id);
+    const generatedChanges = [];
+    const recordedUndo = [];
+
+    for (const item of rawBlueprint) {
+        const { rx, rz } = rotateOffset(item.dx, item.dz);
+        const bx = anchorX + rx;
+        const by = baseY + item.dy;
+        const bz = anchorZ + rz;
+
+        if (bx < -WORLD_HALF_X + 1 || bx >= WORLD_HALF_X - 1 || bz < -WORLD_HALF_Z + 1 || bz >= WORLD_HALF_Z - 1) continue;
+        if (by < 2 || by >= 23) continue;
+        if (!canUserModifyBlock(bx, by, bz)) continue;
+
+        const prev = getBlockAt(bx, by, bz);
+        if (prev === item.blockId) continue;
+
+        const c = setBlockAt(bx, by, bz, item.blockId);
+        if (c) {
+            generatedChanges.push(c);
+            recordedUndo.push({
+                x: bx,
+                y: by,
+                z: bz,
+                prevBlockId: prev,
+                refundedCost: 0,
+                change: c
+            });
+        }
+    }
+
+    if (generatedChanges.length === 0) {
+        return { error: 'NO_SPACE', prefab };
+    }
+
+    if (!teacher) lp.noteCoins -= cost;
+    if (recordedUndo.length > 0) {
+        recordedUndo[0].refundedCost = cost;
+        pushUndoEntry(recordedUndo);
+    }
+
+    return {
+        changes: generatedChanges,
+        cost,
+        prefab,
+        blockCount: generatedChanges.length
+    };
+}
+
+// ==========================================
+// ROAMING CAMPUS CHARACTERS, ANIMALS & RIVER CROCODILES
+// ==========================================
+const CAMPUS_NPC_ROSTER = [
+    { id: 'npc_conductor', name: 'Mr. Harrison', role: 'Band Conductor', x: 14, z: -2, skinColor: 0xf1c27d, shirtColor: 0x0f172a, pantsColor: 0x1e293b, hairColor: 0x64748b, accentColor: 0xfacc15, prop: 'baton' },
+    { id: 'npc_guitarist', name: 'Liam (Yr 10)', role: 'Campus Guitarist', x: 34, z: -30, skinColor: 0xe0ac69, shirtColor: 0xb91c1c, pantsColor: 0x1e3a8a, hairColor: 0x291709, accentColor: 0xffffff, prop: 'guitar' },
+    { id: 'npc_coach', name: 'Coach Riley', role: 'Sports Coordinator', x: -24, z: 22, skinColor: 0xc68642, shirtColor: 0x15803d, pantsColor: 0x0f172a, hairColor: 0x111827, accentColor: 0x4ade80, prop: null },
+    { id: 'npc_principal', name: 'Br. Edmund', role: 'College Guide', x: 10, z: -18, skinColor: 0xffdbac, shirtColor: 0x1e3a8a, pantsColor: 0x0f172a, hairColor: 0x94a3b8, accentColor: 0x38bdf8, prop: null },
+    { id: 'npc_drummer', name: 'Noah (Yr 8)', role: 'Percussionist', x: 66, z: -34, skinColor: 0x8d5524, shirtColor: 0x6d28d9, pantsColor: 0x1e293b, hairColor: 0x09090b, accentColor: 0xfacc15, prop: 'baton' },
+    { id: 'npc_prefect', name: 'Ethan (Capt)', role: 'Music Prefect', x: -4, z: 12, skinColor: 0xf1c27d, shirtColor: 0x0284c7, pantsColor: 0x1e293b, hairColor: 0x451a03, accentColor: 0xfacc15, prop: null }
+];
+
+const CAMPUS_ANIMAL_ROSTER = [
+    { id: 'ani_dog_1', species: 'dog', x: 2, z: 8, groundY: 2 },
+    { id: 'ani_dog_2', species: 'dog', x: 40, z: -28, groundY: 2 },
+    { id: 'ani_roo_1', species: 'kangaroo', x: -58, z: -20, groundY: 2 },
+    { id: 'ani_roo_2', species: 'kangaroo', x: 28, z: 58, groundY: 2 },
+    { id: 'ani_fox_1', species: 'fox', x: -16, z: -30, groundY: 2 },
+    { id: 'ani_fox_2', species: 'fox', x: 52, z: 16, groundY: 2 },
+    { id: 'ani_bird_1', species: 'cockatoo', x: 18, z: -12, groundY: 7.5 },
+    { id: 'ani_bird_2', species: 'cockatoo', x: -22, z: 14, groundY: 8.5 }
+];
+
+export function initCampusWildlife() {
+    ncState.npcs = CAMPUS_NPC_ROSTER.map((item, idx) => ({
+        ...item,
+        homeX: item.x,
+        homeZ: item.z,
+        y: 2,
+        yaw: (idx * 1.1) % (Math.PI * 2),
+        targetX: item.x + 4,
+        targetZ: item.z + 4,
+        walkPhase: idx * 0.9,
+        pauseTimer: 0
+    }));
+
+    ncState.animals = CAMPUS_ANIMAL_ROSTER.map((item, idx) => ({
+        ...item,
+        homeX: item.x,
+        homeZ: item.z,
+        y: item.groundY,
+        yaw: (idx * 0.8) % (Math.PI * 2),
+        targetX: item.x + 5,
+        targetZ: item.z - 5,
+        walkPhase: idx * 1.3
+    }));
+
+    syncRiverCrocodiles(true);
+}
+
+// Flood-fill connected BLOCKS.WATER tiles and populate rivers (>= 12 blocks) with Crocodiles
+export function syncRiverCrocodiles(forceScan = false) {
+    void forceScan;
+    const waterCoords = new Map();
+
+    // Scan y=1 floor deltas + y>=2 student-placed water blocks
+    for (const [key, blockId] of Object.entries(ncState.world.deltas || {})) {
+        if (blockId !== BLOCKS.WATER) continue;
+        const [x, y, z] = key.split('_').map(Number);
+        waterCoords.set(`${x}_${z}`, { x, y, z });
+    }
+
+    const visited = new Set();
+    const rivers = [];
+
+    for (const [xzKey, startCell] of waterCoords.entries()) {
+        if (visited.has(xzKey)) continue;
+        const cluster = [];
+        const queue = [startCell];
+        visited.add(xzKey);
+
+        while (queue.length > 0) {
+            const curr = queue.shift();
+            cluster.push(curr);
+
+            const neighbors = [
+                { x: curr.x + 1, z: curr.z },
+                { x: curr.x - 1, z: curr.z },
+                { x: curr.x, z: curr.z + 1 },
+                { x: curr.x, z: curr.z - 1 }
+            ];
+            for (const n of neighbors) {
+                const nk = `${n.x}_${n.z}`;
+                if (!visited.has(nk) && waterCoords.has(nk)) {
+                    visited.add(nk);
+                    queue.push(waterCoords.get(nk));
+                }
+            }
+        }
+
+        if (cluster.length >= WILDLIFE_CONFIG.MIN_RIVER_WATER_BLOCKS) {
+            rivers.push(cluster);
+        }
+    }
+
+    const nextCrocs = [];
+    rivers.forEach((cluster, rIdx) => {
+        const count = Math.min(
+            WILDLIFE_CONFIG.MAX_CROCODILES_PER_RIVER,
+            Math.max(1, Math.floor(cluster.length / 12))
+        );
+        for (let c = 0; c < count; c++) {
+            const pick = cluster[Math.floor((c / count) * cluster.length)];
+            const existing = (ncState.crocodiles || [])[nextCrocs.length];
+            nextCrocs.push({
+                id: `croc_r${rIdx}_${c}`,
+                name: 'River Crocodile',
+                tiles: cluster,
+                x: existing ? existing.x : (pick.x + 0.5),
+                y: pick.y + 0.72,
+                z: existing ? existing.z : (pick.z + 0.5),
+                targetX: pick.x + 0.5,
+                targetZ: pick.z + 0.5,
+                yaw: existing ? existing.yaw : (c * 1.7),
+                swimPhase: existing ? existing.swimPhase : (c * 1.4)
+            });
+        }
+    });
+
+    ncState.crocodiles = nextCrocs;
+    return {
+        riverCount: rivers.length,
+        totalCrocs: nextCrocs.length,
+        spawnedNew: nextCrocs.length > 0
+    };
+}
+
+export function updateWildlifeAndCrocodiles(dt, now = performance.now()) {
+    void now;
+
+    // 1. Update Roaming Campus Characters
+    for (const npc of (ncState.npcs || [])) {
+        if (npc.pauseTimer > 0) {
+            npc.pauseTimer -= dt;
+            continue;
+        }
+        const dx = npc.targetX - npc.x;
+        const dz = npc.targetZ - npc.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.6) {
+            const angle = Math.random() * Math.PI * 2;
+            const radius = 3 + Math.random() * 8;
+            npc.targetX = Math.max(-WORLD_HALF_X + 4, Math.min(WORLD_HALF_X - 4, npc.homeX + Math.cos(angle) * radius));
+            npc.targetZ = Math.max(-WORLD_HALF_Z + 4, Math.min(WORLD_HALF_Z - 4, npc.homeZ + Math.sin(angle) * radius));
+            npc.pauseTimer = 0.8 + Math.random() * 1.6;
+        } else {
+            const speed = 1.65;
+            const stepX = (dx / dist) * speed * dt;
+            const stepZ = (dz / dist) * speed * dt;
+            const nextBlock = getBlockAt(Math.floor(npc.x + stepX * 2), 2, Math.floor(npc.z + stepZ * 2));
+            if (!isBlockSolid(nextBlock)) {
+                npc.x += stepX;
+                npc.z += stepZ;
+                npc.yaw = Math.atan2(dx, dz);
+                npc.walkPhase += dt * 7.5;
+            } else {
+                npc.targetX = npc.homeX + (Math.random() - 0.5) * 6;
+                npc.targetZ = npc.homeZ + (Math.random() - 0.5) * 6;
+            }
+        }
+    }
+
+    // 2. Update Roaming Campus Animals
+    for (const animal of (ncState.animals || [])) {
+        const dx = animal.targetX - animal.x;
+        const dz = animal.targetZ - animal.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.8) {
+            const angle = Math.random() * Math.PI * 2;
+            const radius = 4 + Math.random() * 12;
+            animal.targetX = Math.max(-WORLD_HALF_X + 4, Math.min(WORLD_HALF_X - 4, animal.homeX + Math.cos(angle) * radius));
+            animal.targetZ = Math.max(-WORLD_HALF_Z + 4, Math.min(WORLD_HALF_Z - 4, animal.homeZ + Math.sin(angle) * radius));
+        } else {
+            const isBird = animal.species === 'cockatoo';
+            const speed = isBird ? 3.8 : 2.3;
+            const stepX = (dx / dist) * speed * dt;
+            const stepZ = (dz / dist) * speed * dt;
+            const blocked = !isBird && isBlockSolid(getBlockAt(Math.floor(animal.x + stepX * 2), 2, Math.floor(animal.z + stepZ * 2)));
+            if (!blocked) {
+                animal.x += stepX;
+                animal.z += stepZ;
+                animal.yaw = Math.atan2(dx, dz);
+                animal.walkPhase += dt * (isBird ? 11.0 : 8.5);
+                if (isBird) {
+                    animal.y = animal.groundY + Math.sin(animal.walkPhase * 0.4) * 0.8;
+                } else if (animal.species === 'kangaroo') {
+                    animal.y = animal.groundY + Math.abs(Math.sin(animal.walkPhase * 0.7)) * 0.55;
+                }
+            } else {
+                animal.targetX = animal.homeX + (Math.random() - 0.5) * 8;
+                animal.targetZ = animal.homeZ + (Math.random() - 0.5) * 8;
+            }
+        }
+    }
+
+    // 3. Update River Crocodiles patrolling connected water tiles
+    for (const croc of (ncState.crocodiles || [])) {
+        if (!Array.isArray(croc.tiles) || croc.tiles.length === 0) continue;
+        const dx = croc.targetX - croc.x;
+        const dz = croc.targetZ - croc.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.45) {
+            const nextTile = croc.tiles[Math.floor(Math.random() * croc.tiles.length)];
+            croc.targetX = nextTile.x + 0.5;
+            croc.targetZ = nextTile.z + 0.5;
+            croc.y = nextTile.y + 0.72;
+        } else {
+            const swimSpeed = 1.45;
+            croc.x += (dx / dist) * swimSpeed * dt;
+            croc.z += (dz / dist) * swimSpeed * dt;
+            croc.yaw = Math.atan2(dx, dz);
+            croc.swimPhase += dt * 5.2;
+        }
+    }
+}
+
+// ==========================================
+// TNT & BRUSH HELPERS
+// ==========================================
 function scheduleTntFuse(x, y, z) {
     if (!Array.isArray(ncState.activeExplosions)) ncState.activeExplosions = [];
     const now = performance.now();
@@ -426,7 +1083,7 @@ function computeSpanCoords(mode, anchor, endPt, yaw, flatMode) {
 
     if (mode === 'fill') {
         const coords = [];
-        const yStart = flatMode ? Math.max(2, endPt.y) : minY;
+        const yStart = flatMode ? Math.max(1, endPt.y) : minY;
         const yEnd = flatMode ? yStart : maxY;
         for (let x = minX; x <= maxX; x++) {
             for (let y = yStart; y <= yEnd; y++) {
@@ -535,7 +1192,7 @@ export function placeSelectedBlock() {
     const isPrefab = (blockId === BLOCKS.TREE || blockId === BLOCKS.ROCK || blockId === BLOCKS.DRAGON);
 
     if (!isPrefab && brushMode !== 'single') {
-        const endPt = ncState.flatMode ? { x: target.x, y: Math.max(2, target.y), z: target.z } : { x: px, y: Math.max(2, py), z: pz };
+        const endPt = ncState.flatMode ? { x: target.x, y: Math.max(1, target.y), z: target.z } : { x: px, y: Math.max(2, py), z: pz };
         if (!ncState.brushAnchor) {
             ncState.brushAnchor = endPt;
             return { anchorSet: true, mode: brushMode, anchor: endPt };
@@ -674,7 +1331,9 @@ export function undoLastAction() {
 
     for (const action of actionSet) {
         if (!canUserModifyBlock(action.x, action.y, action.z) && !teacher) continue;
-        const c = setBlockAt(action.x, action.y, action.z, action.prevBlockId);
+        const c = setBlockAt(action.x, action.y, action.z, action.prevBlockId, {
+            note: action.prevNoteWarp ? action.prevNoteWarp.note : undefined
+        });
         if (c) syncedChanges.push(c);
         if (action.refundedCost > 0) totalRefund += action.refundedCost;
     }
@@ -748,6 +1407,7 @@ export function updatePlayerPhysics(dt) {
     if (len > 0) { forward /= len; strafe /= len; }
 
     let speed = lp.isFlying ? 9.5 : 6.0;
+    if (footBlock === BLOCKS.WATER) speed *= 0.65;
     if (lp.speedBoostTimer > 0) speed *= 2.15;
 
     const sinY = Math.sin(lp.yaw);
@@ -784,8 +1444,8 @@ export function updatePlayerPhysics(dt) {
         lp.velocity.y = vy;
     } else {
         lp.velocity.y += GRAVITY * dt;
-        if (keys.has('Space') && lp.isGrounded) {
-            lp.velocity.y = 7.4;
+        if (keys.has('Space') && (lp.isGrounded || footBlock === BLOCKS.WATER)) {
+            lp.velocity.y = footBlock === BLOCKS.WATER ? 5.6 : 7.4;
             lp.isGrounded = false;
         }
     }
