@@ -80,8 +80,8 @@ function getCurrentBuildingOrZone(x, z) {
 }
 
 function drawActionButtons(ctx, W, teacher) {
-    const btnW = 122;
-    const btnH = 27;
+    const btnW = 132;
+    const btnH = 26;
     const bx = W - btnW - 12;
 
     // 1. Quit Button
@@ -101,8 +101,24 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.textAlign = 'center';
     ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 17);
 
-    // 2. Instant Buildings Prefab Selector Button
-    const bldY = quitY + btnH + 4;
+    // 2. Custom Sprite Studio Button
+    const sprY = quitY + btnH + 4;
+    ncState.spriteBuilderButtonRect = { x: bx, y: sprY, w: btnW, h: btnH };
+
+    ctx.fillStyle = 'rgba(157, 23, 77, 0.94)';
+    ctx.strokeStyle = '#f472b6';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, sprY, btnW, btnH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 10px sans-serif';
+    ctx.fillText('🎨 SPRITE STUDIO [U]', bx + btnW / 2, sprY + 17);
+
+    // 3. Instant Buildings Prefab Selector Button
+    const bldY = sprY + btnH + 4;
     ncState.buildingsButtonRect = { x: bx, y: bldY, w: btnW, h: btnH };
 
     ctx.fillStyle = 'rgba(30, 58, 138, 0.94)';
@@ -117,7 +133,7 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.font = '900 10px sans-serif';
     ctx.fillText('🏛️ BUILDINGS [V]', bx + btnW / 2, bldY + 17);
 
-    // 3. Worlds & Teams Manager Button
+    // 4. Worlds & Teams Manager Button
     const worldsY = bldY + btnH + 4;
     ncState.worldsButtonRect = { x: bx, y: worldsY, w: btnW, h: btnH };
 
@@ -133,7 +149,7 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.font = '900 10px sans-serif';
     ctx.fillText('👥 WORLDS [M]', bx + btnW / 2, worldsY + 17);
 
-    // 4. Download / Export World JSON Button
+    // 5. Download / Export World JSON Button
     const exportY = worldsY + btnH + 4;
     ncState.exportButtonRect = { x: bx, y: exportY, w: btnW, h: btnH };
 
@@ -149,7 +165,7 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.font = '900 10px sans-serif';
     ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 17);
 
-    // 5. Import JSON Button
+    // 6. Import JSON Button
     const importY = exportY + btnH + 4;
     ncState.importButtonRect = { x: bx, y: importY, w: btnW, h: btnH };
 
@@ -165,7 +181,7 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.font = '900 10px sans-serif';
     ctx.fillText('⬆️ IMPORT [I]', bx + btnW / 2, importY + 17);
 
-    // 6. Teacher Snapshot Restore Button
+    // 7. Teacher Snapshot Restore Button
     if (teacher) {
         const restoreY = importY + btnH + 4;
         ncState.restoreButtonRect = { x: bx, y: restoreY, w: btnW, h: btnH };
@@ -212,8 +228,10 @@ function drawSatelliteMinimap(ctx, H) {
     if (zoom === 1.0) ctx.translate(-mapW / 2, -mapH / 2);
     else ctx.translate(-px, -pz);
 
-    
-    if (mapImgLoaded && mapImg) ctx.drawImage(mapImg, mapW * 0.25, mapH * 0.25, mapW * 0.5, mapH * 0.5);
+    // Keep aerial satellite photo aligned to the central 256x192 ERC campus footprint inside the 512x384 world
+    if (mapImgLoaded && mapImg) {
+        ctx.drawImage(mapImg, mapW * 0.25, mapH * 0.25, mapW * 0.5, mapH * 0.5);
+    }
 
     for (const b of campusPreset.buildings) {
         ctx.fillStyle = b.storeys === 2 ? 'rgba(248, 250, 252, 0.45)' : 'rgba(203, 213, 225, 0.35)';
@@ -236,6 +254,16 @@ function drawSatelliteMinimap(ctx, H) {
         ctx.fillStyle = '#4ade80';
         ctx.beginPath();
         ctx.arc(cx, cz, 2.4 / zoom, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Student-built Custom Sprite dots on minimap
+    for (const cs of Object.values(ncState.customSprites || {})) {
+        const sx = (((cs.x || 0) + WORLD_HALF_X) / spanX) * mapW;
+        const sz = (((cs.z || 0) + WORLD_HALF_Z) / spanZ) * mapH;
+        ctx.fillStyle = '#f472b6';
+        ctx.beginPath();
+        ctx.arc(sx, sz, 2.6 / zoom, 0, Math.PI * 2);
         ctx.fill();
     }
 
@@ -314,8 +342,7 @@ function drawBuildModeToggleSwitch(ctx, W, H, now) {
     ctx.fillStyle = isFlat ? '#ffffff' : '#94a3b8';
     ctx.fillText('🟫 FLAT FLOOR', sx + halfW + 4 + halfW / 2, sy + 20);
 
-    // Context ribbon directly above the switch
-    let ribbonText = `[T] Flat/Block • [B] Brush: ${brushMode} • [V] Buildings: ${prefab.icon} ${prefab.name} • [H] Grenade`;
+    let ribbonText = `[T] Flat/Block • [B] Brush: ${brushMode} • [V] Buildings: ${prefab.icon} ${prefab.name} • [U] Sprite Studio`;
     if (selectedBlockId === BLOCKS.NOTE_BLOCK) {
         ribbonText = `🎵 WARP BLOCK READY: Will bind to "${lp.lastPlayedNote || 'C4'}" (Play any note on piano to change!)`;
     } else if (selectedBlockId === BLOCKS.GRENADE) {
@@ -329,7 +356,7 @@ function drawBuildModeToggleSwitch(ctx, W, H, now) {
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 275, sy - 19, 550, 16, 6);
+    ctx.roundRect(W / 2 - 285, sy - 19, 570, 16, 6);
     ctx.fill();
     ctx.fillStyle = selectedBlockId === BLOCKS.NOTE_BLOCK ? '#facc15' : '#e2e8f0';
     ctx.font = 'bold 9px sans-serif';
@@ -398,13 +425,14 @@ export function renderHudFrame(now) {
     const zone = getCurrentBuildingOrZone(lp.x, lp.z);
     const worldName = ncState.worldMeta?.name || 'Edmund Rice College Campus';
     const crocCount = (ncState.crocodiles || []).length;
-    const wildlifeCount = (ncState.npcs || []).length + (ncState.animals || []).length;
+    const customSpriteCount = Object.keys(ncState.customSprites || {}).length;
+    const wildlifeCount = (ncState.npcs || []).length + (ncState.animals || []).length + customSpriteCount;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.strokeStyle = teacher ? '#4ade80' : '#facc15';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(12, 10, 415, 66, 8);
+    ctx.roundRect(12, 10, 425, 66, 8);
     ctx.fill();
     ctx.stroke();
 
@@ -429,19 +457,19 @@ export function renderHudFrame(now) {
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(W - 455, 10, 443, 62, 8);
+    ctx.roundRect(W - 465, 10, 453, 62, 8);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = '900 11px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText('WASD: Move • L-Click/E: Build • R-Click/Q: Break Own • [H] Throw Grenade', W - 22, 28);
+    ctx.fillText('WASD: Move • L-Click: Build • R-Click: Break Own • [H] Grenade • [U] Sprite Studio', W - 22, 28);
 
     const undoCount = Array.isArray(ncState.world.undoStack) ? ncState.world.undoStack.length : 0;
     ctx.fillStyle = undoCount > 0 ? '#facc15' : '#94a3b8';
     ctx.font = '900 11px sans-serif';
-    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 🏛️ [V] 10 Buildings • 👥 [M] Worlds • 🔒 [L] Lock`, W - 22, 46);
+    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 🏛️ [V] Buildings • 🧭 [J] Teleport • 🎨 [U] Build Sprite`, W - 22, 46);
 
     const dragonChallenge = CREATURE_CHALLENGES[BLOCKS.DRAGON];
     const dragonReady = isCreatureChallengeCompleted(BLOCKS.DRAGON) || teacher;
@@ -550,6 +578,7 @@ export function renderHudFrame(now) {
 
 export function disposeHud() {
     ncState.quitButtonRect = null;
+    ncState.spriteBuilderButtonRect = null;
     ncState.worldsButtonRect = null;
     ncState.buildingsButtonRect = null;
     ncState.exportButtonRect = null;
