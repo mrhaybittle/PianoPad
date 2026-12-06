@@ -7,6 +7,7 @@ const creatureMeshes = new Map();
 const npcMeshes = new Map();
 const animalMeshes = new Map();
 const crocodileMeshes = new Map();
+const customSpriteMeshes = new Map();
 
 function disposeGroupResources(scene, group) {
     if (!group) return;
@@ -94,6 +95,221 @@ function addBoxPart(parent, w, h, d, colorHex, x, y, z) {
     return mesh;
 }
 
+function createPixelFaceTexture(facePixels, baseColorHex, eyeColorHex) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = baseColorHex || '#2563eb';
+    ctx.fillRect(0, 0, 64, 64);
+
+    const hasCustomPixels = Array.isArray(facePixels) && facePixels.some(p => Boolean(p));
+    if (hasCustomPixels) {
+        for (let i = 0; i < 64; i++) {
+            const col = facePixels[i];
+            if (!col) continue;
+            const gx = i % 8;
+            const gy = Math.floor(i / 8);
+            ctx.fillStyle = col;
+            ctx.fillRect(gx * 8, gy * 8, 8, 8);
+        }
+    } else {
+        // Default friendly eyes
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(12, 22, 12, 10);
+        ctx.fillRect(40, 22, 12, 10);
+        ctx.fillStyle = eyeColorHex || '#0f172a';
+        ctx.fillRect(16, 22, 6, 10);
+        ctx.fillRect(42, 22, 6, 10);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+
+// ==========================================
+// CUSTOM STUDENT-BUILT CHARACTER / ANIMAL ASSEMBLER
+// ==========================================
+export function buildCustomSpriteGroup(spec, includeBadge = true) {
+    const group = new THREE.Group();
+    const archetype = spec.archetype || 'biped';
+    const headStyle = spec.headStyle || 'human';
+    const accessory = spec.accessory || 'none';
+    const primary = spec.primaryColor || '#2563eb';
+    const secondary = spec.secondaryColor || '#facc15';
+    const eyeCol = spec.eyeColor || '#0f172a';
+
+    const joints = {
+        archetype,
+        leftArm: null,
+        rightArm: null,
+        leftLeg: null,
+        rightLeg: null,
+        flLeg: null,
+        frLeg: null,
+        blLeg: null,
+        brLeg: null,
+        tailPivot: null,
+        leftWing: null,
+        rightWing: null
+    };
+
+    const headContainer = new THREE.Group();
+
+    // 1. Body & Limbs based on Archetype
+    if (archetype === 'quadruped') {
+        addBoxPart(group, 0.48, 0.42, 0.84, primary, 0, 0.48, 0);
+        addBoxPart(group, 0.40, 0.24, 0.36, secondary, 0, 0.42, 0.30);
+        headContainer.position.set(0, 0.74, 0.48);
+
+        const fl = new THREE.Group(); fl.position.set(-0.15, 0.32, 0.28);
+        addBoxPart(fl, 0.13, 0.32, 0.13, primary, 0, -0.16, 0);
+        const fr = new THREE.Group(); fr.position.set(0.15, 0.32, 0.28);
+        addBoxPart(fr, 0.13, 0.32, 0.13, primary, 0, -0.16, 0);
+        const bl = new THREE.Group(); bl.position.set(-0.15, 0.32, -0.28);
+        addBoxPart(bl, 0.13, 0.32, 0.13, primary, 0, -0.16, 0);
+        const br = new THREE.Group(); br.position.set(0.15, 0.32, -0.28);
+        addBoxPart(br, 0.13, 0.32, 0.13, primary, 0, -0.16, 0);
+        group.add(fl, fr, bl, br);
+        joints.flLeg = fl; joints.frLeg = fr; joints.blLeg = bl; joints.brLeg = br;
+
+        const tail = new THREE.Group(); tail.position.set(0, 0.58, -0.42);
+        addBoxPart(tail, 0.15, 0.15, 0.46, secondary, 0, 0.06, -0.20);
+        group.add(tail);
+        joints.tailPivot = tail;
+    } else if (archetype === 'hopper') {
+        addBoxPart(group, 0.46, 0.64, 0.52, primary, 0, 0.66, 0);
+        addBoxPart(group, 0.30, 0.42, 0.14, secondary, 0, 0.64, 0.22);
+        headContainer.position.set(0, 1.16, 0.12);
+
+        addBoxPart(group, 0.11, 0.26, 0.16, primary, -0.24, 0.82, 0.24);
+        addBoxPart(group, 0.11, 0.26, 0.16, primary, 0.24, 0.82, 0.24);
+
+        const ll = new THREE.Group(); ll.position.set(-0.22, 0.38, 0);
+        addBoxPart(ll, 0.16, 0.34, 0.22, primary, 0, -0.16, 0);
+        addBoxPart(ll, 0.16, 0.08, 0.38, secondary, 0, -0.34, 0.10);
+        const rl = new THREE.Group(); rl.position.set(0.22, 0.38, 0);
+        addBoxPart(rl, 0.16, 0.34, 0.22, primary, 0, -0.16, 0);
+        addBoxPart(rl, 0.16, 0.08, 0.38, secondary, 0, -0.34, 0.10);
+        group.add(ll, rl);
+        joints.leftLeg = ll; joints.rightLeg = rl;
+
+        const tail = new THREE.Group(); tail.position.set(0, 0.40, -0.26);
+        addBoxPart(tail, 0.18, 0.18, 0.78, secondary, 0, -0.08, -0.36);
+        group.add(tail);
+        joints.tailPivot = tail;
+    } else if (archetype === 'flyer') {
+        addBoxPart(group, 0.46, 0.42, 0.72, primary, 0, 0.55, 0);
+        addBoxPart(group, 0.34, 0.24, 0.42, secondary, 0, 0.46, 0.10);
+        headContainer.position.set(0, 0.84, 0.38);
+
+        const lw = new THREE.Group(); lw.position.set(-0.23, 0.68, 0);
+        addBoxPart(lw, 0.88, 0.08, 0.44, secondary, -0.44, 0, 0);
+        const rw = new THREE.Group(); rw.position.set(0.23, 0.68, 0);
+        addBoxPart(rw, 0.88, 0.08, 0.44, secondary, 0.44, 0, 0);
+        group.add(lw, rw);
+        joints.leftWing = lw; joints.rightWing = rw;
+
+        const tail = new THREE.Group(); tail.position.set(0, 0.54, -0.36);
+        addBoxPart(tail, 0.28, 0.08, 0.52, secondary, 0, 0, -0.24);
+        group.add(tail);
+        joints.tailPivot = tail;
+    } else {
+        // Default Biped Character
+        addBoxPart(group, 0.58, 0.70, 0.32, primary, 0, 0.96, 0);
+        addBoxPart(group, 0.16, 0.44, 0.05, secondary, 0, 0.98, 0.17);
+        headContainer.position.set(0, 1.56, 0);
+
+        const la = new THREE.Group(); la.position.set(-0.39, 1.24, 0);
+        addBoxPart(la, 0.18, 0.58, 0.20, primary, 0, -0.26, 0);
+        const ra = new THREE.Group(); ra.position.set(0.39, 1.24, 0);
+        addBoxPart(ra, 0.18, 0.58, 0.20, primary, 0, -0.26, 0);
+        group.add(la, ra);
+        joints.leftArm = la; joints.rightArm = ra;
+
+        const ll = new THREE.Group(); ll.position.set(-0.16, 0.62, 0);
+        addBoxPart(ll, 0.22, 0.56, 0.24, secondary, 0, -0.28, 0);
+        const rl = new THREE.Group(); rl.position.set(0.16, 0.62, 0);
+        addBoxPart(rl, 0.22, 0.56, 0.24, secondary, 0, -0.28, 0);
+        group.add(ll, rl);
+        joints.leftLeg = ll; joints.rightLeg = rl;
+    }
+
+    // 2. Head Mesh with Custom 8x8 Pixel Face Texture on Front (+Z)
+    const sideMat = new THREE.MeshLambertMaterial({ color: primary });
+    const frontMat = new THREE.MeshLambertMaterial({
+        map: createPixelFaceTexture(spec.facePixels, primary, eyeCol)
+    });
+    const headMats = [sideMat, sideMat, sideMat, sideMat, frontMat, sideMat];
+    const headBox = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.46, 0.46), headMats);
+    headContainer.add(headBox);
+
+    // Head Style Sculpting
+    if (headStyle === 'dog') {
+        addBoxPart(headContainer, 0.24, 0.18, 0.24, secondary, 0, -0.08, 0.30);
+        addBoxPart(headContainer, 0.09, 0.24, 0.16, secondary, -0.27, -0.02, 0.02);
+        addBoxPart(headContainer, 0.09, 0.24, 0.16, secondary, 0.27, -0.02, 0.02);
+    } else if (headStyle === 'fox') {
+        addBoxPart(headContainer, 0.22, 0.16, 0.28, secondary, 0, -0.08, 0.32);
+        addBoxPart(headContainer, 0.12, 0.22, 0.10, secondary, -0.15, 0.32, 0.02);
+        addBoxPart(headContainer, 0.12, 0.22, 0.10, secondary, 0.15, 0.32, 0.02);
+    } else if (headStyle === 'kangaroo') {
+        addBoxPart(headContainer, 0.20, 0.16, 0.24, secondary, 0, -0.08, 0.30);
+        addBoxPart(headContainer, 0.09, 0.32, 0.09, primary, -0.12, 0.36, -0.02);
+        addBoxPart(headContainer, 0.09, 0.32, 0.09, primary, 0.12, 0.36, -0.02);
+    } else if (headStyle === 'bird') {
+        addBoxPart(headContainer, 0.14, 0.12, 0.24, '#f59e0b', 0, -0.04, 0.32);
+        addBoxPart(headContainer, 0.08, 0.24, 0.22, secondary, 0, 0.32, 0.02);
+    } else if (headStyle === 'dragon') {
+        addBoxPart(headContainer, 0.30, 0.20, 0.32, primary, 0, -0.06, 0.34);
+        addBoxPart(headContainer, 0.09, 0.26, 0.10, secondary, -0.15, 0.32, -0.08);
+        addBoxPart(headContainer, 0.09, 0.26, 0.10, secondary, 0.15, 0.32, -0.08);
+    } else if (headStyle === 'robot') {
+        addBoxPart(headContainer, 0.52, 0.14, 0.08, '#38bdf8', 0, 0.04, 0.24);
+        addBoxPart(headContainer, 0.06, 0.24, 0.06, secondary, 0, 0.34, 0);
+    } else {
+        // Human hair cap
+        addBoxPart(headContainer, 0.51, 0.14, 0.50, secondary, 0, 0.24, -0.01);
+    }
+    group.add(headContainer);
+
+    // 3. Accessories & Props
+    if (accessory === 'crown') {
+        addBoxPart(headContainer, 0.44, 0.14, 0.44, '#facc15', 0, 0.30, 0);
+        addBoxPart(headContainer, 0.10, 0.10, 0.10, '#ef4444', 0, 0.38, 0.18);
+    } else if (accessory === 'wizard_hat') {
+        addBoxPart(headContainer, 0.68, 0.06, 0.68, '#6d28d9', 0, 0.26, 0);
+        addBoxPart(headContainer, 0.42, 0.24, 0.42, '#7c3aed', 0, 0.40, 0);
+        addBoxPart(headContainer, 0.24, 0.24, 0.24, '#8b5cf6', 0, 0.62, 0);
+    } else if (accessory === 'jetpack') {
+        addBoxPart(group, 0.36, 0.48, 0.22, '#94a3b8', 0, 0.96, -0.26);
+        addBoxPart(group, 0.12, 0.16, 0.12, '#ef4444', -0.10, 0.66, -0.26);
+        addBoxPart(group, 0.12, 0.16, 0.12, '#ef4444', 0.10, 0.66, -0.26);
+    } else if (accessory === 'baton' && joints.rightArm) {
+        addBoxPart(joints.rightArm, 0.04, 0.04, 0.48, '#ffffff', 0, -0.50, 0.22);
+    } else if (accessory === 'guitar' && joints.rightArm) {
+        addBoxPart(joints.rightArm, 0.12, 0.36, 0.44, '#d97706', 0.08, -0.44, 0.22);
+        addBoxPart(joints.rightArm, 0.06, 0.08, 0.56, '#78350f', 0.08, -0.34, 0.56);
+    }
+
+    // 4. Floating Nameplate
+    if (includeBadge) {
+        const subText = spec.ownerName ? `Built by ${spec.ownerName}` : 'Custom Companion';
+        const badgeTex = createFloatingLabelTexture(spec.name || 'Campus Companion', '#f472b6', '#ffffff', subText);
+        const badgeMat = new THREE.SpriteMaterial({ map: badgeTex, transparent: true });
+        const badge = new THREE.Sprite(badgeMat);
+        badge.position.set(0, archetype === 'biped' ? 2.35 : 1.75, 0);
+        badge.scale.set(2.3, 0.60, 1);
+        group.add(badge);
+    }
+
+    return { group, joints };
+}
+
 // ==========================================
 // 1. ARTICULATED CAMPUS CHARACTERS (NPCs)
 // ==========================================
@@ -108,12 +324,10 @@ function buildCampusNpcGroup(npc) {
     const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const shoeMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
 
-    // Torso
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.68, 0.30), shirtMat);
     torso.position.set(0, 0.96, 0);
     group.add(torso);
 
-    // Collar / Tie / Tie-clip accent
     const tie = new THREE.Mesh(
         new THREE.BoxGeometry(0.10, 0.42, 0.04),
         new THREE.MeshLambertMaterial({ color: npc.accentColor || 0xfacc15 })
@@ -121,12 +335,10 @@ function buildCampusNpcGroup(npc) {
     tie.position.set(0, 0.98, 0.16);
     group.add(tie);
 
-    // Head
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.48, 0.48), skinMat);
     head.position.set(0, 1.56, 0);
     group.add(head);
 
-    // Hair cap + bangs
     const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.16, 0.52), hairMat);
     hairTop.position.set(0, 1.78, 0);
     group.add(hairTop);
@@ -135,7 +347,6 @@ function buildCampusNpcGroup(npc) {
     hairBack.position.set(0, 1.60, -0.22);
     group.add(hairBack);
 
-    // Expressive Eyes
     const leftEyeW = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.08, 0.03), eyeWhiteMat);
     leftEyeW.position.set(-0.11, 1.57, 0.245);
     const leftPupil = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), eyeMat);
@@ -148,7 +359,6 @@ function buildCampusNpcGroup(npc) {
 
     group.add(leftEyeW, leftPupil, rightEyeW, rightPupil);
 
-    // Articulated Left & Right Arms (pivoted at shoulder)
     const leftArmPivot = new THREE.Group();
     leftArmPivot.position.set(-0.38, 1.24, 0);
     const leftSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, 0.20), shirtMat);
@@ -166,7 +376,6 @@ function buildCampusNpcGroup(npc) {
     rightHand.position.set(0, -0.42, 0);
     rightArmPivot.add(rightSleeve, rightHand);
 
-    // Optional Role Prop (Conductor Baton or Guitar)
     if (npc.prop === 'baton') {
         const baton = new THREE.Mesh(
             new THREE.BoxGeometry(0.04, 0.04, 0.45),
@@ -189,7 +398,6 @@ function buildCampusNpcGroup(npc) {
     }
     group.add(rightArmPivot);
 
-    // Articulated Left & Right Legs (pivoted at hip)
     const leftLegPivot = new THREE.Group();
     leftLegPivot.position.set(-0.15, 0.62, 0);
     const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.24), pantsMat);
@@ -208,7 +416,6 @@ function buildCampusNpcGroup(npc) {
     rightLegPivot.add(rightLeg, rightShoe);
     group.add(rightLegPivot);
 
-    // Floating Name & Role Badge
     const badgeTex = createFloatingLabelTexture(npc.name, '#facc15', '#ffffff', npc.role);
     const badgeMat = new THREE.SpriteMaterial({ map: badgeTex, transparent: true });
     const badge = new THREE.Sprite(badgeMat);
@@ -227,16 +434,12 @@ function buildAnimalGroup(animal) {
     const species = animal.species || 'dog';
 
     if (species === 'cockatoo') {
-        // White Sulphur-Crested Cockatoo
         addBoxPart(group, 0.30, 0.34, 0.42, 0xf8fafc, 0, 0.35, 0);
         addBoxPart(group, 0.24, 0.24, 0.24, 0xffffff, 0, 0.58, 0.16);
-        // Yellow Crest
         addBoxPart(group, 0.08, 0.22, 0.20, 0xfacc15, 0, 0.74, 0.10);
-        // Curved Dark Beak & Eyes
         addBoxPart(group, 0.08, 0.10, 0.12, 0x1e293b, 0, 0.54, 0.31);
         addBoxPart(group, 0.04, 0.04, 0.04, 0x0f172a, -0.12, 0.60, 0.20);
         addBoxPart(group, 0.04, 0.04, 0.04, 0x0f172a, 0.12, 0.60, 0.20);
-        // Tail feathers
         addBoxPart(group, 0.18, 0.06, 0.34, 0xfef08a, 0, 0.26, -0.34);
 
         const leftWing = new THREE.Group();
@@ -253,21 +456,16 @@ function buildAnimalGroup(animal) {
     }
 
     if (species === 'kangaroo') {
-        // Australian Eastern Grey Kangaroo
         addBoxPart(group, 0.44, 0.62, 0.50, 0x9ca3af, 0, 0.66, 0);
-        addBoxPart(group, 0.28, 0.24, 0.34, 0xd1d5db, 0, 0.60, 0.12); // belly
-        addBoxPart(group, 0.30, 0.32, 0.36, 0x9ca3af, 0, 1.12, 0.16); // head
-        addBoxPart(group, 0.18, 0.16, 0.20, 0x6b7280, 0, 1.06, 0.38); // snout
-        // Tall Ears
+        addBoxPart(group, 0.28, 0.24, 0.34, 0xd1d5db, 0, 0.60, 0.12);
+        addBoxPart(group, 0.30, 0.32, 0.36, 0x9ca3af, 0, 1.12, 0.16);
+        addBoxPart(group, 0.18, 0.16, 0.20, 0x6b7280, 0, 1.06, 0.38);
         addBoxPart(group, 0.08, 0.28, 0.08, 0x9ca3af, -0.10, 1.38, 0.12);
         addBoxPart(group, 0.08, 0.28, 0.08, 0x9ca3af, 0.10, 1.38, 0.12);
-        // Eyes
         addBoxPart(group, 0.05, 0.05, 0.05, 0x0f172a, -0.15, 1.15, 0.24);
         addBoxPart(group, 0.05, 0.05, 0.05, 0x0f172a, 0.15, 1.15, 0.24);
-        // Forepaws
         addBoxPart(group, 0.10, 0.24, 0.14, 0x6b7280, -0.22, 0.82, 0.26);
         addBoxPart(group, 0.10, 0.24, 0.14, 0x6b7280, 0.22, 0.82, 0.26);
-        // Strong Hind Legs & Feet
         addBoxPart(group, 0.16, 0.38, 0.22, 0x6b7280, -0.22, 0.24, -0.02);
         addBoxPart(group, 0.16, 0.38, 0.22, 0x6b7280, 0.22, 0.24, -0.02);
         addBoxPart(group, 0.16, 0.08, 0.38, 0x4b5563, -0.22, 0.04, 0.12);
@@ -281,24 +479,19 @@ function buildAnimalGroup(animal) {
         return { group, species, tailPivot };
     }
 
-    // Quadrupeds: Golden Retriever ('dog') or Red Fox ('fox')
     const isFox = species === 'fox';
     const bodyCol = isFox ? 0xea580c : 0xf59e0b;
     const chestCol = isFox ? 0xf8fafc : 0xfde68a;
     const earCol = isFox ? 0x1e293b : 0xb45309;
 
-    // Body + Chest
     addBoxPart(group, 0.44, 0.38, 0.78, bodyCol, 0, 0.44, 0);
     addBoxPart(group, 0.38, 0.26, 0.30, chestCol, 0, 0.40, 0.30);
-
-    // Head + Snout + Nose + Eyes
     addBoxPart(group, 0.38, 0.34, 0.36, bodyCol, 0, 0.68, 0.46);
     addBoxPart(group, 0.22, 0.18, 0.24, chestCol, 0, 0.60, 0.68);
     addBoxPart(group, 0.08, 0.07, 0.06, 0x0f172a, 0, 0.65, 0.80);
     addBoxPart(group, 0.05, 0.05, 0.04, 0x0f172a, -0.14, 0.72, 0.64);
     addBoxPart(group, 0.05, 0.05, 0.04, 0x0f172a, 0.14, 0.72, 0.64);
 
-    // Ears
     if (isFox) {
         addBoxPart(group, 0.10, 0.18, 0.08, earCol, -0.13, 0.92, 0.42);
         addBoxPart(group, 0.10, 0.18, 0.08, earCol, 0.13, 0.92, 0.42);
@@ -307,7 +500,6 @@ function buildAnimalGroup(animal) {
         addBoxPart(group, 0.08, 0.22, 0.14, earCol, 0.22, 0.66, 0.44);
     }
 
-    // Articulated 4 Legs
     const flLeg = new THREE.Group();
     flLeg.position.set(-0.14, 0.30, 0.26);
     addBoxPart(flLeg, 0.12, 0.30, 0.12, bodyCol, 0, -0.15, 0);
@@ -326,7 +518,6 @@ function buildAnimalGroup(animal) {
 
     group.add(flLeg, frLeg, blLeg, brLeg);
 
-    // Wagging Tail
     const tailPivot = new THREE.Group();
     tailPivot.position.set(0, 0.54, -0.38);
     addBoxPart(tailPivot, 0.14, 0.14, 0.44, bodyCol, 0, 0.06, -0.20);
@@ -348,47 +539,38 @@ function buildCrocodileGroup(croc) {
     const darkArmor = 0x14532d;
     const bellyTan = 0xa3e635;
 
-    // Armored Torso + Belly
     addBoxPart(group, 0.72, 0.30, 1.35, mainGreen, 0, 0.24, 0);
     addBoxPart(group, 0.62, 0.10, 1.25, bellyTan, 0, 0.09, 0);
 
-    // Dorsal Ridges (Scutes)
     for (let z = -0.48; z <= 0.48; z += 0.24) {
         addBoxPart(group, 0.14, 0.10, 0.14, darkArmor, -0.16, 0.42, z);
         addBoxPart(group, 0.14, 0.10, 0.14, darkArmor, 0.16, 0.42, z);
     }
 
-    // Cranium + Glowing Yellow Predator Eyes
     addBoxPart(group, 0.56, 0.28, 0.48, mainGreen, 0, 0.28, 0.82);
     addBoxPart(group, 0.12, 0.12, 0.12, 0xfacc15, -0.22, 0.44, 0.76);
     addBoxPart(group, 0.12, 0.12, 0.12, 0xfacc15, 0.22, 0.44, 0.76);
     addBoxPart(group, 0.05, 0.09, 0.05, 0x0f172a, -0.24, 0.44, 0.80);
     addBoxPart(group, 0.05, 0.09, 0.05, 0x0f172a, 0.24, 0.44, 0.80);
 
-    // Articulated Upper Snout + White Teeth
     const upperJaw = new THREE.Group();
     upperJaw.position.set(0, 0.26, 1.04);
     addBoxPart(upperJaw, 0.42, 0.14, 0.78, mainGreen, 0, 0.04, 0.38);
-    // Nostrils
     addBoxPart(upperJaw, 0.07, 0.05, 0.07, darkArmor, -0.11, 0.12, 0.68);
     addBoxPart(upperJaw, 0.07, 0.05, 0.07, darkArmor, 0.11, 0.12, 0.68);
-    // Upper Teeth
     for (let tz = 0.12; tz <= 0.68; tz += 0.18) {
         addBoxPart(upperJaw, 0.05, 0.07, 0.05, 0xffffff, -0.18, -0.05, tz);
         addBoxPart(upperJaw, 0.05, 0.07, 0.05, 0xffffff, 0.18, -0.05, tz);
     }
     group.add(upperJaw);
 
-    // Lower Jaw
     addBoxPart(group, 0.38, 0.10, 0.74, bellyTan, 0, 0.14, 1.40);
 
-    // 4 Sprawled Paddling Legs
     const flLeg = addBoxPart(group, 0.34, 0.14, 0.22, darkArmor, -0.48, 0.14, 0.42);
     const frLeg = addBoxPart(group, 0.34, 0.14, 0.22, darkArmor, 0.48, 0.14, 0.42);
     const blLeg = addBoxPart(group, 0.34, 0.14, 0.22, darkArmor, -0.48, 0.14, -0.42);
     const brLeg = addBoxPart(group, 0.34, 0.14, 0.22, darkArmor, 0.48, 0.14, -0.42);
 
-    // Articulated Multi-Segment Sweeping Tail
     const tailBase = new THREE.Group();
     tailBase.position.set(0, 0.22, -0.68);
     addBoxPart(tailBase, 0.50, 0.24, 0.75, mainGreen, 0, 0, -0.36);
@@ -400,7 +582,6 @@ function buildCrocodileGroup(croc) {
     tailBase.add(tailTip);
     group.add(tailBase);
 
-    // Subtle Nameplate
     const badgeTex = createFloatingLabelTexture(croc.name || 'River Crocodile', '#22c55e', '#bef264');
     const badgeMat = new THREE.SpriteMaterial({ map: badgeTex, transparent: true });
     const badge = new THREE.Sprite(badgeMat);
@@ -619,9 +800,55 @@ export function updateAvatarSprites(scene, dt = 0.016) {
         crEntry.blLeg.rotation.y = -Math.sin(swim) * 0.3;
         crEntry.brLeg.rotation.y = Math.sin(swim) * 0.3;
 
-        // Periodic jaw snap animation
         const jawOpen = Math.max(0, Math.sin(swim * 0.45)) * 0.28;
         crEntry.upperJaw.rotation.x = -jawOpen;
+    }
+
+    // 6. Custom Student-Built Roaming Characters & Animals
+    const customMap = ncState.customSprites || {};
+    const activeCustomIds = new Set(Object.keys(customMap));
+    for (const [csId, csEntry] of customSpriteMeshes.entries()) {
+        if (!activeCustomIds.has(csId)) {
+            disposeGroupResources(scene, csEntry.group);
+            customSpriteMeshes.delete(csId);
+        }
+    }
+
+    for (const [csId, spec] of Object.entries(customMap)) {
+        if (!spec) continue;
+        let csEntry = customSpriteMeshes.get(csId);
+        if (!csEntry) {
+            csEntry = buildCustomSpriteGroup(spec, true);
+            scene.add(csEntry.group);
+            customSpriteMeshes.set(csId, csEntry);
+        }
+
+        csEntry.group.position.set(Number(spec.x || 12), Number(spec.y || 2), Number(spec.z || 2));
+        csEntry.group.rotation.y = Number(spec.yaw || 0);
+
+        const wp = spec.walkPhase || 0;
+        const j = csEntry.joints;
+        if (j.archetype === 'quadruped') {
+            const trot = Math.sin(wp) * 0.55;
+            if (j.flLeg) j.flLeg.rotation.x = trot;
+            if (j.brLeg) j.brLeg.rotation.x = trot;
+            if (j.frLeg) j.frLeg.rotation.x = -trot;
+            if (j.blLeg) j.blLeg.rotation.x = -trot;
+            if (j.tailPivot) j.tailPivot.rotation.y = Math.sin(wp * 2.2) * 0.55;
+        } else if (j.archetype === 'hopper') {
+            if (j.tailPivot) j.tailPivot.rotation.x = Math.sin(wp) * 0.20;
+        } else if (j.archetype === 'flyer') {
+            const flap = Math.sin(wp * 2.4) * 0.65;
+            if (j.leftWing) j.leftWing.rotation.z = flap;
+            if (j.rightWing) j.rightWing.rotation.z = -flap;
+            if (j.tailPivot) j.tailPivot.rotation.x = Math.sin(wp) * 0.15;
+        } else {
+            const stride = Math.sin(wp) * 0.55;
+            if (j.leftLeg) j.leftLeg.rotation.x = stride;
+            if (j.rightLeg) j.rightLeg.rotation.x = -stride;
+            if (j.leftArm) j.leftArm.rotation.x = -stride * 0.8;
+            if (j.rightArm) j.rightArm.rotation.x = stride * 0.8;
+        }
     }
 }
 
@@ -640,4 +867,7 @@ export function disposeAvatarSprites(scene) {
 
     for (const crEntry of crocodileMeshes.values()) disposeGroupResources(scene, crEntry.group);
     crocodileMeshes.clear();
+
+    for (const csEntry of customSpriteMeshes.values()) disposeGroupResources(scene, csEntry.group);
+    customSpriteMeshes.clear();
 }
