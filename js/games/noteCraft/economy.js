@@ -43,6 +43,9 @@ export function recordChallengeNote(noteStr) {
     const token = normalizeNoteToken(noteStr);
     if (!token) return null;
 
+    // Track last played note for assigning to Note Warp Blocks
+    ncState.localPlayer.lastPlayedNote = token;
+
     if (!Array.isArray(ncState.localPlayer.recentNotes)) {
         ncState.localPlayer.recentNotes = [];
     }
@@ -110,13 +113,12 @@ export function updateInventory() {
         ? ncState.localPlayer.masteredSongs.length
         : 0;
 
-   // Inside updateInventory() in js/games/noteCraft/economy.js
     const allBlocks = [
         BLOCKS.DIRT, BLOCKS.GRASS, BLOCKS.STONE, BLOCKS.LEAVES,
         BLOCKS.WOOD, BLOCKS.BRICK, BLOCKS.GLASS, BLOCKS.NOTE_BLOCK,
         BLOCKS.PATH, BLOCKS.WATER, BLOCKS.TREE, BLOCKS.ROCK, BLOCKS.DRAGON,
         BLOCKS.TNT, BLOCKS.JUMP_PAD, BLOCKS.BOUNCE_BLOCK, BLOCKS.SPEED_STRIP,
-        BLOCKS.SLIDE_BLOCK, BLOCKS.FIRE
+        BLOCKS.SLIDE_BLOCK, BLOCKS.FIRE, BLOCKS.GRENADE
     ];
 
     ncState.localPlayer.inventory = allBlocks.map(blockId => {
