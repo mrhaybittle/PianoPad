@@ -14,8 +14,8 @@ import { ncState } from './state.js';
 import { isTeacherBuilder, isCreatureChallengeCompleted, CREATURE_CHALLENGES, normalizeNoteToken } from './economy.js';
 import campusPreset from './campusPreset.js';
 
-export const WORLD_HALF_X = 128;
-export const WORLD_HALF_Z = 96;
+export const WORLD_HALF_X = 256;
+export const WORLD_HALF_Z = 192;
 export const MAX_BRUSH_SPAN = 512;
 
 const EXPLOSION_RADIUS = 3;
@@ -28,7 +28,11 @@ export const CAMPUS_ZONES = [
     { name: 'Western Sports Field',        minX: -108,maxX: -44, minZ: -52, maxZ: 8,   color: '#4ade80' },
     { name: 'Main Quad & Solar Roofs',     minX: 8,   maxX: 60,  minZ: -52, maxZ: -8,  color: '#38bdf8' },
     { name: 'E4 & Music Wing (G1–G3)',     minX: 60,  maxX: 96,  minZ: -56, maxZ: -20, color: '#c084fc' },
-    { name: 'Southern Oval',               minX: 0,   maxX: 68,  minZ: 40,  maxZ: 88,  color: '#22c55e' }
+    { name: 'Southern Oval',               minX: 0,   maxX: 68,  minZ: 40,  maxZ: 88,  color: '#22c55e' },
+    { name: 'North Expansion Park',        minX: -256,maxX: 256, minZ: -192,maxZ: -96, color: '#34d399' },
+    { name: 'South Expansion Park',        minX: -256,maxX: 256, minZ: 96,  maxZ: 192, color: '#34d399' },
+    { name: 'West Expansion Valley',       minX: -256,maxX: -128,minZ: -96, maxZ: 96,  color: '#60a5fa' },
+    { name: 'East Expansion Valley',       minX: 128, maxX: 256, minZ: -96, maxZ: 96,  color: '#60a5fa' }
 ];
 
 export function getCoordKey(x, y, z) {
@@ -348,7 +352,6 @@ export function breakTargetBlock() {
 }
 
 function resolveTerrainBlockId(blockId) {
-    // Preserve true BLOCKS.WATER and BLOCKS.PATH so rivers & paths render properly!
     if (blockId === BLOCKS.TNT) return BLOCKS.BRICK;
     return blockId;
 }
@@ -378,7 +381,6 @@ export function triggerNoteBlockWarp(playedNoteStr) {
         const destZ = wz + 0.5;
         const dist = Math.hypot(destX - lp.x, destY - lp.y, destZ - lp.z);
 
-        // Ignore if already standing directly on top of that exact Note Block
         if (dist < 1.35 || dist > NOTE_WARP_CONFIG.MAX_RANGE) continue;
 
         if (dist < bestDist) {
@@ -389,7 +391,6 @@ export function triggerNoteBlockWarp(playedNoteStr) {
 
     if (!bestTarget) return null;
 
-    // Find clear landing height above the Note Block
     let landY = bestTarget.y;
     for (let dy = 0; dy <= 3; dy++) {
         if (!collidesAt(bestTarget.x, bestTarget.y + dy, bestTarget.z)) {
@@ -402,7 +403,7 @@ export function triggerNoteBlockWarp(playedNoteStr) {
     lp.x = Math.max(-WORLD_HALF_X + 1, Math.min(WORLD_HALF_X - 1, bestTarget.x));
     lp.z = Math.max(-WORLD_HALF_Z + 1, Math.min(WORLD_HALF_Z - 1, bestTarget.z));
     lp.y = landY;
-    lp.velocity.y = 5.4; // Crisp arrival hop
+    lp.velocity.y = 5.4;
     lp.isGrounded = false;
     detachGrappleGun(false);
 
@@ -460,7 +461,6 @@ export function updateGrenades(dt, now, onDetonatePlayersHit) {
     const remaining = [];
     for (const g of ncState.activeGrenades) {
         if (now >= g.explodeAt) {
-            // Non-destructive detonation: checks splash radius against all remote players
             const hitIds = [];
             let maxIntensity = 1.0;
             for (const [pid, pObj] of Object.entries(ncState.remotePlayers || {})) {
@@ -482,7 +482,6 @@ export function updateGrenades(dt, now, onDetonatePlayersHit) {
             continue;
         }
 
-        // Parabolic gravity & voxel bounce
         g.vy += GRAVITY * 0.85 * dt;
 
         const nextX = g.x + g.vx * dt;
@@ -547,7 +546,6 @@ function generateBuildingPrefabBlocks(prefabId) {
     };
 
     if (prefabId === 'glass_skyscraper') {
-        // 1. Glass Skyscraper (7x7x18)
         hollowBox(-3, 0, -3, 3, 16, 3, BLOCKS.GLASS, BLOCKS.STONE, BLOCKS.STONE);
         for (let y = 0; y <= 16; y++) {
             put(-3, y, -3, BLOCKS.STONE);
@@ -561,40 +559,31 @@ function generateBuildingPrefabBlocks(prefabId) {
         put(0, 17, 0, BLOCKS.NOTE_BLOCK);
         put(0, 18, 0, BLOCKS.FIRE);
     } else if (prefabId === 'concert_hall') {
-        // 2. Grand Concert Hall (13x15x8)
         hollowBox(-6, 0, -7, 6, 7, 7, BLOCKS.BRICK, BLOCKS.WOOD, BLOCKS.STONE);
-        // Tall glass acoustic windows
         for (let z = -5; z <= 5; z += 2) {
             fillBox(-6, 2, z, -6, 5, z, BLOCKS.GLASS);
             fillBox(6, 2, z, 6, 5, z, BLOCKS.GLASS);
         }
-        // Entrance doors
         fillBox(-1, 1, -7, 1, 3, -7, BLOCKS.AIR);
-        // Raised stage & Note Blocks at back
         fillBox(-4, 1, 3, 4, 1, 6, BLOCKS.WOOD);
         put(-2, 2, 5, BLOCKS.NOTE_BLOCK);
         put(0, 2, 5, BLOCKS.NOTE_BLOCK);
         put(2, 2, 5, BLOCKS.NOTE_BLOCK);
     } else if (prefabId === 'medieval_castle') {
-        // 3. Medieval Stone Castle (14x14x9)
         hollowBox(-6, 0, -6, 6, 6, 6, BLOCKS.STONE, BLOCKS.PATH, null);
-        // Crenellations
         for (let i = -6; i <= 6; i += 2) {
             put(i, 7, -6, BLOCKS.STONE);
             put(i, 7, 6, BLOCKS.STONE);
             put(-6, 7, i, BLOCKS.STONE);
             put(6, 7, i, BLOCKS.STONE);
         }
-        // 4 Corner Watchtowers
         const corners = [[-6, -6], [4, -6], [-6, 4], [4, 4]];
         for (const [cx, cz] of corners) {
             hollowBox(cx, 0, cz, cx + 2, 9, cz + 2, BLOCKS.STONE, BLOCKS.WOOD, BLOCKS.WOOD);
             put(cx + 1, 10, cz + 1, BLOCKS.FIRE);
         }
-        // Castle gate
         fillBox(-1, 1, -6, 1, 3, -6, BLOCKS.AIR);
     } else if (prefabId === 'japanese_pagoda') {
-        // 4. Japanese Pagoda (9x9x13)
         const tiers = [
             { r: 4, y0: 0, h: 3 },
             { r: 3, y0: 4, h: 3 },
@@ -602,7 +591,6 @@ function generateBuildingPrefabBlocks(prefabId) {
         ];
         for (const t of tiers) {
             hollowBox(-t.r + 1, t.y0, -t.r + 1, t.r - 1, t.y0 + t.h - 1, t.r - 1, BLOCKS.WOOD, BLOCKS.WOOD, BLOCKS.BRICK);
-            // Overhanging brick eaves
             fillBox(-t.r, t.y0 + t.h, -t.r, t.r, t.y0 + t.h, t.r, BLOCKS.BRICK);
         }
         put(0, 1, -3, BLOCKS.AIR);
@@ -610,39 +598,31 @@ function generateBuildingPrefabBlocks(prefabId) {
         put(0, 12, 0, BLOCKS.STONE);
         put(0, 13, 0, BLOCKS.FIRE);
     } else if (prefabId === 'solar_villa') {
-        // 5. Modern Solar Villa (11x9x6)
         hollowBox(-5, 0, -4, 1, 5, 4, BLOCKS.WOOD, BLOCKS.STONE, BLOCKS.GLASS);
         fillBox(-4, 2, -4, 0, 4, -4, BLOCKS.GLASS);
         fillBox(-1, 1, -4, 0, 2, -4, BLOCKS.AIR);
-        // Outdoor deck & blue swimming pool
         fillBox(2, 0, -4, 5, 0, 4, BLOCKS.PATH);
         fillBox(3, 0, -2, 4, 0, 2, BLOCKS.WATER);
     } else if (prefabId === 'sandstone_pyramid') {
-        // 6. Golden Pyramid (13x13x7)
         for (let layer = 0; layer < 7; layer++) {
             const r = 6 - layer;
             hollowBox(-r, layer, -r, r, layer, r, BLOCKS.WOOD, layer === 0 ? BLOCKS.WOOD : null, layer === 6 ? BLOCKS.WOOD : null);
         }
-        // Entrance tunnel & interior Note Block
         fillBox(0, 1, -6, 0, 2, -4, BLOCKS.AIR);
         put(0, 1, 0, BLOCKS.NOTE_BLOCK);
         put(0, 7, 0, BLOCKS.FIRE);
     } else if (prefabId === 'gothic_cathedral') {
-        // 7. Gothic Cathedral (9x15x14)
         hollowBox(-4, 0, -6, 4, 8, 7, BLOCKS.STONE, BLOCKS.PATH, BLOCKS.BRICK);
         for (let z = -4; z <= 5; z += 3) {
             fillBox(-4, 2, z, -4, 6, z, BLOCKS.GLASS);
             fillBox(4, 2, z, 4, 6, z, BLOCKS.GLASS);
         }
-        // Front bell spire
         hollowBox(-2, 8, -6, 2, 13, -3, BLOCKS.STONE, BLOCKS.WOOD, BLOCKS.BRICK);
         put(0, 10, -4, BLOCKS.NOTE_BLOCK);
         put(0, 14, -4, BLOCKS.FIRE);
         fillBox(-1, 1, -6, 1, 3, -6, BLOCKS.AIR);
     } else if (prefabId === 'treehouse_fort') {
-        // 8. Canopy Treehouse (9x9x11)
         fillBox(-1, 0, -1, 1, 7, 1, BLOCKS.WOOD);
-        // Elevated wooden platform & cabin
         fillBox(-4, 5, -4, 4, 5, 4, BLOCKS.WOOD);
         hollowBox(-3, 6, -3, 3, 9, 3, BLOCKS.WOOD, null, BLOCKS.LEAVES);
         fillBox(-4, 9, -4, 4, 10, 4, BLOCKS.LEAVES);
@@ -650,7 +630,6 @@ function generateBuildingPrefabBlocks(prefabId) {
         put(0, 6, -3, BLOCKS.AIR);
         put(0, 7, -3, BLOCKS.AIR);
     } else if (prefabId === 'cyber_bunker') {
-        // 9. Neon Parkour Arena (11x11x6)
         hollowBox(-5, 0, -5, 5, 5, 5, BLOCKS.STONE, BLOCKS.SPEED_STRIP, BLOCKS.BOUNCE_BLOCK);
         fillBox(-1, 1, -5, 1, 3, -5, BLOCKS.AIR);
         put(0, 1, 0, BLOCKS.JUMP_PAD);
@@ -658,12 +637,9 @@ function generateBuildingPrefabBlocks(prefabId) {
         put(-4, 6, -4, BLOCKS.FIRE);
         put(4, 6, 4, BLOCKS.FIRE);
     } else {
-        // 10. Open-Air Amphitheatre (13x11x5)
         fillBox(-6, 0, -5, 6, 0, 5, BLOCKS.PATH);
-        // Timber stage at front
         fillBox(-4, 1, -4, 4, 1, -2, BLOCKS.WOOD);
         put(0, 2, -3, BLOCKS.NOTE_BLOCK);
-        // Tiered seating rows
         fillBox(-5, 1, 1, 5, 1, 5, BLOCKS.STONE);
         fillBox(-6, 2, 2, 6, 2, 5, BLOCKS.STONE);
         fillBox(-6, 3, 3, 6, 3, 5, BLOCKS.STONE);
@@ -685,14 +661,12 @@ export function placeInstantBuildingPrefab(prefabIndex = 0) {
         return { error: 'INSUFFICIENT_COINS', cost, prefab };
     }
 
-    // Place anchor 11 blocks in front of where the player is looking
     const forwardX = -Math.sin(lp.yaw);
     const forwardZ = -Math.cos(lp.yaw);
     const anchorX = Math.round(lp.x + forwardX * 11);
     const anchorZ = Math.round(lp.z + forwardZ * 11);
     const baseY = 2;
 
-    // Snap rotation to nearest 90-degree cardinal direction so entrance faces player
     const quarterTurns = Math.round(lp.yaw / (Math.PI / 2)) & 3;
     const rotateOffset = (dx, dz) => {
         if (quarterTurns === 1) return { rx: -dz, rz: dx };
@@ -800,12 +774,10 @@ export function initCampusWildlife() {
     syncRiverCrocodiles(true);
 }
 
-// Flood-fill connected BLOCKS.WATER tiles and populate rivers (>= 12 blocks) with Crocodiles
 export function syncRiverCrocodiles(forceScan = false) {
     void forceScan;
     const waterCoords = new Map();
 
-    // Scan y=1 floor deltas + y>=2 student-placed water blocks
     for (const [key, blockId] of Object.entries(ncState.world.deltas || {})) {
         if (blockId !== BLOCKS.WATER) continue;
         const [x, y, z] = key.split('_').map(Number);
