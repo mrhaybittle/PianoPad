@@ -1,7 +1,12 @@
 // js/games/noteCraft/notecraft.js
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 import { BLOCKS, BLOCK_COSTS, BUILDING_PREFABS } from './constants.js';
-import { ncState } from './state.js';
+import {
+    ncState,
+    SPRITE_NAME_PREFIXES,
+    SPRITE_NAME_SUFFIXES,
+    buildCombinedSpriteName
+} from './state.js';
 import {
     WORLD_HALF_X,
     WORLD_HALF_Z,
@@ -44,7 +49,8 @@ import {
 import {
     initAvatarSprites,
     updateAvatarSprites,
-    disposeAvatarSprites
+    disposeAvatarSprites,
+    buildCustomSpriteGroup
 } from './sprites.js';
 import {
     calculateRoundReward,
@@ -58,6 +64,8 @@ import {
     syncBlockChange,
     syncBatchBlockChanges,
     syncLockUpdates,
+    syncCustomSpriteSpawn,
+    removeCustomSprite,
     sendGrenadeShakeHit,
     saveStudentWallet,
     exportWorldSnapshotJson,
@@ -83,19 +91,19 @@ let contextMenuHandler = null;
 let resizeHandler = null;
 let activeSessionToken = 0;
 
-// Feature 2: Added 'hollow' room shell brush mode
 const BRUSH_MODES = ['single', 'line', 'wall', 'fill', 'hollow'];
 const IMPORT_PASSWORD = 'REBUILD';
+const CUSTOM_SPRITE_COST = 40;
 
-// Feature 1: Walk-on Note Block Web Audio synthesizer state
+// Walk-on Note Block Web Audio synthesizer state
 let ncAudioCtx = null;
 let lastWalkedNoteKey = '';
 let lastWalkedNoteAt = 0;
 
-// Feature 3: Copy & Stamp 7x7x7 Blueprint buffer
+// Copy & Stamp 7x7x7 Blueprint buffer
 let copiedBlueprint = null;
 
-// Feature 4: Obby / Parkour Checkpoint & Stopwatch state
+// Obby / Parkour Checkpoint & Stopwatch state
 const parkourState = {
     checkpoint: null,
     timerStartedAt: 0,
@@ -103,7 +111,7 @@ const parkourState = {
     lastFireRespawnAt: 0
 };
 
-// Feature 6: ERC Campus Sight-Reading Treasure Hunt state
+// ERC Campus Sight-Reading Treasure Hunt state
 const TREASURE_QUESTS = [
     { id: 'tq_admin',   zone: 'Admin Courtyard',       x: 12,  y: 2.6, z: -10, notes: ['C4', 'E4', 'G4'] },
     { id: 'tq_chapel',  zone: 'College Chapel',        x: 17,  y: 2.6, z: 13,  notes: ['D4', 'F#4', 'A4'] },
@@ -119,7 +127,7 @@ let completedTreasureIds = new Set();
 let activeTreasureQuest = null;
 let treasureNoteProgress = 0;
 
-// Feature 7: Day / Sunset / Night Cycle presets
+// Day / Sunset / Night Cycle presets
 const SKY_PRESETS = [
     { name: 'Bright Day',    sky: 0x7dd3fc, fog: 0x7dd3fc, hemi: 1.15, dir: 0.90, dirColor: 0xfffbeb },
     { name: 'Golden Sunset', sky: 0xfb923c, fog: 0xfdba74, hemi: 0.85, dir: 0.95, dirColor: 0xffedd5 },
@@ -127,7 +135,7 @@ const SKY_PRESETS = [
 ];
 let skyPresetIndex = 0;
 
-// Feature 8: Quick Campus Waypoints
+// Quick Campus Waypoints
 const CAMPUS_WAYPOINTS = [
     { label: '🏫 Main Spawn & Br. Pelin Hall', x: 12,  y: 3, z: 2 },
     { label: '🎵 E4 & Music Wing (G1–G3)',     x: 78,  y: 3, z: -34 },
@@ -139,7 +147,7 @@ const CAMPUS_WAYPOINTS = [
     { label: '🏞️ South Expansion Park',        x: 0,   y: 3, z: 140 }
 ];
 
-// Feature 9: Safe Preset Classroom Room Labels (zero free text)
+// Safe Preset Classroom Room Labels (zero free text)
 const SAFE_PRESET_LABELS = [
     '🎵 Music Studio',
     '🎼 Concert Hall',
@@ -206,7 +214,400 @@ function quitNoteCraft() {
 }
 
 // ==========================================
-// FEATURE 1 & 4: WALK-ON NOTE BLOCKS & PARKOUR OBBY
+// CUSTOM CHARACTER & ANIMAL SPRITE STUDIO ([U])
+// ==========================================
+function handleSpriteBuilderModal() {
+    if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+    }
+
+    const existingModal = document.getElementById('notecraft-sprite-modal');
+    if (existingModal) existingModal.remove();
+
+    const teacher = isTeacherBuilder();
+    const lp = ncState.localPlayer;
+    const draft = ncState.spriteBuilderDraft;
+    if (!Array.isArray(draft.facePixels) || draft.facePixels.length !== 64) {
+        draft.facePixels = Array(64).fill(null);
+    }
+
+    const container = document.getElementById('visualizer-wrapper') || document.body;
+    const modal = document.createElement('div');
+    modal.id = 'notecraft-sprite-modal';
+    modal.style.cssText = `
+        position: absolute; inset: 0; z-index: 128;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(15, 23, 42, 0.86); backdrop-filter: blur(4px);
+    `;
+
+    const SWATCH_COLORS = [
+        '#2563eb', '#dc2626', '#16a34a', '#f59e0b', '#9333ea',
+        '#0891b2', '#ea580c', '#f8fafc', '#1e293b', '#f1c27d'
+    ];
+    const PIXEL_PALETTE = ['#0f172a', '#ffffff', '#facc15', '#ef4444', '#38bdf8', '#22c55e', '#f472b6', null];
+
+    let activeBrushColor = '#0f172a';
+    let mirrorMode = true;
+    let previewAnimId = null;
+
+    const prefixOptionsHtml = SPRITE_NAME_PREFIXES.map((w, i) =>
+        `<option value="${i}" ${i === (draft.prefixIndex || 0) ? 'selected' : ''}>${w}</option>`
+    ).join('');
+    const suffixOptionsHtml = SPRITE_NAME_SUFFIXES.map((w, i) =>
+        `<option value="${i}" ${i === (draft.suffixIndex || 0) ? 'selected' : ''}>${w}</option>`
+    ).join('');
+
+    const mySprites = Object.values(ncState.customSprites || {}).filter(
+        s => s && (s.ownerId === lp.id || teacher)
+    );
+    const activeSpritesHtml = mySprites.length > 0
+        ? mySprites.map(s => `
+            <div style="display:flex; align-items:center; justify-content:space-between; background:#1e293b; border:1px solid #334155; border-radius:6px; padding:4px 8px; font-size:11px;">
+                <span>🐾 <strong>${s.name}</strong> (${s.archetype})</span>
+                <button type="button" data-del-sprite="${s.id}" style="background:#7f1d1d; color:#fca5a5; border:none; border-radius:4px; padding:2px 6px; font-weight:800; cursor:pointer;">Remove</button>
+            </div>
+        `).join('')
+        : `<div style="font-size:10.5px; color:#94a3b8;">No custom sprites spawned yet. Design one above!</div>`;
+
+    modal.innerHTML = `
+        <div style="background:#0f172a; border:2px solid #f472b6; border-radius:12px; padding:14px 18px; width:740px; max-width:96%; max-height:92%; overflow-y:auto; color:#fff; font-family:sans-serif; box-shadow:0 18px 44px rgba(0,0,0,0.75);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div>
+                    <div style="font-weight:900; font-size:15px; color:#f472b6;">🎨 CUSTOM CHARACTER & ANIMAL SPRITE STUDIO</div>
+                    <div style="font-size:11px; color:#94a3b8;">Assemble an articulated 3D character or animal, paint its face, and mix a 500-word name!</div>
+                </div>
+                <button id="nc-spr-close" type="button" style="background:transparent; border:none; color:#94a3b8; font-size:18px; font-weight:900; cursor:pointer;">✕</button>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 220px 1fr; gap:14px; align-items:start;">
+                <!-- Left: Live 3D Spinning Preview -->
+                <div style="background:#1e293b; border:1.5px solid #475569; border-radius:10px; padding:10px; text-align:center;">
+                    <canvas id="nc-spr-preview-canvas" width="196" height="210" style="width:196px; height:210px; border-radius:8px; background:#020617; display:block; margin:0 auto;"></canvas>
+                    <div id="nc-spr-live-name" style="margin-top:8px; font-weight:900; font-size:13px; color:#facc15;">
+                        ${buildCombinedSpriteName(draft.prefixIndex, draft.suffixIndex)}
+                    </div>
+                    <div style="font-size:10px; color:#94a3b8; margin-top:2px;">Live 3D Preview</div>
+                </div>
+
+                <!-- Right: Controls & 8x8 Pixel Face Painter -->
+                <div style="display:flex; flex-direction:column; gap:9px;">
+                    <!-- Name Mixer (500 safe words combined) -->
+                    <div style="background:#1e293b; border:1px solid #334155; border-radius:8px; padding:8px;">
+                        <div style="font-size:10.5px; font-weight:900; color:#facc15; margin-bottom:5px;">🏷️ MIX-AND-MATCH NAME (500 SAFE WORDS)</div>
+                        <div style="display:flex; gap:6px; align-items:center;">
+                            <select id="nc-spr-prefix" style="flex:1; padding:5px 7px; border-radius:6px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:12px; font-weight:700;">
+                                ${prefixOptionsHtml}
+                            </select>
+                            <select id="nc-spr-suffix" style="flex:1; padding:5px 7px; border-radius:6px; border:1px solid #475569; background:#0f172a; color:#fff; font-size:12px; font-weight:700;">
+                                ${suffixOptionsHtml}
+                            </select>
+                            <button id="nc-spr-rand-name" type="button" style="padding:5px 9px; border-radius:6px; border:none; background:#38bdf8; color:#0f172a; font-weight:900; font-size:11px; cursor:pointer;">🎲 Mix</button>
+                        </div>
+                    </div>
+
+                    <!-- Body Type, Head & Accessory -->
+                    <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+                        <div>
+                            <label style="display:block; font-size:10px; font-weight:800; color:#cbd5e1; margin-bottom:2px;">Body & Gait</label>
+                            <select id="nc-spr-archetype" style="width:100%; padding:5px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:11.5px;">
+                                <option value="biped" ${draft.archetype === 'biped' ? 'selected' : ''}>🚶 Character (Walk)</option>
+                                <option value="quadruped" ${draft.archetype === 'quadruped' ? 'selected' : ''}>🐕 4-Leg Animal (Trot)</option>
+                                <option value="hopper" ${draft.archetype === 'hopper' ? 'selected' : ''}>🦘 Kangaroo/Roo (Hop)</option>
+                                <option value="flyer" ${draft.archetype === 'flyer' ? 'selected' : ''}>🦅 Winged Flyer (Soar)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:10px; font-weight:800; color:#cbd5e1; margin-bottom:2px;">Head Shape</label>
+                            <select id="nc-spr-head" style="width:100%; padding:5px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:11.5px;">
+                                <option value="human" ${draft.headStyle === 'human' ? 'selected' : ''}>🧑 Human</option>
+                                <option value="dog" ${draft.headStyle === 'dog' ? 'selected' : ''}>🐶 Floppy Dog</option>
+                                <option value="fox" ${draft.headStyle === 'fox' ? 'selected' : ''}>🦊 Pointed Fox</option>
+                                <option value="kangaroo" ${draft.headStyle === 'kangaroo' ? 'selected' : ''}>🦘 Tall-Ear Roo</option>
+                                <option value="bird" ${draft.headStyle === 'bird' ? 'selected' : ''}>🦜 Crested Bird</option>
+                                <option value="dragon" ${draft.headStyle === 'dragon' ? 'selected' : ''}>🐉 Horned Dragon</option>
+                                <option value="robot" ${draft.headStyle === 'robot' ? 'selected' : ''}>🤖 Cyber Bot</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:10px; font-weight:800; color:#cbd5e1; margin-bottom:2px;">Hat / Prop</label>
+                            <select id="nc-spr-acc" style="width:100%; padding:5px; border-radius:6px; border:1px solid #475569; background:#1e293b; color:#fff; font-size:11.5px;">
+                                <option value="none" ${draft.accessory === 'none' ? 'selected' : ''}>None</option>
+                                <option value="baton" ${draft.accessory === 'baton' ? 'selected' : ''}>🪄 Conductor Baton</option>
+                                <option value="guitar" ${draft.accessory === 'guitar' ? 'selected' : ''}>🎸 Electric Guitar</option>
+                                <option value="crown" ${draft.accessory === 'crown' ? 'selected' : ''}>👑 Gold Crown</option>
+                                <option value="wizard_hat" ${draft.accessory === 'wizard_hat' ? 'selected' : ''}>🧙 Wizard Hat</option>
+                                <option value="jetpack" ${draft.accessory === 'jetpack' ? 'selected' : ''}>🚀 Jetpack</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Primary & Accent Colors -->
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#1e293b; padding:7px; border-radius:8px; border:1px solid #334155;">
+                        <div>
+                            <div style="font-size:10px; font-weight:800; color:#cbd5e1; margin-bottom:4px;">Primary Body Color</div>
+                            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                ${SWATCH_COLORS.map(c => `<button type="button" data-prim-col="${c}" style="width:18px; height:18px; border-radius:4px; background:${c}; border:2px solid ${draft.primaryColor === c ? '#facc15' : '#0f172a'}; cursor:pointer;"></button>`).join('')}
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size:10px; font-weight:800; color:#cbd5e1; margin-bottom:4px;">Accent / Belly / Ear Color</div>
+                            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                                ${SWATCH_COLORS.map(c => `<button type="button" data-sec-col="${c}" style="width:18px; height:18px; border-radius:4px; background:${c}; border:2px solid ${draft.secondaryColor === c ? '#facc15' : '#0f172a'}; cursor:pointer;"></button>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 8x8 Symmetrical Face Pixel Painter -->
+                    <div style="background:#1e293b; padding:8px; border-radius:8px; border:1px solid #334155;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                            <span style="font-size:10px; font-weight:900; color:#38bdf8;">🖌️ 8×8 FACE PIXEL PAINTER</span>
+                            <div style="display:flex; gap:6px; align-items:center;">
+                                <label style="font-size:10px; color:#cbd5e1; cursor:pointer;">
+                                    <input id="nc-spr-mirror" type="checkbox" checked /> Mirror L/R
+                                </label>
+                                <button id="nc-spr-clear-px" type="button" style="padding:2px 6px; border-radius:4px; border:1px solid #475569; background:#0f172a; color:#cbd5e1; font-size:10px; cursor:pointer;">Reset Face</button>
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:10px; align-items:center;">
+                            <div id="nc-spr-pixel-grid" style="display:grid; grid-template-columns:repeat(8, 16px); grid-template-rows:repeat(8, 16px); gap:1px; background:#0f172a; padding:3px; border-radius:6px;">
+                                ${Array.from({ length: 64 }).map((_, idx) => {
+                                    const fill = draft.facePixels[idx] || draft.primaryColor;
+                                    return `<div data-px-idx="${idx}" style="width:16px; height:16px; background:${fill}; cursor:pointer; border-radius:2px;"></div>`;
+                                }).join('')}
+                            </div>
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                <div style="font-size:9.5px; color:#94a3b8;">Pixel Brush:</div>
+                                <div style="display:flex; gap:4px; flex-wrap:wrap; max-width:110px;">
+                                    ${PIXEL_PALETTE.map((c, i) => `
+                                        <button type="button" data-brush-col="${c || 'ERASE'}"
+                                            style="width:20px; height:20px; border-radius:4px; background:${c || '#334155'}; color:#fff; font-size:9px; font-weight:900; border:2px solid ${i === 0 ? '#facc15' : '#0f172a'}; cursor:pointer;">
+                                            ${c ? '' : '⌫'}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Spawn Footer & Active Custom Sprites -->
+            <div style="margin-top:10px; padding-top:10px; border-top:1px solid #334155; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                <div style="font-size:11px; color:#cbd5e1;">
+                    Spawn Cost: <strong style="color:#4ade80;">${teacher ? 'FREE (Teacher)' : `${CUSTOM_SPRITE_COST} 🎵 NoteCoins`}</strong>
+                </div>
+                <button id="nc-spr-spawn-btn" type="button"
+                    style="padding:8px 16px; border-radius:8px; border:none; background:#f472b6; color:#0f172a; font-weight:900; font-size:12.5px; cursor:pointer;">
+                    ✨ Spawn Roaming Sprite into Campus!
+                </button>
+            </div>
+
+            <div style="margin-top:10px; display:flex; flex-direction:column; gap:4px;">
+                <div style="font-size:10.5px; font-weight:900; color:#94a3b8;">YOUR ROAMING SPRITES IN THIS WORLD:</div>
+                ${activeSpritesHtml}
+            </div>
+        </div>
+    `;
+
+    container.appendChild(modal);
+
+    // Setup Live 3D Three.js Preview inside modal
+    const previewCanvas = modal.querySelector('#nc-spr-preview-canvas');
+    let previewRenderer = null;
+    let previewScene = null;
+    let previewCamera = null;
+    let previewWrapper = null;
+
+    try {
+        previewRenderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true, alpha: true });
+        previewRenderer.setSize(196, 210);
+        previewScene = new THREE.Scene();
+        previewCamera = new THREE.PerspectiveCamera(45, 196 / 210, 0.1, 20);
+        previewCamera.position.set(0, 1.35, 3.4);
+        previewCamera.lookAt(0, 1.0, 0);
+
+        previewScene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.25));
+        const dLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+        dLight.position.set(3, 5, 4);
+        previewScene.add(dLight);
+
+        previewWrapper = new THREE.Group();
+        previewScene.add(previewWrapper);
+    } catch (_) {}
+
+    const rebuildPreviewModel = () => {
+        if (!previewWrapper) return;
+        while (previewWrapper.children.length > 0) {
+            const ch = previewWrapper.children[0];
+            previewWrapper.remove(ch);
+            ch.traverse(o => {
+                o.geometry?.dispose();
+                if (Array.isArray(o.material)) o.material.forEach(m => { m.map?.dispose(); m.dispose(); });
+                else if (o.material) { o.material.map?.dispose(); o.material.dispose(); }
+            });
+        }
+        const built = buildCustomSpriteGroup(draft, false);
+        previewWrapper.add(built.group);
+
+        const nameEl = modal.querySelector('#nc-spr-live-name');
+        if (nameEl) nameEl.textContent = buildCombinedSpriteName(draft.prefixIndex, draft.suffixIndex);
+    };
+
+    rebuildPreviewModel();
+
+    const animatePreview = () => {
+        if (!document.getElementById('notecraft-sprite-modal')) return;
+        if (previewWrapper) previewWrapper.rotation.y += 0.022;
+        if (previewRenderer && previewScene && previewCamera) {
+            previewRenderer.render(previewScene, previewCamera);
+        }
+        previewAnimId = requestAnimationFrame(animatePreview);
+    };
+    previewAnimId = requestAnimationFrame(animatePreview);
+
+    const closeModal = () => {
+        if (previewAnimId) cancelAnimationFrame(previewAnimId);
+        if (previewRenderer) previewRenderer.dispose();
+        if (modal.parentNode) modal.parentNode.removeChild(modal);
+    };
+
+    modal.querySelector('#nc-spr-close').onclick = closeModal;
+    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+    modal.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') closeModal(); };
+
+    // Name Dropdowns & Random Mixer
+    const prefixSel = modal.querySelector('#nc-spr-prefix');
+    const suffixSel = modal.querySelector('#nc-spr-suffix');
+    prefixSel.onchange = () => { draft.prefixIndex = Number(prefixSel.value); rebuildPreviewModel(); };
+    suffixSel.onchange = () => { draft.suffixIndex = Number(suffixSel.value); rebuildPreviewModel(); };
+    modal.querySelector('#nc-spr-rand-name').onclick = () => {
+        draft.prefixIndex = Math.floor(Math.random() * SPRITE_NAME_PREFIXES.length);
+        draft.suffixIndex = Math.floor(Math.random() * SPRITE_NAME_SUFFIXES.length);
+        prefixSel.value = String(draft.prefixIndex);
+        suffixSel.value = String(draft.suffixIndex);
+        rebuildPreviewModel();
+    };
+
+    // Archetype, Head & Accessory Selectors
+    modal.querySelector('#nc-spr-archetype').onchange = (e) => { draft.archetype = e.target.value; rebuildPreviewModel(); };
+    modal.querySelector('#nc-spr-head').onchange = (e) => { draft.headStyle = e.target.value; rebuildPreviewModel(); };
+    modal.querySelector('#nc-spr-acc').onchange = (e) => { draft.accessory = e.target.value; rebuildPreviewModel(); };
+
+    // Color Swatches
+    modal.querySelectorAll('[data-prim-col]').forEach(btn => {
+        btn.onclick = () => {
+            draft.primaryColor = btn.getAttribute('data-prim-col');
+            modal.querySelectorAll('[data-prim-col]').forEach(b => b.style.borderColor = '#0f172a');
+            btn.style.borderColor = '#facc15';
+            refreshPixelGridDom();
+            rebuildPreviewModel();
+        };
+    });
+    modal.querySelectorAll('[data-sec-col]').forEach(btn => {
+        btn.onclick = () => {
+            draft.secondaryColor = btn.getAttribute('data-sec-col');
+            modal.querySelectorAll('[data-sec-col]').forEach(b => b.style.borderColor = '#0f172a');
+            btn.style.borderColor = '#facc15';
+            rebuildPreviewModel();
+        };
+    });
+
+    // Pixel Grid Painting
+    const refreshPixelGridDom = () => {
+        modal.querySelectorAll('[data-px-idx]').forEach(cell => {
+            const idx = Number(cell.getAttribute('data-px-idx'));
+            cell.style.background = draft.facePixels[idx] || draft.primaryColor;
+        });
+    };
+
+    modal.querySelector('#nc-spr-mirror').onchange = (e) => { mirrorMode = e.target.checked; };
+    modal.querySelector('#nc-spr-clear-px').onclick = () => {
+        draft.facePixels = Array(64).fill(null);
+        refreshPixelGridDom();
+        rebuildPreviewModel();
+    };
+
+    modal.querySelectorAll('[data-brush-col]').forEach(btn => {
+        btn.onclick = () => {
+            const val = btn.getAttribute('data-brush-col');
+            activeBrushColor = val === 'ERASE' ? null : val;
+            modal.querySelectorAll('[data-brush-col]').forEach(b => b.style.borderColor = '#0f172a');
+            btn.style.borderColor = '#facc15';
+        };
+    });
+
+    modal.querySelectorAll('[data-px-idx]').forEach(cell => {
+        cell.onclick = () => {
+            const idx = Number(cell.getAttribute('data-px-idx'));
+            draft.facePixels[idx] = activeBrushColor;
+            if (mirrorMode) {
+                const row = Math.floor(idx / 8);
+                const col = idx % 8;
+                const mirrorIdx = row * 8 + (7 - col);
+                draft.facePixels[mirrorIdx] = activeBrushColor;
+            }
+            refreshPixelGridDom();
+            rebuildPreviewModel();
+        };
+    });
+
+    // Remove Existing Custom Sprite
+    modal.querySelectorAll('[data-del-sprite]').forEach(btn => {
+        btn.onclick = async () => {
+            const sid = btn.getAttribute('data-del-sprite');
+            await removeCustomSprite(sid);
+            showNoteCraftToast('🗑️ Removed custom sprite from campus.', '#94a3b8', 1800);
+            handleSpriteBuilderModal();
+        };
+    });
+
+    // Spawn New Custom Sprite into World
+    modal.querySelector('#nc-spr-spawn-btn').onclick = async () => {
+        if (!teacher && lp.noteCoins < CUSTOM_SPRITE_COST) {
+            showNoteCraftToast(`Need ${CUSTOM_SPRITE_COST} NoteCoins to spawn a custom sprite!`, '#f87171', 2400);
+            return;
+        }
+        if (!teacher) {
+            lp.noteCoins -= CUSTOM_SPRITE_COST;
+            saveStudentWallet(lp.name);
+        }
+
+        const spawnX = Math.max(-WORLD_HALF_X + 4, Math.min(WORLD_HALF_X - 4, lp.x - Math.sin(lp.yaw) * 3.5));
+        const spawnZ = Math.max(-WORLD_HALF_Z + 4, Math.min(WORLD_HALF_Z - 4, lp.z - Math.cos(lp.yaw) * 3.5));
+        const chosenName = buildCombinedSpriteName(draft.prefixIndex, draft.suffixIndex);
+
+        const spriteObj = {
+            id: `cspr_${lp.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            name: chosenName,
+            archetype: draft.archetype,
+            headStyle: draft.headStyle,
+            accessory: draft.accessory,
+            primaryColor: draft.primaryColor,
+            secondaryColor: draft.secondaryColor,
+            eyeColor: draft.eyeColor || '#0f172a',
+            facePixels: [...draft.facePixels],
+            homeX: spawnX,
+            homeZ: spawnZ,
+            x: spawnX,
+            y: draft.archetype === 'flyer' ? 6.8 : 2,
+            z: spawnZ,
+            targetX: spawnX + 4,
+            targetZ: spawnZ + 4,
+            yaw: lp.yaw + Math.PI,
+            walkPhase: 0,
+            pauseTimer: 0,
+            ownerId: lp.id,
+            ownerName: lp.name || 'Builder'
+        };
+
+        closeModal();
+        await syncCustomSpriteSpawn(spriteObj);
+        showNoteCraftToast(`✨ "${chosenName}" is now roaming the campus!`, '#f472b6', 3400);
+    };
+}
+
+// ==========================================
+// WALK-ON NOTE BLOCKS & PARKOUR OBBY
 // ==========================================
 function updateWalkOnMechanics(now) {
     const lp = ncState.localPlayer;
@@ -215,7 +616,6 @@ function updateWalkOnMechanics(now) {
     const fz = Math.floor(lp.z);
     const footBlock = getBlockAt(fx, fy, fz);
 
-    // 1. Walk-On Note Block Piano Staircase
     if (footBlock === BLOCKS.NOTE_BLOCK) {
         const key = `${fx}_${fy}_${fz}`;
         if (key !== lastWalkedNoteKey || (now - lastWalkedNoteAt) > 450) {
@@ -226,7 +626,6 @@ function updateWalkOnMechanics(now) {
             playSynthNoteFrequency(pitch, 0.42);
             showNoteCraftToast(`🎹 Stepped on Note Block: ♪ ${pitch}`, '#facc15', 1100);
 
-            // Check if finishing an active Parkour stopwatch run
             if (parkourState.timerStartedAt > 0 && (now - parkourState.timerStartedAt) > 1500) {
                 const elapsedSec = ((now - parkourState.timerStartedAt) / 1000).toFixed(2);
                 parkourState.timerStartedAt = 0;
@@ -243,7 +642,6 @@ function updateWalkOnMechanics(now) {
         lastWalkedNoteKey = '';
     }
 
-    // 2. Touching Fire respawns player back to their [R] Obby Checkpoint
     if (parkourState.checkpoint && (now - parkourState.lastFireRespawnAt) > 1000) {
         const bodyBlock = getBlockAt(Math.floor(lp.x), Math.floor(lp.y + 0.3), Math.floor(lp.z));
         if (footBlock === BLOCKS.FIRE || bodyBlock === BLOCKS.FIRE) {
@@ -270,7 +668,7 @@ function handleSetParkourCheckpoint() {
 }
 
 // ==========================================
-// FEATURE 2: HOLLOW ROOM SHELL BRUSH
+// HOLLOW ROOM SHELL BRUSH
 // ==========================================
 function handleHollowShellBrushPlacement() {
     const target = ncState.targetBlock;
@@ -359,7 +757,7 @@ function handleHollowShellBrushPlacement() {
 }
 
 // ==========================================
-// FEATURE 3: COPY & STAMP BLUEPRINT TOOL (7x7x7)
+// COPY & STAMP BLUEPRINT TOOL (7x7x7)
 // ==========================================
 function handleCopyBlueprintAction() {
     const target = ncState.targetBlock;
@@ -465,7 +863,7 @@ function handleStampBlueprintAction() {
 }
 
 // ==========================================
-// FEATURE 6: ERC CAMPUS SIGHT-READING TREASURE HUNT
+// ERC CAMPUS SIGHT-READING TREASURE HUNT
 // ==========================================
 function initTreasureHuntMarkers(scene) {
     disposeTreasureHuntMarkers(scene);
@@ -555,7 +953,7 @@ function disposeTreasureHuntMarkers(scene) {
 }
 
 // ==========================================
-// FEATURE 7: DAY / SUNSET / MIDNIGHT CYCLE ([Y])
+// DAY / SUNSET / MIDNIGHT CYCLE ([Y])
 // ==========================================
 function cycleSkyLightingPreset() {
     const scene = getThreeScene();
@@ -579,7 +977,7 @@ function cycleSkyLightingPreset() {
 }
 
 // ==========================================
-// FEATURE 8: QUICK CAMPUS & TEAMMATE TELEPORT ([J])
+// QUICK CAMPUS & TEAMMATE TELEPORT ([J])
 // ==========================================
 function handleTeleportMenuModal() {
     if (document.pointerLockElement) {
@@ -666,7 +1064,7 @@ function handleTeleportMenuModal() {
 }
 
 // ==========================================
-// FEATURE 9: SAFE PRESET ROOM LABELS ([N])
+// SAFE PRESET ROOM LABELS ([N])
 // ==========================================
 function handlePresetLabelModal() {
     if (document.pointerLockElement) {
@@ -766,13 +1164,12 @@ function disposePresetLabels(scene) {
 }
 
 // ==========================================
-// FEATURE 10: POSTCARD SCREENSHOT CAPTURE ([F2])
+// POSTCARD SCREENSHOT CAPTURE ([F2])
 // ==========================================
 function captureCampusPostcard() {
     const glCanvas = document.getElementById('notecraft-canvas');
     if (!glCanvas) return;
 
-    // Force one fresh WebGL draw right before reading pixels
     render3DFrame(performance.now());
 
     const out = document.createElement('canvas');
@@ -781,7 +1178,6 @@ function captureCampusPostcard() {
     const ctx = out.getContext('2d');
     ctx.drawImage(glCanvas, 0, 0);
 
-    // Stamp clean Edmund Rice College watermark bar
     const barH = 44;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.fillRect(0, out.height - barH, out.width, barH);
@@ -805,7 +1201,7 @@ function captureCampusPostcard() {
 }
 
 // ==========================================
-// EXISTING EXPORT / BUILDINGS / WORLDS / IMPORT MODALS
+// EXPORT / BUILDINGS / WORLDS / IMPORT MODALS
 // ==========================================
 async function handleExportWorldAction() {
     const res = exportWorldSnapshotJson(ncState.localPlayer.name);
@@ -1346,7 +1742,6 @@ function handlePlaceBlockAction() {
         return;
     }
 
-    // Feature 2: Intercept 'hollow' room shell brush mode
     if (ncState.brushMode === 'hollow') {
         if (handleHollowShellBrushPlacement()) return;
     }
@@ -1456,14 +1851,12 @@ function attachInputListeners(containerEl) {
             return;
         }
 
-        // Feature 10: Postcard screenshot capture ([F2] or [Shift+P])
         if (e.code === 'F2' || (e.code === 'KeyP' && e.shiftKey)) {
             e.preventDefault();
             captureCampusPostcard();
             return;
         }
 
-        // Feature 3: Copy & Stamp 7x7x7 Blueprint ([C] and [Shift+V])
         if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
             handleCopyBlueprintAction();
@@ -1481,28 +1874,24 @@ function attachInputListeners(containerEl) {
             return;
         }
 
-        // Feature 4: Obby / Parkour Checkpoint ([R])
         if (e.code === 'KeyR') {
             e.preventDefault();
             handleSetParkourCheckpoint();
             return;
         }
 
-        // Feature 7: Day / Sunset / Night Cycle ([Y])
         if (e.code === 'KeyY') {
             e.preventDefault();
             cycleSkyLightingPreset();
             return;
         }
 
-        // Feature 8: Quick Campus & Teammate Teleport ([J])
         if (e.code === 'KeyJ') {
             e.preventDefault();
             handleTeleportMenuModal();
             return;
         }
 
-        // Feature 9: Safe Preset Room Labels ([N])
         if (e.code === 'KeyN') {
             e.preventDefault();
             handlePresetLabelModal();
@@ -1539,6 +1928,7 @@ function attachInputListeners(containerEl) {
             return;
         }
 
+        // Staff Override (Ctrl+Shift+U) vs Custom Sprite Studio (U)
         if (e.code === 'KeyU' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
             e.preventDefault();
             localStorage.setItem('pianopad_is_teacher', 'true');
@@ -1548,6 +1938,12 @@ function attachInputListeners(containerEl) {
             ncState.localPlayer.flightTimer = 3600;
             updateInventory();
             showNoteCraftToast('👑 Staff Override: All blocks & flight unlocked!', '#4ade80', 4000);
+            return;
+        }
+
+        if (e.code === 'KeyU') {
+            e.preventDefault();
+            handleSpriteBuilderModal();
             return;
         }
 
@@ -1655,6 +2051,12 @@ function attachInputListeners(containerEl) {
                 quitNoteCraft();
                 return;
             }
+            if (e.button === 0 && isPointInsideRect(hx, hy, ncState.spriteBuilderButtonRect)) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleSpriteBuilderModal();
+                return;
+            }
             if (e.button === 0 && isPointInsideRect(hx, hy, ncState.buildingsButtonRect)) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1744,12 +2146,10 @@ export function handleNoteCraftInput(event) {
         const rawNote = String(event.noteName || event.note || '').toUpperCase();
         const normalizedNote = normalizeNoteToken(rawNote);
 
-        // Feature 6: Check active ERC Treasure Hunt Sight-Reading prompt
         if (checkTreasureQuestNote(normalizedNote)) {
             return;
         }
 
-        // Check Dragon / Creature Challenge sequence & update lastPlayedNote
         const unlocked = recordChallengeNote(rawNote);
         if (unlocked) {
             showNoteCraftToast(
@@ -1760,7 +2160,6 @@ export function handleNoteCraftInput(event) {
             if (!isTeacherBuilder()) saveStudentWallet(ncState.localPlayer.name);
         }
 
-        // Check if any Note Warp Block is tuned to this played note and launch player
         const warpRes = triggerNoteBlockWarp(normalizedNote);
         if (warpRes?.warped) {
             playSynthNoteFrequency(normalizedNote, 0.35);
@@ -1809,14 +2208,12 @@ export function handleNoteCraftInput(event) {
         }
     }
 
-    // Feature 5: Expanded Chord Magic Spells
     if (event.type === 'chord' && event.chordQuality) {
         const quality = String(event.chordQuality).toLowerCase();
         const lp = ncState.localPlayer;
         const blockId = lp.inventory[lp.selectedSlot] || BLOCKS.STONE;
         const target = ncState.targetBlock;
 
-        // 1. Octave -> Super Sky Launch (+12 blocks upward)
         if (quality.includes('octave') || quality.includes('8va')) {
             lp.velocity.y = 19.5;
             lp.isGrounded = false;
@@ -1824,7 +2221,6 @@ export function handleNoteCraftInput(event) {
             return;
         }
 
-        // 2. Diminished -> Water Extinguish Aura (clears all FIRE within 6 blocks)
         if (quality.includes('dim')) {
             const px = Math.floor(lp.x);
             const py = Math.floor(lp.y);
@@ -1845,7 +2241,6 @@ export function handleNoteCraftInput(event) {
             return;
         }
 
-        // 3. Sus4 / Maj7 -> Creative Flight
         if (quality.includes('sus') || quality.includes('maj7')) {
             lp.isFlying = true;
             lp.flightTimer = isTeacherBuilder() ? 3600 : 12;
@@ -1859,7 +2254,6 @@ export function handleNoteCraftInput(event) {
         const baseY = target.y + target.normal.y;
         const baseZ = target.z + target.normal.z;
 
-        // 4. Dominant 7th -> Spiral Staircase (6 steps climbing upward)
         if (quality.includes('7')) {
             const spiralOffsets = [
                 { dx: 0, dz: 0 }, { dx: 1, dz: 0 }, { dx: 1, dz: 1 },
@@ -1875,7 +2269,6 @@ export function handleNoteCraftInput(event) {
             return;
         }
 
-        // 5. Major Triad -> 3-block horizontal beam
         if (quality.includes('major')) {
             const perpX = Math.round(Math.cos(lp.yaw));
             const perpZ = Math.round(-Math.sin(lp.yaw));
@@ -1885,7 +2278,6 @@ export function handleNoteCraftInput(event) {
             }
             showNoteCraftToast('🎶 Major Triad! Built 3-block horizontal beam!', '#4ade80');
         } else if (quality.includes('minor')) {
-            // 6. Minor Triad -> 3-block vertical pillar
             for (let i = 0; i < 3; i++) {
                 const c = setBlockAt(baseX, baseY + i, baseZ, blockId);
                 if (c) syncBlockChange(c);
@@ -1939,11 +2331,13 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     ncState.npcs = [];
     ncState.animals = [];
     ncState.crocodiles = [];
+    ncState.customSprites = {};
     ncState.flatMode = false;
     ncState.brushMode = 'single';
     ncState.brushAnchor = null;
     ncState.grapple = { active: false, anchor: null, ropeLength: 0, ziplineSpeed: 14.5 };
     ncState.quitButtonRect = null;
+    ncState.spriteBuilderButtonRect = null;
     ncState.worldsButtonRect = null;
     ncState.buildingsButtonRect = null;
     ncState.exportButtonRect = null;
@@ -2026,9 +2420,9 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
         lp.isFlying = true;
         lp.flightTimer = 3600;
         updateInventory();
-        showNoteCraftToast('👑 Teacher Mode: [V] Buildings • [J] Teleport • [Y] Sky • [N] Labels • [F2] Photo', '#4ade80', 4400);
+        showNoteCraftToast('👑 Teacher Mode: [U] Sprite Studio • [V] Buildings • [J] Teleport • [Y] Sky', '#4ade80', 4400);
     } else {
-        showNoteCraftToast('[V] Buildings • [J] Teleport • [C]/[Shift+V] Copy/Stamp • [Y] Sky • [F2] Postcard', '#38bdf8', 4200);
+        showNoteCraftToast('[U] Sprite Studio • [V] Buildings • [J] Teleport • [C]/[Shift+V] Copy/Stamp', '#38bdf8', 4200);
     }
 
     ncState.lastFrameTime = performance.now();
@@ -2044,6 +2438,7 @@ export function stopNoteCraft(notifyBridge = true) {
     ncState.npcs = [];
     ncState.animals = [];
     ncState.crocodiles = [];
+    ncState.customSprites = {};
     ncState.brushAnchor = null;
     ncState.grapple = { active: false, anchor: null, ropeLength: 0, ziplineSpeed: 14.5 };
     if (ncState.animFrameId !== null) { cancelAnimationFrame(ncState.animFrameId); ncState.animFrameId = null; }
