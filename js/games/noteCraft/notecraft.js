@@ -1,7 +1,15 @@
 // js/games/noteCraft/notecraft.js
-import { BLOCKS, BUILDING_PREFABS } from './constants.js';
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import { BLOCKS, BLOCK_COSTS, BUILDING_PREFABS } from './constants.js';
 import { ncState } from './state.js';
 import {
+    WORLD_HALF_X,
+    WORLD_HALF_Z,
+    MAX_BRUSH_SPAN,
+    getBlockAt,
+    getNoteWarpAt,
+    canUserModifyBlock,
+    pushUndoEntry,
     breakTargetBlock,
     placeSelectedBlock,
     placeInstantBuildingPrefab,
@@ -75,8 +83,114 @@ let contextMenuHandler = null;
 let resizeHandler = null;
 let activeSessionToken = 0;
 
-const BRUSH_MODES = ['single', 'line', 'wall', 'fill'];
+// Feature 2: Added 'hollow' room shell brush mode
+const BRUSH_MODES = ['single', 'line', 'wall', 'fill', 'hollow'];
 const IMPORT_PASSWORD = 'REBUILD';
+
+// Feature 1: Walk-on Note Block Web Audio synthesizer state
+let ncAudioCtx = null;
+let lastWalkedNoteKey = '';
+let lastWalkedNoteAt = 0;
+
+// Feature 3: Copy & Stamp 7x7x7 Blueprint buffer
+let copiedBlueprint = null;
+
+// Feature 4: Obby / Parkour Checkpoint & Stopwatch state
+const parkourState = {
+    checkpoint: null,
+    timerStartedAt: 0,
+    bestTimeSec: null,
+    lastFireRespawnAt: 0
+};
+
+// Feature 6: ERC Campus Sight-Reading Treasure Hunt state
+const TREASURE_QUESTS = [
+    { id: 'tq_admin',   zone: 'Admin Courtyard',       x: 12,  y: 2.6, z: -10, notes: ['C4', 'E4', 'G4'] },
+    { id: 'tq_chapel',  zone: 'College Chapel',        x: 17,  y: 2.6, z: 13,  notes: ['D4', 'F#4', 'A4'] },
+    { id: 'tq_library', zone: 'College Library',       x: 34,  y: 2.6, z: -9,  notes: ['G4', 'B4', 'D5'] },
+    { id: 'tq_pelin',   zone: 'Br. Pelin Hall',        x: 15,  y: 2.6, z: 11,  notes: ['F4', 'A4', 'C5'] },
+    { id: 'tq_courts',  zone: 'Basketball Courts',     x: -28, y: 2.6, z: 38,  notes: ['E4', 'G4', 'B4'] },
+    { id: 'tq_music',   zone: 'E4 & Music Wing',       x: 78,  y: 2.6, z: -32, notes: ['C5', 'G4', 'E4'] },
+    { id: 'tq_cola',    zone: 'COLA Canopy',           x: 68,  y: 2.6, z: -34, notes: ['A4', 'C5', 'E5'] },
+    { id: 'tq_erc',     zone: 'ERC Innovation Hub',    x: -32, y: 2.6, z: -28, notes: ['G4', 'A4', 'B4'] }
+];
+let treasureMeshes = [];
+let completedTreasureIds = new Set();
+let activeTreasureQuest = null;
+let treasureNoteProgress = 0;
+
+// Feature 7: Day / Sunset / Night Cycle presets
+const SKY_PRESETS = [
+    { name: 'Bright Day',    sky: 0x7dd3fc, fog: 0x7dd3fc, hemi: 1.15, dir: 0.90, dirColor: 0xfffbeb },
+    { name: 'Golden Sunset', sky: 0xfb923c, fog: 0xfdba74, hemi: 0.85, dir: 0.95, dirColor: 0xffedd5 },
+    { name: 'Midnight Neon', sky: 0x0f172a, fog: 0x1e1b4b, hemi: 0.45, dir: 0.35, dirColor: 0x93c5fd }
+];
+let skyPresetIndex = 0;
+
+// Feature 8: Quick Campus Waypoints
+const CAMPUS_WAYPOINTS = [
+    { label: '🏫 Main Spawn & Br. Pelin Hall', x: 12,  y: 3, z: 2 },
+    { label: '🎵 E4 & Music Wing (G1–G3)',     x: 78,  y: 3, z: -34 },
+    { label: '🏛️ Admin & Library Quad',        x: 24,  y: 3, z: -18 },
+    { label: '⛪ College Chapel',              x: 17,  y: 3, z: 12 },
+    { label: '🏀 Basketball Courts',           x: -28, y: 3, z: 38 },
+    { label: '⚽ Western Sports Field',        x: -72, y: 3, z: -20 },
+    { label: '🌲 North Expansion Park',        x: 0,   y: 3, z: -140 },
+    { label: '🏞️ South Expansion Park',        x: 0,   y: 3, z: 140 }
+];
+
+// Feature 9: Safe Preset Classroom Room Labels (zero free text)
+const SAFE_PRESET_LABELS = [
+    '🎵 Music Studio',
+    '🎼 Concert Hall',
+    '🏁 Obby Start',
+    '🏆 Obby Finish',
+    '⚡ Parkour Zone',
+    '🎸 Band Jam Stage',
+    '🤫 Quiet Practice Zone',
+    '🎭 Amphitheatre'
+];
+let presetLabelSprites = [];
+
+function noteToFrequency(noteStr) {
+    const clean = normalizeNoteToken(noteStr || 'C4');
+    const match = clean.match(/^([A-G]#?)(-?\d+)$/);
+    if (!match) return 261.63;
+    const semitoneMap = {
+        'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5,
+        'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11
+    };
+    const semi = semitoneMap[match[1]] ?? 0;
+    const oct = parseInt(match[2], 10);
+    const midi = (oct + 1) * 12 + semi;
+    return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function playSynthNoteFrequency(noteStr, durationSec = 0.35) {
+    try {
+        if (!ncAudioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) ncAudioCtx = new Ctx();
+        }
+        if (!ncAudioCtx) return;
+        if (ncAudioCtx.state === 'suspended') ncAudioCtx.resume();
+
+        const now = ncAudioCtx.currentTime;
+        const osc = ncAudioCtx.createOscillator();
+        const gain = ncAudioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(noteToFrequency(noteStr), now);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+
+        osc.connect(gain);
+        gain.connect(ncAudioCtx.destination);
+        osc.start(now);
+        osc.stop(now + durationSec + 0.02);
+    } catch (_) {}
+}
 
 function isPointInsideRect(px, py, rect) {
     if (!rect) return false;
@@ -91,6 +205,608 @@ function quitNoteCraft() {
     stopNoteCraft(true);
 }
 
+// ==========================================
+// FEATURE 1 & 4: WALK-ON NOTE BLOCKS & PARKOUR OBBY
+// ==========================================
+function updateWalkOnMechanics(now) {
+    const lp = ncState.localPlayer;
+    const fx = Math.floor(lp.x);
+    const fy = Math.floor(lp.y - 0.15);
+    const fz = Math.floor(lp.z);
+    const footBlock = getBlockAt(fx, fy, fz);
+
+    // 1. Walk-On Note Block Piano Staircase
+    if (footBlock === BLOCKS.NOTE_BLOCK) {
+        const key = `${fx}_${fy}_${fz}`;
+        if (key !== lastWalkedNoteKey || (now - lastWalkedNoteAt) > 450) {
+            lastWalkedNoteKey = key;
+            lastWalkedNoteAt = now;
+            const warpInfo = getNoteWarpAt(fx, fy, fz);
+            const pitch = warpInfo?.note || lp.lastPlayedNote || 'C4';
+            playSynthNoteFrequency(pitch, 0.42);
+            showNoteCraftToast(`🎹 Stepped on Note Block: ♪ ${pitch}`, '#facc15', 1100);
+
+            // Check if finishing an active Parkour stopwatch run
+            if (parkourState.timerStartedAt > 0 && (now - parkourState.timerStartedAt) > 1500) {
+                const elapsedSec = ((now - parkourState.timerStartedAt) / 1000).toFixed(2);
+                parkourState.timerStartedAt = 0;
+                const isRecord = parkourState.bestTimeSec === null || Number(elapsedSec) < parkourState.bestTimeSec;
+                if (isRecord) parkourState.bestTimeSec = Number(elapsedSec);
+                showNoteCraftToast(
+                    `🏁 Obby Course Finished in ${elapsedSec}s!${isRecord ? ' 🏆 NEW RECORD!' : ''}`,
+                    '#4ade80',
+                    3500
+                );
+            }
+        }
+    } else {
+        lastWalkedNoteKey = '';
+    }
+
+    // 2. Touching Fire respawns player back to their [R] Obby Checkpoint
+    if (parkourState.checkpoint && (now - parkourState.lastFireRespawnAt) > 1000) {
+        const bodyBlock = getBlockAt(Math.floor(lp.x), Math.floor(lp.y + 0.3), Math.floor(lp.z));
+        if (footBlock === BLOCKS.FIRE || bodyBlock === BLOCKS.FIRE) {
+            parkourState.lastFireRespawnAt = now;
+            lp.x = parkourState.checkpoint.x;
+            lp.y = parkourState.checkpoint.y;
+            lp.z = parkourState.checkpoint.z;
+            lp.velocity = { x: 0, y: 0, z: 0 };
+            parkourState.timerStartedAt = now;
+            showNoteCraftToast('🔥 Touched Fire! Respawned at Checkpoint — Timer restarted!', '#f87171', 2200);
+        }
+    }
+}
+
+function handleSetParkourCheckpoint() {
+    const lp = ncState.localPlayer;
+    parkourState.checkpoint = { x: lp.x, y: lp.y + 0.2, z: lp.z };
+    parkourState.timerStartedAt = performance.now();
+    showNoteCraftToast(
+        `🚩 Obby Checkpoint set at (${Math.round(lp.x)}, ${Math.round(lp.y)}, ${Math.round(lp.z)})! Timer running — step on a Note Block to finish!`,
+        '#38bdf8',
+        3400
+    );
+}
+
+// ==========================================
+// FEATURE 2: HOLLOW ROOM SHELL BRUSH
+// ==========================================
+function handleHollowShellBrushPlacement() {
+    const target = ncState.targetBlock;
+    const lp = ncState.localPlayer;
+    if (!target || !target.hit) return true;
+
+    const blockId = lp.inventory[lp.selectedSlot];
+    const isPrefab = (blockId === BLOCKS.TREE || blockId === BLOCKS.ROCK || blockId === BLOCKS.DRAGON || blockId === BLOCKS.GRENADE);
+    if (!blockId || isPrefab) return false;
+
+    const px = target.x + target.normal.x;
+    const py = target.y + target.normal.y;
+    const pz = target.z + target.normal.z;
+    const endPt = { x: px, y: Math.max(2, py), z: pz };
+
+    if (!ncState.brushAnchor) {
+        ncState.brushAnchor = endPt;
+        showNoteCraftToast(
+            `📦 HOLLOW ROOM corner 1 set at (${endPt.x}, ${endPt.y}, ${endPt.z}) — click opposite top corner!`,
+            '#38bdf8',
+            2600
+        );
+        return true;
+    }
+
+    const a = ncState.brushAnchor;
+    ncState.brushAnchor = null;
+
+    const minX = Math.min(a.x, endPt.x);
+    const maxX = Math.max(a.x, endPt.x);
+    const minY = Math.max(2, Math.min(a.y, endPt.y));
+    const maxY = Math.max(minY, Math.max(a.y, endPt.y));
+    const minZ = Math.min(a.z, endPt.z);
+    const maxZ = Math.max(a.z, endPt.z);
+
+    const coords = [];
+    for (let x = minX; x <= maxX; x++) {
+        for (let y = minY; y <= maxY; y++) {
+            for (let z = minZ; z <= maxZ; z++) {
+                const isShell = (x === minX || x === maxX || y === minY || y === maxY || z === minZ || z === maxZ);
+                if (isShell) coords.push({ x, y, z });
+            }
+        }
+    }
+
+    if (coords.length > MAX_BRUSH_SPAN) {
+        showNoteCraftToast(`Hollow shell too large (${coords.length} > ${MAX_BRUSH_SPAN} blocks).`, '#f87171', 2600);
+        return true;
+    }
+
+    const teacher = isTeacherBuilder();
+    const unitCost = teacher ? 0 : (BLOCK_COSTS[blockId] || 0);
+    const candidates = [];
+    for (const pt of coords) {
+        const prev = getBlockAt(pt.x, pt.y, pt.z);
+        if (prev === blockId) continue;
+        if (!canUserModifyBlock(pt.x, pt.y, pt.z)) continue;
+        candidates.push({ x: pt.x, y: pt.y, z: pt.z, prev });
+    }
+
+    const totalCost = teacher ? 0 : unitCost * candidates.length;
+    if (!teacher && lp.noteCoins < totalCost) {
+        showNoteCraftToast(`Need ${totalCost} NoteCoins to build this hollow room!`, '#f87171', 2400);
+        return true;
+    }
+
+    const generatedChanges = [];
+    const recordedUndo = [];
+    for (const item of candidates) {
+        const c = setBlockAt(item.x, item.y, item.z, blockId);
+        if (c) {
+            generatedChanges.push(c);
+            recordedUndo.push({ x: item.x, y: item.y, z: item.z, prevBlockId: item.prev, refundedCost: 0, change: c });
+        }
+    }
+
+    if (generatedChanges.length > 0) {
+        if (!teacher) lp.noteCoins -= totalCost;
+        recordedUndo[0].refundedCost = totalCost;
+        pushUndoEntry(recordedUndo);
+        syncBatchBlockChanges(generatedChanges);
+        if (!teacher) saveStudentWallet(lp.name);
+        showNoteCraftToast(`🏠 Built Hollow Room Shell (${generatedChanges.length} blocks)!`, '#4ade80', 2400);
+    }
+    return true;
+}
+
+// ==========================================
+// FEATURE 3: COPY & STAMP BLUEPRINT TOOL (7x7x7)
+// ==========================================
+function handleCopyBlueprintAction() {
+    const target = ncState.targetBlock;
+    if (!target || !target.hit) {
+        showNoteCraftToast('Aim at a structure first, then press [C] to copy a 7×7×7 blueprint!', '#facc15', 2200);
+        return;
+    }
+
+    const items = [];
+    const baseY = Math.max(2, target.y);
+    for (let dx = -3; dx <= 3; dx++) {
+        for (let dy = 0; dy <= 6; dy++) {
+            for (let dz = -3; dz <= 3; dz++) {
+                const bid = getBlockAt(target.x + dx, baseY + dy, target.z + dz);
+                if (bid && bid !== BLOCKS.AIR) {
+                    items.push({ dx, dy, dz, blockId: bid });
+                }
+            }
+        }
+    }
+
+    if (items.length === 0) {
+        showNoteCraftToast('No blocks found to copy in that 7×7×7 area.', '#94a3b8', 2000);
+        return;
+    }
+
+    copiedBlueprint = {
+        items,
+        sourceYaw: ncState.localPlayer.yaw
+    };
+    showNoteCraftToast(`📋 Copied Blueprint (${items.length} blocks)! Aim & press [Shift+V] to stamp!`, '#38bdf8', 3000);
+}
+
+function handleStampBlueprintAction() {
+    if (!copiedBlueprint || copiedBlueprint.items.length === 0) {
+        showNoteCraftToast('No blueprint copied yet! Aim at a build and press [C] first.', '#facc15', 2200);
+        return;
+    }
+
+    const target = ncState.targetBlock;
+    const lp = ncState.localPlayer;
+    const anchorX = target && target.hit ? (target.x + target.normal.x) : Math.round(lp.x - Math.sin(lp.yaw) * 5);
+    const anchorY = target && target.hit ? Math.max(2, target.y + target.normal.y) : 2;
+    const anchorZ = target && target.hit ? (target.z + target.normal.z) : Math.round(lp.z - Math.cos(lp.yaw) * 5);
+
+    const deltaTurns = (Math.round((lp.yaw - copiedBlueprint.sourceYaw) / (Math.PI / 2)) + 4) & 3;
+    const rotate = (dx, dz) => {
+        if (deltaTurns === 1) return { rx: -dz, rz: dx };
+        if (deltaTurns === 2) return { rx: -dx, rz: -dz };
+        if (deltaTurns === 3) return { rx: dz, rz: -dx };
+        return { rx: dx, rz: dz };
+    };
+
+    const teacher = isTeacherBuilder();
+    let totalCost = 0;
+    const candidates = [];
+
+    for (const item of copiedBlueprint.items) {
+        const { rx, rz } = rotate(item.dx, item.dz);
+        const bx = anchorX + rx;
+        const by = anchorY + item.dy;
+        const bz = anchorZ + rz;
+
+        if (bx < -WORLD_HALF_X + 1 || bx >= WORLD_HALF_X - 1 || bz < -WORLD_HALF_Z + 1 || bz >= WORLD_HALF_Z - 1) continue;
+        if (by < 2 || by >= 23) continue;
+        if (!canUserModifyBlock(bx, by, bz)) continue;
+
+        const prev = getBlockAt(bx, by, bz);
+        if (prev === item.blockId) continue;
+        totalCost += teacher ? 0 : (BLOCK_COSTS[item.blockId] || 0);
+        candidates.push({ x: bx, y: by, z: bz, blockId: item.blockId, prev });
+    }
+
+    if (candidates.length === 0) {
+        showNoteCraftToast('Nothing new to stamp here.', '#94a3b8', 1800);
+        return;
+    }
+
+    if (!teacher && lp.noteCoins < totalCost) {
+        showNoteCraftToast(`Need ${totalCost} NoteCoins to stamp this blueprint!`, '#f87171', 2400);
+        return;
+    }
+
+    const generatedChanges = [];
+    const recordedUndo = [];
+    for (const item of candidates) {
+        const c = setBlockAt(item.x, item.y, item.z, item.blockId);
+        if (c) {
+            generatedChanges.push(c);
+            recordedUndo.push({ x: item.x, y: item.y, z: item.z, prevBlockId: item.prev, refundedCost: 0, change: c });
+        }
+    }
+
+    if (generatedChanges.length > 0) {
+        if (!teacher) lp.noteCoins -= totalCost;
+        recordedUndo[0].refundedCost = totalCost;
+        pushUndoEntry(recordedUndo);
+        syncBatchBlockChanges(generatedChanges);
+        syncRiverCrocodiles(true);
+        if (!teacher) saveStudentWallet(lp.name);
+        showNoteCraftToast(`🖨️ Stamped Blueprint (${generatedChanges.length} blocks)!`, '#4ade80', 2600);
+    }
+}
+
+// ==========================================
+// FEATURE 6: ERC CAMPUS SIGHT-READING TREASURE HUNT
+// ==========================================
+function initTreasureHuntMarkers(scene) {
+    disposeTreasureHuntMarkers(scene);
+    if (!scene) return;
+
+    const geo = new THREE.OctahedronGeometry(0.45, 0);
+    for (const q of TREASURE_QUESTS) {
+        if (completedTreasureIds.has(q.id)) continue;
+        const mat = new THREE.MeshBasicMaterial({ color: 0xfacc15, wireframe: false });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(q.x + 0.5, q.y, q.z + 0.5);
+        scene.add(mesh);
+        treasureMeshes.push({ quest: q, mesh, mat });
+    }
+}
+
+function updateTreasureHunt(now) {
+    const lp = ncState.localPlayer;
+    for (let i = treasureMeshes.length - 1; i >= 0; i--) {
+        const entry = treasureMeshes[i];
+        entry.mesh.rotation.y = now * 0.0025;
+        entry.mesh.position.y = entry.quest.y + Math.sin(now * 0.004 + i) * 0.25;
+
+        const dist = Math.hypot(entry.quest.x + 0.5 - lp.x, entry.quest.z + 0.5 - lp.z);
+        if (dist < 1.8 && (!activeTreasureQuest || activeTreasureQuest.id !== entry.quest.id)) {
+            activeTreasureQuest = entry.quest;
+            treasureNoteProgress = 0;
+            showNoteCraftToast(
+                `🎵 TREASURE AT ${entry.quest.zone.toUpperCase()}! Play: ${entry.quest.notes.join(' → ')} (+50 NoteCoins)`,
+                '#facc15',
+                6000
+            );
+        }
+    }
+}
+
+function checkTreasureQuestNote(normalizedNote) {
+    if (!activeTreasureQuest) return false;
+    const expected = activeTreasureQuest.notes[treasureNoteProgress];
+    if (normalizedNote === expected) {
+        treasureNoteProgress++;
+        if (treasureNoteProgress >= activeTreasureQuest.notes.length) {
+            const finished = activeTreasureQuest;
+            activeTreasureQuest = null;
+            treasureNoteProgress = 0;
+            completedTreasureIds.add(finished.id);
+
+            const scene = getThreeScene();
+            const idx = treasureMeshes.findIndex(m => m.quest.id === finished.id);
+            if (idx >= 0) {
+                if (scene) scene.remove(treasureMeshes[idx].mesh);
+                treasureMeshes[idx].mesh.geometry?.dispose();
+                treasureMeshes[idx].mat?.dispose();
+                treasureMeshes.splice(idx, 1);
+            }
+
+            if (!isTeacherBuilder()) {
+                ncState.localPlayer.noteCoins += 50;
+                saveStudentWallet(ncState.localPlayer.name);
+            }
+            showNoteCraftToast(
+                `🏆 ${finished.zone} Sight-Reading Complete! +50 NoteCoins (${completedTreasureIds.size}/${TREASURE_QUESTS.length})!`,
+                '#4ade80',
+                3800
+            );
+            return true;
+        } else {
+            const nextNote = activeTreasureQuest.notes[treasureNoteProgress];
+            showNoteCraftToast(
+                `✅ Good! Next note for ${activeTreasureQuest.zone}: ${nextNote} (${treasureNoteProgress}/${activeTreasureQuest.notes.length})`,
+                '#38bdf8',
+                2500
+            );
+            return true;
+        }
+    }
+    return false;
+}
+
+function disposeTreasureHuntMarkers(scene) {
+    for (const entry of treasureMeshes) {
+        if (scene) scene.remove(entry.mesh);
+        entry.mesh.geometry?.dispose();
+        entry.mat?.dispose();
+    }
+    treasureMeshes = [];
+}
+
+// ==========================================
+// FEATURE 7: DAY / SUNSET / MIDNIGHT CYCLE ([Y])
+// ==========================================
+function cycleSkyLightingPreset() {
+    const scene = getThreeScene();
+    if (!scene) return;
+    skyPresetIndex = (skyPresetIndex + 1) % SKY_PRESETS.length;
+    const preset = SKY_PRESETS[skyPresetIndex];
+
+    scene.background = new THREE.Color(preset.sky);
+    if (scene.fog) scene.fog.color = new THREE.Color(preset.fog);
+
+    scene.traverse((obj) => {
+        if (obj.isHemisphereLight) {
+            obj.intensity = preset.hemi;
+        } else if (obj.isDirectionalLight) {
+            obj.intensity = preset.dir;
+            obj.color = new THREE.Color(preset.dirColor);
+        }
+    });
+
+    showNoteCraftToast(`🌅 Sky Lighting: ${preset.name}`, '#facc15', 2000);
+}
+
+// ==========================================
+// FEATURE 8: QUICK CAMPUS & TEAMMATE TELEPORT ([J])
+// ==========================================
+function handleTeleportMenuModal() {
+    if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+    }
+
+    const existing = document.getElementById('notecraft-teleport-modal');
+    if (existing) existing.remove();
+
+    const container = document.getElementById('visualizer-wrapper') || document.body;
+    const modal = document.createElement('div');
+    modal.id = 'notecraft-teleport-modal';
+    modal.style.cssText = `
+        position: absolute; inset: 0; z-index: 127;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(4px);
+    `;
+
+    const remoteList = Object.values(ncState.remotePlayers || {});
+    const teammatesHtml = remoteList.length > 0
+        ? remoteList.map((p, idx) => `
+            <button type="button" data-tp-player="${idx}"
+                style="padding:7px 10px; border-radius:7px; border:1px solid #38bdf8; background:#1e293b; color:#f8fafc; font-weight:800; font-size:11.5px; text-align:left; cursor:pointer;">
+                ${p.avatar || '🏃'} Teleport to ${p.name || 'Classmate'}
+            </button>
+        `).join('')
+        : `<div style="font-size:11px; color:#94a3b8;">No other classmates online in this world right now.</div>`;
+
+    const waypointsHtml = CAMPUS_WAYPOINTS.map((wp, idx) => `
+        <button type="button" data-tp-wp="${idx}"
+            style="padding:7px 10px; border-radius:7px; border:1px solid #475569; background:#1e293b; color:#f8fafc; font-weight:800; font-size:11.5px; text-align:left; cursor:pointer;">
+            ${wp.label}
+        </button>
+    `).join('');
+
+    modal.innerHTML = `
+        <div style="background:#0f172a; border:2px solid #38bdf8; border-radius:12px; padding:16px 20px; width:460px; max-width:94%; max-height:88%; overflow-y:auto; color:#fff; font-family:sans-serif; box-shadow:0 16px 40px rgba(0,0,0,0.7);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div style="font-weight:900; font-size:15px; color:#38bdf8;">🧭 CAMPUS & TEAMMATE TELEPORT</div>
+                <button id="nc-tp-close" type="button" style="background:transparent; border:none; color:#94a3b8; font-size:18px; font-weight:900; cursor:pointer;">✕</button>
+            </div>
+            <div style="font-size:11px; font-weight:900; color:#facc15; margin-bottom:6px;">📍 CAMPUS LANDMARKS</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:12px;">
+                ${waypointsHtml}
+            </div>
+            <div style="font-size:11px; font-weight:900; color:#4ade80; margin-bottom:6px;">👥 ONLINE CLASSMATES</div>
+            <div style="display:grid; grid-template-columns:1fr; gap:6px;">
+                ${teammatesHtml}
+            </div>
+        </div>
+    `;
+
+    container.appendChild(modal);
+    const closeModal = () => { if (modal.parentNode) modal.parentNode.removeChild(modal); };
+    modal.querySelector('#nc-tp-close').onclick = closeModal;
+    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+    modal.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') closeModal(); };
+
+    modal.querySelectorAll('[data-tp-wp]').forEach(btn => {
+        btn.onclick = () => {
+            const wp = CAMPUS_WAYPOINTS[Number(btn.getAttribute('data-tp-wp'))];
+            closeModal();
+            if (!wp) return;
+            const lp = ncState.localPlayer;
+            lp.x = wp.x; lp.y = wp.y; lp.z = wp.z;
+            lp.velocity = { x: 0, y: 0, z: 0 };
+            showNoteCraftToast(`🧭 Teleported to ${wp.label}!`, '#38bdf8', 2200);
+        };
+    });
+
+    modal.querySelectorAll('[data-tp-player]').forEach(btn => {
+        btn.onclick = () => {
+            const targetP = remoteList[Number(btn.getAttribute('data-tp-player'))];
+            closeModal();
+            if (!targetP) return;
+            const lp = ncState.localPlayer;
+            lp.x = Number(targetP.x || 12) + 1.5;
+            lp.y = Number(targetP.y || 3) + 0.5;
+            lp.z = Number(targetP.z || 2) + 1.5;
+            lp.velocity = { x: 0, y: 0, z: 0 };
+            showNoteCraftToast(`🤝 Teleported to ${targetP.name}!`, '#4ade80', 2200);
+        };
+    });
+}
+
+// ==========================================
+// FEATURE 9: SAFE PRESET ROOM LABELS ([N])
+// ==========================================
+function handlePresetLabelModal() {
+    if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+    }
+
+    const existing = document.getElementById('notecraft-label-modal');
+    if (existing) existing.remove();
+
+    const container = document.getElementById('visualizer-wrapper') || document.body;
+    const modal = document.createElement('div');
+    modal.id = 'notecraft-label-modal';
+    modal.style.cssText = `
+        position: absolute; inset: 0; z-index: 127;
+        display: flex; align-items: center; justify-content: center;
+        background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(4px);
+    `;
+
+    const optionsHtml = SAFE_PRESET_LABELS.map((lbl, idx) => `
+        <button type="button" data-lbl-idx="${idx}"
+            style="padding:8px 10px; border-radius:7px; border:1px solid #facc15; background:#1e293b; color:#fff; font-weight:800; font-size:12px; cursor:pointer;">
+            ${lbl}
+        </button>
+    `).join('');
+
+    modal.innerHTML = `
+        <div style="background:#0f172a; border:2px solid #facc15; border-radius:12px; padding:16px 20px; width:400px; max-width:94%; color:#fff; font-family:sans-serif; box-shadow:0 16px 40px rgba(0,0,0,0.7);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <div style="font-weight:900; font-size:14.5px; color:#facc15;">🏷️ PLACE SCHOOL ZONE LABEL</div>
+                <button id="nc-lbl-close" type="button" style="background:transparent; border:none; color:#94a3b8; font-size:18px; font-weight:900; cursor:pointer;">✕</button>
+            </div>
+            <div style="font-size:11px; color:#94a3b8; margin-bottom:10px;">Choose a preset sign to float above your current build spot:</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px;">
+                ${optionsHtml}
+            </div>
+        </div>
+    `;
+
+    container.appendChild(modal);
+    const closeModal = () => { if (modal.parentNode) modal.parentNode.removeChild(modal); };
+    modal.querySelector('#nc-lbl-close').onclick = closeModal;
+    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+    modal.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') closeModal(); };
+
+    modal.querySelectorAll('[data-lbl-idx]').forEach(btn => {
+        btn.onclick = () => {
+            const labelText = SAFE_PRESET_LABELS[Number(btn.getAttribute('data-lbl-idx'))];
+            closeModal();
+            const scene = getThreeScene();
+            if (!scene || !labelText) return;
+
+            const lp = ncState.localPlayer;
+            const target = ncState.targetBlock;
+            const sx = target && target.hit ? target.x + 0.5 : lp.x;
+            const sy = target && target.hit ? target.y + 1.8 : lp.y + 2.5;
+            const sz = target && target.hit ? target.z + 0.5 : lp.z;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = 320;
+            canvas.height = 68;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+            ctx.strokeStyle = '#facc15';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.roundRect(8, 8, 304, 52, 12);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 22px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(labelText, 160, 35);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+            const sprite = new THREE.Sprite(mat);
+            sprite.position.set(sx, sy, sz);
+            sprite.scale.set(3.2, 0.68, 1);
+            scene.add(sprite);
+            presetLabelSprites.push({ sprite, mat, tex });
+
+            showNoteCraftToast(`🏷️ Placed "${labelText}" sign!`, '#facc15', 2200);
+        };
+    });
+}
+
+function disposePresetLabels(scene) {
+    for (const item of presetLabelSprites) {
+        if (scene) scene.remove(item.sprite);
+        item.tex?.dispose();
+        item.mat?.dispose();
+    }
+    presetLabelSprites = [];
+}
+
+// ==========================================
+// FEATURE 10: POSTCARD SCREENSHOT CAPTURE ([F2])
+// ==========================================
+function captureCampusPostcard() {
+    const glCanvas = document.getElementById('notecraft-canvas');
+    if (!glCanvas) return;
+
+    // Force one fresh WebGL draw right before reading pixels
+    render3DFrame(performance.now());
+
+    const out = document.createElement('canvas');
+    out.width = glCanvas.width;
+    out.height = glCanvas.height;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(glCanvas, 0, 0);
+
+    // Stamp clean Edmund Rice College watermark bar
+    const barH = 44;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.fillRect(0, out.height - barH, out.width, barH);
+    ctx.fillStyle = '#facc15';
+    ctx.font = '900 16px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`🏫 EDMUND RICE COLLEGE — NOTECRAFT CAMPUS BUILDER`, 18, out.height - 16);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Builder: ${ncState.localPlayer.name || 'Student'}`, out.width - 18, out.height - 16);
+
+    const link = document.createElement('a');
+    link.download = `notecraft_postcard_${Date.now()}.png`;
+    link.href = out.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    showNoteCraftToast('📸 Saved Campus Postcard PNG!', '#4ade80', 2600);
+}
+
+// ==========================================
+// EXISTING EXPORT / BUILDINGS / WORLDS / IMPORT MODALS
+// ==========================================
 async function handleExportWorldAction() {
     const res = exportWorldSnapshotJson(ncState.localPlayer.name);
     if (res?.ok) {
@@ -573,7 +1289,8 @@ function cycleBrushMode() {
         single: 'Single Block',
         line: 'Line Span (2 clicks)',
         wall: 'Wall Span (2 clicks)',
-        fill: 'Fill Region (2 clicks)'
+        fill: 'Fill Region (2 clicks)',
+        hollow: 'Hollow Room Shell (2 clicks)'
     };
     showNoteCraftToast(`🖌️ Brush Mode: ${labels[ncState.brushMode]}`, '#38bdf8', 2200);
 }
@@ -624,10 +1341,14 @@ function handlePlaceBlockAction() {
     const lp = ncState.localPlayer;
     const selectedBlockId = lp.inventory[lp.selectedSlot];
 
-    // If Grenade is selected in hotbar, Left-Click throws it
     if (selectedBlockId === BLOCKS.GRENADE) {
         handleThrowGrenadeAction();
         return;
+    }
+
+    // Feature 2: Intercept 'hollow' room shell brush mode
+    if (ncState.brushMode === 'hollow') {
+        if (handleHollowShellBrushPlacement()) return;
     }
 
     const res = placeSelectedBlock();
@@ -659,6 +1380,7 @@ function handlePlaceBlockAction() {
     if (res.changes && res.changes.length > 0) {
         if (res.changes.some(c => c && c.blockId === BLOCKS.NOTE_BLOCK && c.noteWarpData)) {
             const noteLabel = res.changes.find(c => c.noteWarpData)?.noteWarpData?.note;
+            playSynthNoteFrequency(noteLabel, 0.35);
             showNoteCraftToast(`🎵 Tuned Note Warp Block placed for "${noteLabel}"! Play ${noteLabel} anytime to warp here.`, '#e879f9', 3200);
         }
         if (res.changes.some(c => c && c.blockId === BLOCKS.WATER)) {
@@ -734,9 +1456,56 @@ function attachInputListeners(containerEl) {
             return;
         }
 
+        // Feature 10: Postcard screenshot capture ([F2] or [Shift+P])
+        if (e.code === 'F2' || (e.code === 'KeyP' && e.shiftKey)) {
+            e.preventDefault();
+            captureCampusPostcard();
+            return;
+        }
+
+        // Feature 3: Copy & Stamp 7x7x7 Blueprint ([C] and [Shift+V])
+        if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            handleCopyBlueprintAction();
+            return;
+        }
+        if (e.code === 'KeyV' && e.shiftKey) {
+            e.preventDefault();
+            handleStampBlueprintAction();
+            return;
+        }
+
         if (e.code === 'KeyV') {
             e.preventDefault();
             handleInstantBuildingsModal();
+            return;
+        }
+
+        // Feature 4: Obby / Parkour Checkpoint ([R])
+        if (e.code === 'KeyR') {
+            e.preventDefault();
+            handleSetParkourCheckpoint();
+            return;
+        }
+
+        // Feature 7: Day / Sunset / Night Cycle ([Y])
+        if (e.code === 'KeyY') {
+            e.preventDefault();
+            cycleSkyLightingPreset();
+            return;
+        }
+
+        // Feature 8: Quick Campus & Teammate Teleport ([J])
+        if (e.code === 'KeyJ') {
+            e.preventDefault();
+            handleTeleportMenuModal();
+            return;
+        }
+
+        // Feature 9: Safe Preset Room Labels ([N])
+        if (e.code === 'KeyN') {
+            e.preventDefault();
+            handlePresetLabelModal();
             return;
         }
 
@@ -975,7 +1744,12 @@ export function handleNoteCraftInput(event) {
         const rawNote = String(event.noteName || event.note || '').toUpperCase();
         const normalizedNote = normalizeNoteToken(rawNote);
 
-        // 1. Check Dragon / Creature Challenge sequence & update lastPlayedNote
+        // Feature 6: Check active ERC Treasure Hunt Sight-Reading prompt
+        if (checkTreasureQuestNote(normalizedNote)) {
+            return;
+        }
+
+        // Check Dragon / Creature Challenge sequence & update lastPlayedNote
         const unlocked = recordChallengeNote(rawNote);
         if (unlocked) {
             showNoteCraftToast(
@@ -986,9 +1760,10 @@ export function handleNoteCraftInput(event) {
             if (!isTeacherBuilder()) saveStudentWallet(ncState.localPlayer.name);
         }
 
-        // 2. Check if any Note Warp Block is tuned to this played note and launch player!
+        // Check if any Note Warp Block is tuned to this played note and launch player
         const warpRes = triggerNoteBlockWarp(normalizedNote);
         if (warpRes?.warped) {
+            playSynthNoteFrequency(normalizedNote, 0.35);
             showNoteCraftToast(
                 `🎵 Note Warp [${warpRes.note}]! Zoomed ${warpRes.distance.toFixed(1)}m toward Note Block!`,
                 '#e879f9',
@@ -997,7 +1772,6 @@ export function handleNoteCraftInput(event) {
             return;
         }
 
-        // 3. Otherwise map note to hotbar slot selection (unless currently holding Note Warp Block so player can tune it!)
         const currentHeldBlock = ncState.localPlayer.inventory[ncState.localPlayer.selectedSlot];
         if (currentHeldBlock === BLOCKS.NOTE_BLOCK) {
             showNoteCraftToast(`🎵 Note Warp Block tuned to "${normalizedNote}" — Click to place!`, '#facc15', 1600);
@@ -1035,12 +1809,43 @@ export function handleNoteCraftInput(event) {
         }
     }
 
+    // Feature 5: Expanded Chord Magic Spells
     if (event.type === 'chord' && event.chordQuality) {
         const quality = String(event.chordQuality).toLowerCase();
         const lp = ncState.localPlayer;
         const blockId = lp.inventory[lp.selectedSlot] || BLOCKS.STONE;
         const target = ncState.targetBlock;
 
+        // 1. Octave -> Super Sky Launch (+12 blocks upward)
+        if (quality.includes('octave') || quality.includes('8va')) {
+            lp.velocity.y = 19.5;
+            lp.isGrounded = false;
+            showNoteCraftToast('🚀 Octave Sky Launch! Soaring upward!', '#38bdf8', 2000);
+            return;
+        }
+
+        // 2. Diminished -> Water Extinguish Aura (clears all FIRE within 6 blocks)
+        if (quality.includes('dim')) {
+            const px = Math.floor(lp.x);
+            const py = Math.floor(lp.y);
+            const pz = Math.floor(lp.z);
+            const extinguished = [];
+            for (let dx = -6; dx <= 6; dx++) {
+                for (let dy = -3; dy <= 6; dy++) {
+                    for (let dz = -6; dz <= 6; dz++) {
+                        if (getBlockAt(px + dx, py + dy, pz + dz) === BLOCKS.FIRE) {
+                            const c = setBlockAt(px + dx, py + dy, pz + dz, BLOCKS.AIR);
+                            if (c) extinguished.push(c);
+                        }
+                    }
+                }
+            }
+            if (extinguished.length > 0) syncBatchBlockChanges(extinguished);
+            showNoteCraftToast(`💧 Diminished Spell! Extinguished ${extinguished.length} fire block(s)!`, '#38bdf8', 2200);
+            return;
+        }
+
+        // 3. Sus4 / Maj7 -> Creative Flight
         if (quality.includes('sus') || quality.includes('maj7')) {
             lp.isFlying = true;
             lp.flightTimer = isTeacherBuilder() ? 3600 : 12;
@@ -1054,6 +1859,23 @@ export function handleNoteCraftInput(event) {
         const baseY = target.y + target.normal.y;
         const baseZ = target.z + target.normal.z;
 
+        // 4. Dominant 7th -> Spiral Staircase (6 steps climbing upward)
+        if (quality.includes('7')) {
+            const spiralOffsets = [
+                { dx: 0, dz: 0 }, { dx: 1, dz: 0 }, { dx: 1, dz: 1 },
+                { dx: 0, dz: 1 }, { dx: -1, dz: 1 }, { dx: -1, dz: 0 }
+            ];
+            const changes = [];
+            spiralOffsets.forEach((off, step) => {
+                const c = setBlockAt(baseX + off.dx, baseY + step, baseZ + off.dz, blockId);
+                if (c) changes.push(c);
+            });
+            if (changes.length > 0) syncBatchBlockChanges(changes);
+            showNoteCraftToast('🌀 7th Chord! Conjured 6-step spiral staircase!', '#facc15', 2200);
+            return;
+        }
+
+        // 5. Major Triad -> 3-block horizontal beam
         if (quality.includes('major')) {
             const perpX = Math.round(Math.cos(lp.yaw));
             const perpZ = Math.round(-Math.sin(lp.yaw));
@@ -1063,6 +1885,7 @@ export function handleNoteCraftInput(event) {
             }
             showNoteCraftToast('🎶 Major Triad! Built 3-block horizontal beam!', '#4ade80');
         } else if (quality.includes('minor')) {
+            // 6. Minor Triad -> 3-block vertical pillar
             for (let i = 0; i < 3; i++) {
                 const c = setBlockAt(baseX, baseY + i, baseZ, blockId);
                 if (c) syncBlockChange(c);
@@ -1078,6 +1901,8 @@ function gameLoop(now, sessionToken) {
     ncState.lastFrameTime = now;
 
     updatePlayerPhysics(dt);
+    updateWalkOnMechanics(now);
+    updateTreasureHunt(now);
     updateExplosions(now, (change) => {
         if (change) syncBlockChange(change);
     });
@@ -1124,6 +1949,13 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     ncState.exportButtonRect = null;
     ncState.importButtonRect = null;
     ncState.restoreButtonRect = null;
+
+    parkourState.checkpoint = null;
+    parkourState.timerStartedAt = 0;
+    completedTreasureIds = new Set();
+    activeTreasureQuest = null;
+    treasureNoteProgress = 0;
+    skyPresetIndex = 0;
 
     ncState.isTeacher = Boolean(
         (bridge && (bridge.isTeacher || bridge.isHost || bridge.mode === 'host')) ||
@@ -1179,6 +2011,7 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
     initRender3D(wrapper);
     initHud(wrapper);
     initAvatarSprites(getThreeScene());
+    initTreasureHuntMarkers(getThreeScene());
     attachInputListeners(wrapper);
 
     showNoteCraftSplash(wrapper);
@@ -1193,9 +2026,9 @@ export async function startNoteCraft(bridge, worldId = 'school_campus_main') {
         lp.isFlying = true;
         lp.flightTimer = 3600;
         updateInventory();
-        showNoteCraftToast('👑 Teacher Creative Mode: [V] 10 Instant Buildings • [H] Shake Grenade • [M] Worlds', '#4ade80', 4200);
+        showNoteCraftToast('👑 Teacher Mode: [V] Buildings • [J] Teleport • [Y] Sky • [N] Labels • [F2] Photo', '#4ade80', 4400);
     } else {
-        showNoteCraftToast('L-Click Build • [V] 10 Instant Buildings • [H] Shake Grenade • Play Note to Warp♪', '#38bdf8', 4000);
+        showNoteCraftToast('[V] Buildings • [J] Teleport • [C]/[Shift+V] Copy/Stamp • [Y] Sky • [F2] Postcard', '#38bdf8', 4200);
     }
 
     ncState.lastFrameTime = performance.now();
@@ -1217,7 +2050,11 @@ export function stopNoteCraft(notifyBridge = true) {
     if (document.pointerLockElement) document.exitPointerLock?.();
     detachInputListeners();
     disconnectNoteCraftNetwork();
-    disposeAvatarSprites(getThreeScene());
+
+    const scene = getThreeScene();
+    disposeTreasureHuntMarkers(scene);
+    disposePresetLabels(scene);
+    disposeAvatarSprites(scene);
     disposeHud();
     disposeRender3D();
 
