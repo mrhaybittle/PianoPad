@@ -29,11 +29,11 @@ function getLocalStorageWorldKey(worldId) {
     return `notecraft_world_data_${worldId || 'school_campus_main'}`;
 }
 
-function saveWorldLocally(worldId, meta, blocks, owners, locks, noteWarps) {
+function saveWorldLocally(worldId, meta, blocks, owners, locks, noteWarps, customSprites) {
     try {
         localStorage.setItem(
             getLocalStorageWorldKey(worldId),
-            JSON.stringify({ meta, blocks, owners, locks, noteWarps, savedAt: Date.now() })
+            JSON.stringify({ meta, blocks, owners, locks, noteWarps, customSprites, savedAt: Date.now() })
         );
     } catch (e) {
         console.warn('Local world cache full:', e);
@@ -70,6 +70,49 @@ export function isCustomWorld(worldId = ncState.worldId) {
     return String(worldId || '').startsWith('custom_');
 }
 
+function mergeCustomSpritesFromRemote(remoteMap) {
+    if (!ncState.customSprites || typeof ncState.customSprites !== 'object') {
+        ncState.customSprites = {};
+    }
+    const incoming = (remoteMap && typeof remoteMap === 'object') ? remoteMap : {};
+
+    // Remove deleted sprites
+    for (const existingId of Object.keys(ncState.customSprites)) {
+        if (!Object.prototype.hasOwnProperty.call(incoming, existingId)) {
+            delete ncState.customSprites[existingId];
+        }
+    }
+
+    // Add new sprites while preserving smooth local roaming coordinates for already-active sprites
+    for (const [sid, data] of Object.entries(incoming)) {
+        if (!data || typeof data !== 'object') continue;
+        const curr = ncState.customSprites[sid];
+        if (!curr) {
+            ncState.customSprites[sid] = {
+                ...data,
+                x: Number(data.homeX ?? data.x ?? 12),
+                y: Number(data.y ?? 2),
+                z: Number(data.homeZ ?? data.z ?? 2),
+                targetX: Number(data.homeX ?? data.x ?? 12) + 3,
+                targetZ: Number(data.homeZ ?? data.z ?? 2) + 3,
+                yaw: Number(data.yaw || 0),
+                walkPhase: Number(data.walkPhase || 0),
+                pauseTimer: 0
+            };
+        } else {
+            // Update static appearance fields without snapping roaming position
+            curr.name = data.name || curr.name;
+            curr.archetype = data.archetype || curr.archetype;
+            curr.headStyle = data.headStyle || curr.headStyle;
+            curr.accessory = data.accessory || curr.accessory;
+            curr.primaryColor = data.primaryColor || curr.primaryColor;
+            curr.secondaryColor = data.secondaryColor || curr.secondaryColor;
+            curr.eyeColor = data.eyeColor || curr.eyeColor;
+            curr.facePixels = Array.isArray(data.facePixels) ? data.facePixels : curr.facePixels;
+        }
+    }
+}
+
 export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
     disconnectNoteCraftNetwork();
     ncState.worldId = worldId || 'school_campus_main';
@@ -87,6 +130,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
         ncState.world.owners = localCached.owners || {};
         ncState.world.locks = localCached.locks || {};
         ncState.world.noteWarps = localCached.noteWarps || {};
+        mergeCustomSpritesFromRemote(localCached.customSprites || {});
         ncState.world.dirty = true;
     } else {
         ncState.worldMeta = {
@@ -96,6 +140,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             ownerName: null,
             members: {}
         };
+        ncState.customSprites = {};
     }
 
     if (!window.firebaseDb || !window.firebaseRef) return;
@@ -129,7 +174,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
                 ncState.world.deltas = data;
                 ncState.world.dirty = true;
                 if (isCustomWorld(ncState.worldId)) {
-                    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
+                    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
                 }
             }
         });
@@ -164,7 +209,18 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             ncState.world.dirty = true;
         });
 
-        // 6. Register local builder presence
+        // 6. Custom Student-Built Roaming Characters & Animals
+        const customSpritesRef = window.firebaseRef(window.firebaseDb, `${basePath}/customSprites`);
+        const unsubCustomSprites = onValue(customSpritesRef, (snapshot) => {
+            if (!ncState.active) return;
+            const data = snapshot.val();
+            mergeCustomSpritesFromRemote(data || {});
+            if (isCustomWorld(ncState.worldId)) {
+                saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
+            }
+        });
+
+        // 7. Register local builder presence
         const myPlayerRef = window.firebaseRef(window.firebaseDb, `${basePath}/players/${localPlayerInfo.id}`);
         await set(myPlayerRef, {
             id: localPlayerInfo.id,
@@ -181,7 +237,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             window.firebaseOnDisconnect(myPlayerRef).remove();
         }
 
-        // 7. Listen for incoming grenade screen-shake hits on local player
+        // 8. Listen for incoming grenade screen-shake hits on local player
         const myGrenadeHitRef = window.firebaseRef(window.firebaseDb, `${basePath}/players/${localPlayerInfo.id}/incomingGrenadeHit`);
         const unsubGrenadeHit = onValue(myGrenadeHitRef, (snapshot) => {
             if (!ncState.active) return;
@@ -199,7 +255,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             showNoteCraftToast(`💥 HIT BY ${lp.shakeFromName.toUpperCase()}'S SHAKE GRENADE!`, '#ef4444', 2800);
         });
 
-        // 8. Listen to classmate/teammate avatars
+        // 9. Listen to classmate/teammate avatars
         const playersRef = window.firebaseRef(window.firebaseDb, `${basePath}/players`);
         const unsubPlayers = onValue(playersRef, (snapshot) => {
             if (!ncState.active) return;
@@ -214,7 +270,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             ncState.remotePlayers = filtered;
         });
 
-        // 9. Periodic position broadcast (8 Hz)
+        // 10. Periodic position broadcast (8 Hz)
         ncState.syncIntervalId = setInterval(() => {
             if (!ncState.active || !window.firebaseDb) return;
             const now = performance.now();
@@ -237,6 +293,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             unsubOwners();
             unsubLocks();
             unsubNoteWarps();
+            unsubCustomSprites();
             unsubGrenadeHit();
             unsubPlayers();
             if (window.firebaseDb && window.firebaseRef) {
@@ -245,6 +302,61 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
         };
     } catch (err) {
         console.warn('NoteCraft Firebase sync error:', err);
+    }
+}
+
+export async function syncCustomSpriteSpawn(spriteObj) {
+    if (!spriteObj || !spriteObj.id) return;
+    if (!ncState.customSprites) ncState.customSprites = {};
+    ncState.customSprites[spriteObj.id] = spriteObj;
+
+    if (isCustomWorld()) {
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
+    }
+
+    if (!window.firebaseDb || !window.firebaseRef) return;
+    try {
+        const { set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+        const basePath = getWorldBasePath(ncState.worldId);
+        // Save clean recipe payload without transient animation timers
+        const cleanPayload = {
+            id: spriteObj.id,
+            name: spriteObj.name,
+            archetype: spriteObj.archetype,
+            headStyle: spriteObj.headStyle,
+            accessory: spriteObj.accessory,
+            primaryColor: spriteObj.primaryColor,
+            secondaryColor: spriteObj.secondaryColor,
+            eyeColor: spriteObj.eyeColor,
+            facePixels: Array.isArray(spriteObj.facePixels) ? spriteObj.facePixels : [],
+            homeX: Number(spriteObj.homeX.toFixed(2)),
+            homeZ: Number(spriteObj.homeZ.toFixed(2)),
+            y: Number(spriteObj.y.toFixed(2)),
+            ownerId: spriteObj.ownerId,
+            ownerName: spriteObj.ownerName,
+            createdAt: Date.now()
+        };
+        await set(window.firebaseRef(window.firebaseDb, `${basePath}/customSprites/${spriteObj.id}`), cleanPayload);
+    } catch (err) {
+        console.warn('Custom sprite sync error:', err);
+    }
+}
+
+export async function removeCustomSprite(spriteId) {
+    if (!spriteId) return;
+    if (ncState.customSprites) delete ncState.customSprites[spriteId];
+
+    if (isCustomWorld()) {
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
+    }
+
+    if (!window.firebaseDb || !window.firebaseRef) return;
+    try {
+        const { set } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+        const basePath = getWorldBasePath(ncState.worldId);
+        await set(window.firebaseRef(window.firebaseDb, `${basePath}/customSprites/${spriteId}`), null);
+    } catch (err) {
+        console.warn('Custom sprite remove error:', err);
     }
 }
 
@@ -278,6 +390,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
     const clonedOwners = { ...(ncState.world.owners || {}) };
     const clonedLocks = { ...(ncState.world.locks || {}) };
     const clonedNoteWarps = { ...(ncState.world.noteWarps || {}) };
+    const clonedSprites = { ...(ncState.customSprites || {}) };
 
     const meta = {
         id: newWorldId,
@@ -304,7 +417,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
         updatedAt: Date.now()
     };
 
-    saveWorldLocally(newWorldId, meta, clonedBlocks, clonedOwners, clonedLocks, clonedNoteWarps);
+    saveWorldLocally(newWorldId, meta, clonedBlocks, clonedOwners, clonedLocks, clonedNoteWarps, clonedSprites);
     upsertLocalWorldIndex(localPlayerInfo.id, indexEntry);
 
     let firebaseSaved = false;
@@ -317,6 +430,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), clonedOwners);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), clonedLocks);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), clonedNoteWarps);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/customSprites`), clonedSprites);
 
             await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(localPlayerInfo.id)}/${newWorldId}`), indexEntry);
             if (localPlayerInfo.name) {
@@ -333,6 +447,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
     ncState.world.owners = clonedOwners;
     ncState.world.locks = clonedLocks;
     ncState.world.noteWarps = clonedNoteWarps;
+    ncState.customSprites = clonedSprites;
     ncState.world.undoStack = [];
     ncState.world.dirty = true;
 
@@ -354,7 +469,7 @@ export async function renameCurrentWorld(newName, localPlayerInfo) {
     if (ncState.worldId === 'school_campus_main') return { error: 'CANNOT_RENAME_MAIN' };
 
     if (ncState.worldMeta) ncState.worldMeta.name = cleanName;
-    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
+    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
 
     if (localPlayerInfo?.id) {
         upsertLocalWorldIndex(localPlayerInfo.id, {
@@ -413,7 +528,7 @@ export async function inviteTeammateToWorld(targetNameOrId, localPlayerInfo) {
 
     if (!ncState.worldMeta.members) ncState.worldMeta.members = {};
     ncState.worldMeta.members[memberKey] = memberObj;
-    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
+    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
 
     if (window.firebaseDb && window.firebaseRef) {
         try {
@@ -565,7 +680,7 @@ export async function syncBlockChange(change) {
     if (!change) return;
 
     if (isCustomWorld()) {
-        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
     }
 
     if (!window.firebaseDb || !window.firebaseRef) return;
@@ -592,7 +707,7 @@ export async function syncBatchBlockChanges(changes) {
     if (!Array.isArray(changes) || changes.length === 0) return;
 
     if (isCustomWorld()) {
-        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
     }
 
     if (!window.firebaseDb || !window.firebaseRef) return;
@@ -628,7 +743,7 @@ export async function syncLockUpdates(updatedLocks) {
     if (!Array.isArray(updatedLocks) || updatedLocks.length === 0) return;
 
     if (isCustomWorld()) {
-        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps, ncState.customSprites);
     }
 
     if (!window.firebaseDb || !window.firebaseRef) return;
@@ -667,6 +782,7 @@ export function exportWorldSnapshotJson(exportedBy = 'Builder') {
         const ownersCopy = { ...(ncState.world.owners || {}) };
         const locksCopy = { ...(ncState.world.locks || {}) };
         const noteWarpsCopy = { ...(ncState.world.noteWarps || {}) };
+        const customSpritesCopy = { ...(ncState.customSprites || {}) };
         const blockCount = Object.keys(blocksCopy).length;
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
@@ -683,7 +799,8 @@ export function exportWorldSnapshotJson(exportedBy = 'Builder') {
             blocks: blocksCopy,
             owners: ownersCopy,
             locks: locksCopy,
-            noteWarps: noteWarpsCopy
+            noteWarps: noteWarpsCopy,
+            customSprites: customSpritesCopy
         };
 
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -714,6 +831,7 @@ export async function importWorldSnapshotJson(rawJsonText) {
         const rawOwners = parsed.owners && typeof parsed.owners === 'object' ? parsed.owners : {};
         const rawLocks = parsed.locks && typeof parsed.locks === 'object' ? parsed.locks : {};
         const rawNoteWarps = parsed.noteWarps && typeof parsed.noteWarps === 'object' ? parsed.noteWarps : {};
+        const rawCustomSprites = parsed.customSprites && typeof parsed.customSprites === 'object' ? parsed.customSprites : {};
 
         const cleanBlocks = {};
         const coordPattern = /^-?\d+_-?\d+_-?\d+$/;
@@ -755,17 +873,19 @@ export async function importWorldSnapshotJson(rawJsonText) {
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), cleanOwners);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), cleanLocks);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), cleanNoteWarps);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/customSprites`), rawCustomSprites);
         }
 
         ncState.world.deltas = cleanBlocks;
         ncState.world.owners = cleanOwners;
         ncState.world.locks = cleanLocks;
         ncState.world.noteWarps = cleanNoteWarps;
+        mergeCustomSpritesFromRemote(rawCustomSprites);
         ncState.world.undoStack = [];
         ncState.world.dirty = true;
 
         if (isCustomWorld()) {
-            saveWorldLocally(ncState.worldId, ncState.worldMeta, cleanBlocks, cleanOwners, cleanLocks, cleanNoteWarps);
+            saveWorldLocally(ncState.worldId, ncState.worldMeta, cleanBlocks, cleanOwners, cleanLocks, cleanNoteWarps, ncState.customSprites);
         }
 
         return {
@@ -791,6 +911,7 @@ export async function saveWorldSnapshot(savedBy = 'Builder') {
         const ownersCopy = { ...(ncState.world.owners || {}) };
         const locksCopy = { ...(ncState.world.locks || {}) };
         const noteWarpsCopy = { ...(ncState.world.noteWarps || {}) };
+        const customSpritesCopy = { ...(ncState.customSprites || {}) };
 
         await set(newSnapRef, {
             savedAt: Date.now(),
@@ -799,7 +920,8 @@ export async function saveWorldSnapshot(savedBy = 'Builder') {
             blocks: blocksCopy,
             owners: ownersCopy,
             locks: locksCopy,
-            noteWarps: noteWarpsCopy
+            noteWarps: noteWarpsCopy,
+            customSprites: customSpritesCopy
         });
 
         return { ok: true, id: newSnapRef.key, blockCount: Object.keys(blocksCopy).length };
@@ -829,16 +951,19 @@ export async function restoreLatestWorldSnapshot() {
         const restoredOwners = latest.owners || {};
         const restoredLocks = latest.locks || {};
         const restoredNoteWarps = latest.noteWarps || {};
+        const restoredCustomSprites = latest.customSprites || {};
 
         await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), restoredBlocks);
         await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), restoredOwners);
         await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), restoredLocks);
         await set(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), restoredNoteWarps);
+        await set(window.firebaseRef(window.firebaseDb, `${basePath}/customSprites`), restoredCustomSprites);
 
         ncState.world.deltas = restoredBlocks;
         ncState.world.owners = restoredOwners;
         ncState.world.locks = restoredLocks;
         ncState.world.noteWarps = restoredNoteWarps;
+        mergeCustomSpritesFromRemote(restoredCustomSprites);
         ncState.world.dirty = true;
 
         return {
@@ -863,4 +988,5 @@ export function disconnectNoteCraftNetwork() {
         roomUnsubscribe = null;
     }
     ncState.remotePlayers = {};
+    ncState.customSprites = {};
 }
