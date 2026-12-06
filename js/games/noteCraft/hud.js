@@ -1,7 +1,7 @@
 // js/games/noteCraft/hud.js
-import { BLOCKS, BLOCK_COSTS } from './constants.js';
+import { BLOCKS, BLOCK_COSTS, BUILDING_PREFABS, GRENADE_CONFIG } from './constants.js';
 import { ncState } from './state.js';
-import { WORLD_HALF_X, WORLD_HALF_Z, getCurrentCampusZone, isBlockLocked, getBlockOwner } from './engine.js';
+import { WORLD_HALF_X, WORLD_HALF_Z, getCurrentCampusZone, isBlockLocked, getBlockOwner, getNoteWarpAt } from './engine.js';
 import { isTeacherBuilder, CREATURE_CHALLENGES, isCreatureChallengeCompleted } from './economy.js';
 import campusPreset from './campusPreset.js';
 
@@ -11,25 +11,26 @@ let mapImg = null;
 let mapImgLoaded = false;
 
 const BLOCK_META = {
-    [BLOCKS.DIRT]:         { label: 'Dirt',   swatch: '#7c4d2b', accent: '#5e381d', hotkey: '1' },
-    [BLOCKS.GRASS]:        { label: 'Grass',  swatch: '#22c55e', accent: '#7c4d2b', hotkey: '2' },
-    [BLOCKS.STONE]:        { label: 'Stone',  swatch: '#94a3b8', accent: '#475569', hotkey: '3' },
-    [BLOCKS.BRICK]:        { label: 'Brick',  swatch: '#b91c1c', accent: '#e2e8f0', hotkey: '4' },
-    [BLOCKS.WOOD]:         { label: 'Timber', swatch: '#d97706', accent: '#92400e', hotkey: '5' },
-    [BLOCKS.LEAVES]:       { label: 'Hedge',  swatch: '#15803d', accent: '#22c55e', hotkey: '6' },
-    [BLOCKS.GLASS]:        { label: 'Glass',  swatch: '#bae6fd', accent: '#ffffff', hotkey: '7' },
-    [BLOCKS.NOTE_BLOCK]:   { label: 'Note♪',  swatch: '#581c87', accent: '#facc15', hotkey: '8' },
-    [BLOCKS.PATH]:         { label: 'Path',   swatch: '#5e381d', accent: '#451a03', hotkey: '!' },
-    [BLOCKS.WATER]:        { label: 'Water',  swatch: '#3b82f6', accent: '#2563eb', hotkey: '@' },
-    [BLOCKS.TREE]:         { label: 'Tree',   swatch: '#22c55e', accent: '#14532d', hotkey: '$' },
-    [BLOCKS.ROCK]:         { label: 'Rock',   swatch: '#64748b', accent: '#334155', hotkey: '%' },
-    [BLOCKS.DRAGON]:       { label: 'Dragon', swatch: '#d97706', accent: '#92400e', hotkey: '^' },
-    [BLOCKS.TNT]:          { label: 'TNT',    swatch: '#ef4444', accent: '#fef08a', hotkey: '9' },
-    [BLOCKS.JUMP_PAD]:     { label: 'Jump',   swatch: '#22c55e', accent: '#fef08a', hotkey: '0' },
-    [BLOCKS.BOUNCE_BLOCK]: { label: 'Bounce', swatch: '#a855f7', accent: '#f0abfc', hotkey: '-' },
-    [BLOCKS.SPEED_STRIP]:  { label: 'Boost',  swatch: '#0ea5e9', accent: '#e0f2fe', hotkey: '=' },
-    [BLOCKS.SLIDE_BLOCK]:  { label: 'Slide',  swatch: '#bae6fd', accent: '#ffffff', hotkey: '[' },
-    [BLOCKS.FIRE]:         { label: 'Fire',   swatch: '#ea580c', accent: '#facc15', hotkey: ']' }
+    [BLOCKS.DIRT]:         { label: 'Dirt',    swatch: '#7c4d2b', accent: '#5e381d', hotkey: '1' },
+    [BLOCKS.GRASS]:        { label: 'Grass',   swatch: '#22c55e', accent: '#7c4d2b', hotkey: '2' },
+    [BLOCKS.STONE]:        { label: 'Stone',   swatch: '#94a3b8', accent: '#475569', hotkey: '3' },
+    [BLOCKS.BRICK]:        { label: 'Brick',   swatch: '#b91c1c', accent: '#e2e8f0', hotkey: '4' },
+    [BLOCKS.WOOD]:         { label: 'Timber',  swatch: '#d97706', accent: '#92400e', hotkey: '5' },
+    [BLOCKS.LEAVES]:       { label: 'Hedge',   swatch: '#15803d', accent: '#22c55e', hotkey: '6' },
+    [BLOCKS.GLASS]:        { label: 'Glass',   swatch: '#bae6fd', accent: '#ffffff', hotkey: '7' },
+    [BLOCKS.NOTE_BLOCK]:   { label: 'Warp♪',   swatch: '#581c87', accent: '#facc15', hotkey: '8' },
+    [BLOCKS.PATH]:         { label: 'Path',    swatch: '#5e381d', accent: '#451a03', hotkey: '!' },
+    [BLOCKS.WATER]:        { label: 'Water',   swatch: '#0284c7', accent: '#38bdf8', hotkey: '@' },
+    [BLOCKS.TREE]:         { label: 'Tree',    swatch: '#22c55e', accent: '#14532d', hotkey: '$' },
+    [BLOCKS.ROCK]:         { label: 'Rock',    swatch: '#64748b', accent: '#334155', hotkey: '%' },
+    [BLOCKS.DRAGON]:       { label: 'Dragon',  swatch: '#d97706', accent: '#92400e', hotkey: '^' },
+    [BLOCKS.TNT]:          { label: 'TNT',     swatch: '#ef4444', accent: '#fef08a', hotkey: '9' },
+    [BLOCKS.JUMP_PAD]:     { label: 'Jump',    swatch: '#22c55e', accent: '#fef08a', hotkey: '0' },
+    [BLOCKS.BOUNCE_BLOCK]: { label: 'Bounce',  swatch: '#a855f7', accent: '#f0abfc', hotkey: '-' },
+    [BLOCKS.SPEED_STRIP]:  { label: 'Boost',   swatch: '#0ea5e9', accent: '#e0f2fe', hotkey: '=' },
+    [BLOCKS.SLIDE_BLOCK]:  { label: 'Slide',   swatch: '#bae6fd', accent: '#ffffff', hotkey: '[' },
+    [BLOCKS.FIRE]:         { label: 'Fire',    swatch: '#ea580c', accent: '#facc15', hotkey: ']' },
+    [BLOCKS.GRENADE]:      { label: 'Grenade', swatch: '#15803d', accent: '#ef4444', hotkey: '\\' }
 };
 
 export function initHud(containerEl) {
@@ -79,8 +80,8 @@ function getCurrentBuildingOrZone(x, z) {
 }
 
 function drawActionButtons(ctx, W, teacher) {
-    const btnW = 112;
-    const btnH = 29;
+    const btnW = 122;
+    const btnH = 27;
     const bx = W - btnW - 12;
 
     // 1. Quit Button
@@ -98,10 +99,26 @@ function drawActionButtons(ctx, W, teacher) {
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 18);
+    ctx.fillText('🚪 QUIT [X]', bx + btnW / 2, quitY + 17);
 
-    // 2. Worlds & Teams Manager Button
-    const worldsY = quitY + btnH + 5;
+    // 2. Instant Buildings Prefab Selector Button
+    const bldY = quitY + btnH + 4;
+    ncState.buildingsButtonRect = { x: bx, y: bldY, w: btnW, h: btnH };
+
+    ctx.fillStyle = 'rgba(30, 58, 138, 0.94)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, bldY, btnW, btnH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 10px sans-serif';
+    ctx.fillText('🏛️ BUILDINGS [V]', bx + btnW / 2, bldY + 17);
+
+    // 3. Worlds & Teams Manager Button
+    const worldsY = bldY + btnH + 4;
     ncState.worldsButtonRect = { x: bx, y: worldsY, w: btnW, h: btnH };
 
     ctx.fillStyle = 'rgba(88, 28, 135, 0.94)';
@@ -114,10 +131,10 @@ function drawActionButtons(ctx, W, teacher) {
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 10px sans-serif';
-    ctx.fillText('👥 WORLDS [M]', bx + btnW / 2, worldsY + 18);
+    ctx.fillText('👥 WORLDS [M]', bx + btnW / 2, worldsY + 17);
 
-    // 3. Download / Export World JSON Button
-    const exportY = worldsY + btnH + 5;
+    // 4. Download / Export World JSON Button
+    const exportY = worldsY + btnH + 4;
     ncState.exportButtonRect = { x: bx, y: exportY, w: btnW, h: btnH };
 
     ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
@@ -130,10 +147,10 @@ function drawActionButtons(ctx, W, teacher) {
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 10px sans-serif';
-    ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 18);
+    ctx.fillText('⬇️ EXPORT [P]', bx + btnW / 2, exportY + 17);
 
-    // 4. Import JSON Button
-    const importY = exportY + btnH + 5;
+    // 5. Import JSON Button
+    const importY = exportY + btnH + 4;
     ncState.importButtonRect = { x: bx, y: importY, w: btnW, h: btnH };
 
     ctx.fillStyle = 'rgba(120, 53, 15, 0.94)';
@@ -146,14 +163,14 @@ function drawActionButtons(ctx, W, teacher) {
 
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 10px sans-serif';
-    ctx.fillText('⬆️ IMPORT [I]', bx + btnW / 2, importY + 18);
+    ctx.fillText('⬆️ IMPORT [I]', bx + btnW / 2, importY + 17);
 
-    // 5. Teacher Snapshot Restore Button
+    // 6. Teacher Snapshot Restore Button
     if (teacher) {
-        const restoreY = importY + btnH + 5;
+        const restoreY = importY + btnH + 4;
         ncState.restoreButtonRect = { x: bx, y: restoreY, w: btnW, h: btnH };
 
-        ctx.fillStyle = 'rgba(30, 58, 138, 0.94)';
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.94)';
         ctx.strokeStyle = '#60a5fa';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -163,7 +180,7 @@ function drawActionButtons(ctx, W, teacher) {
 
         ctx.fillStyle = '#ffffff';
         ctx.font = '900 9.5px sans-serif';
-        ctx.fillText('⏪ RESTORE [O]', bx + btnW / 2, restoreY + 18);
+        ctx.fillText('⏪ RESTORE [O]', bx + btnW / 2, restoreY + 17);
     } else {
         ncState.restoreButtonRect = null;
     }
@@ -211,13 +228,15 @@ function drawSatelliteMinimap(ctx, H) {
         }
     }
 
-    const cicX = ((4 + WORLD_HALF_X) / spanX) * mapW;
-    const cicY = ((12 + WORLD_HALF_Z) / spanZ) * mapH;
-    const cicW = (40 / spanX) * mapW;
-    const cicH = (28 / spanZ) * mapH;
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.strokeRect(cicX, cicY, cicW, cicH);
+    // River Crocodile dots on minimap
+    for (const croc of (ncState.crocodiles || [])) {
+        const cx = ((croc.x + WORLD_HALF_X) / spanX) * mapW;
+        const cz = ((croc.z + WORLD_HALF_Z) / spanZ) * mapH;
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(cx, cz, 2.4 / zoom, 0, Math.PI * 2);
+        ctx.fill();
+    }
 
     for (const opp of Object.values(ncState.remotePlayers)) {
         const ox = (((opp.x || 0) + WORLD_HALF_X) / spanX) * mapW;
@@ -259,12 +278,12 @@ function drawSatelliteMinimap(ctx, H) {
     ctx.fillText(`GPS [${zoom.toFixed(1)}x] Numpad -/+`, mx + mapW / 2, my + mapH - 5);
 }
 
-function drawBuildModeToggleSwitch(ctx, W, H) {
+function drawBuildModeToggleSwitch(ctx, W, H, now) {
+    const lp = ncState.localPlayer;
     const isFlat = Boolean(ncState.flatMode);
     const brushMode = String(ncState.brushMode || 'single').toUpperCase();
-    const anchorStr = ncState.brushAnchor
-        ? ` • Anchor (${ncState.brushAnchor.x},${ncState.brushAnchor.y},${ncState.brushAnchor.z})`
-        : '';
+    const selectedBlockId = lp.inventory[lp.selectedSlot];
+    const prefab = BUILDING_PREFABS[ncState.selectedBuildingIndex || 0] || BUILDING_PREFABS[0];
 
     const swW = 248;
     const swH = 34;
@@ -294,13 +313,26 @@ function drawBuildModeToggleSwitch(ctx, W, H) {
     ctx.fillStyle = isFlat ? '#ffffff' : '#94a3b8';
     ctx.fillText('🟫 FLAT FLOOR', sx + halfW + 4 + halfW / 2, sy + 20);
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    // Context ribbon directly above the switch
+    let ribbonText = `[T] Flat/Block • [B] Brush: ${brushMode} • [V] Buildings: ${prefab.icon} ${prefab.name} • [H] Grenade`;
+    if (selectedBlockId === BLOCKS.NOTE_BLOCK) {
+        ribbonText = `🎵 WARP BLOCK READY: Will bind to "${lp.lastPlayedNote || 'C4'}" (Play any note on piano to change!)`;
+    } else if (selectedBlockId === BLOCKS.GRENADE) {
+        const cdLeft = Math.max(0, ((lp.lastGrenadeThrowAt || 0) + GRENADE_CONFIG.COOLDOWN_MS - now) / 1000);
+        ribbonText = cdLeft > 0
+            ? `💣 SHAKE GRENADE RELOADING (${cdLeft.toFixed(1)}s)...`
+            : `💣 SHAKE GRENADE READY: Left-Click or [H] to throw (3s fuse • Shakes players • Safe on buildings)`;
+    } else if (ncState.brushAnchor) {
+        ribbonText = `📍 Anchor (${ncState.brushAnchor.x},${ncState.brushAnchor.y},${ncState.brushAnchor.z}) — Click end point!`;
+    }
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
     ctx.beginPath();
-    ctx.roundRect(W / 2 - 225, sy - 19, 450, 16, 6);
+    ctx.roundRect(W / 2 - 275, sy - 19, 550, 16, 6);
     ctx.fill();
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = selectedBlockId === BLOCKS.NOTE_BLOCK ? '#facc15' : '#e2e8f0';
     ctx.font = 'bold 9px sans-serif';
-    ctx.fillText(`[T] Flat/Block • [B] Brush: ${brushMode}${anchorStr} • [G] Grapple • [M] Worlds/Teams`, W / 2, sy - 8);
+    ctx.fillText(ribbonText, W / 2, sy - 8);
 }
 
 export function renderHudFrame(now) {
@@ -313,24 +345,38 @@ export function renderHudFrame(now) {
 
     ctx.clearRect(0, 0, W, H);
 
+    // Red shockwave border when hit by a classmate's Shake Grenade
+    if (lp.shakeUntil && now < lp.shakeUntil) {
+        const alpha = Math.min(0.65, ((lp.shakeUntil - now) / GRENADE_CONFIG.SHAKE_DURATION_MS) * 0.75);
+        ctx.strokeStyle = `rgba(239, 68, 68, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = 14;
+        ctx.strokeRect(7, 7, W - 14, H - 14);
+    }
+
     const cx = W / 2; const cy = H / 2;
     const target = ncState.targetBlock;
     const hasTarget = Boolean(target && target.hit && target.y > 1);
     const targetLocked = hasTarget && isBlockLocked(target.x, target.y, target.z);
     const targetOwner = hasTarget ? getBlockOwner(target.x, target.y, target.z) : null;
+    const targetWarp = (target && target.hit) ? getNoteWarpAt(target.x, target.y, target.z) : null;
     const otherOwner = targetOwner && targetOwner.ownerId && targetOwner.ownerId !== lp.id;
     const grappleActive = Boolean(ncState.grapple && ncState.grapple.active);
 
     ctx.strokeStyle = (targetLocked || otherOwner)
         ? '#f87171'
-        : (grappleActive ? '#38bdf8' : (hasTarget ? '#facc15' : 'rgba(255, 255, 255, 0.85)'));
+        : (targetWarp ? '#c084fc' : (grappleActive ? '#38bdf8' : (hasTarget ? '#facc15' : 'rgba(255, 255, 255, 0.85)')));
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(cx - 9, cy); ctx.lineTo(cx + 9, cy);
     ctx.moveTo(cx, cy - 9); ctx.lineTo(cx, cy + 9);
     ctx.stroke();
 
-    if (targetLocked) {
+    if (targetWarp) {
+        ctx.fillStyle = '#e879f9';
+        ctx.font = '900 10.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`🎵 NOTE WARP [${targetWarp.note}] — Play ${targetWarp.note} to warp here!`, cx, cy + 20);
+    } else if (targetLocked) {
         ctx.fillStyle = '#f87171';
         ctx.font = '900 10px sans-serif';
         ctx.textAlign = 'center';
@@ -350,28 +396,29 @@ export function renderHudFrame(now) {
     const builderCount = Object.keys(ncState.remotePlayers).length + 1;
     const zone = getCurrentBuildingOrZone(lp.x, lp.z);
     const worldName = ncState.worldMeta?.name || 'Edmund Rice College Campus';
-    const memberCount = Object.keys(ncState.worldMeta?.members || {}).length;
+    const crocCount = (ncState.crocodiles || []).length;
+    const wildlifeCount = (ncState.npcs || []).length + (ncState.animals || []).length;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.strokeStyle = teacher ? '#4ade80' : '#facc15';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(12, 10, 385, 66, 8);
+    ctx.roundRect(12, 10, 415, 66, 8);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = teacher ? '#4ade80' : '#facc15';
-    ctx.font = '900 13px sans-serif';
+    ctx.font = '900 12.5px sans-serif';
     ctx.textAlign = 'left';
-    if (teacher) ctx.fillText(`👑 TEACHER CREATIVE • ∞ NoteCoins • All Blocks`, 22, 29);
-    else ctx.fillText(`🎵 ${lp.noteCoins} NoteCoins  |  🎼 ${lp.masteredSongs.length} Songs`, 22, 29);
+    if (teacher) ctx.fillText(`👑 TEACHER CREATIVE • ∞ NoteCoins • Last Note: ${lp.lastPlayedNote || 'C4'}`, 22, 29);
+    else ctx.fillText(`🎵 ${lp.noteCoins} NoteCoins | 🎼 ${lp.masteredSongs.length} Songs | Last Note: ${lp.lastPlayedNote || 'C4'}`, 22, 29);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = 'bold 11px sans-serif';
     const flyText = lp.isFlying ? ` • 🪽 FLY (${Math.ceil(lp.flightTimer)}s)` : '';
     const boostText = lp.speedBoostTimer > 0 ? ` • ⚡ BOOST (${lp.speedBoostTimer.toFixed(1)}s)` : '';
-    const teamTag = memberCount > 0 ? ` • 👥 Team: ${memberCount}` : '';
-    ctx.fillText(`🌍 ${worldName} (${builderCount} online${teamTag})${flyText}${boostText}`, 22, 47);
+    const crocTag = crocCount > 0 ? ` • 🐊 ${crocCount} Crocs` : '';
+    ctx.fillText(`🌍 ${worldName} (${builderCount} online • 🐾 ${wildlifeCount}${crocTag})${flyText}${boostText}`, 22, 47);
 
     ctx.fillStyle = zone.color;
     ctx.font = '900 11px sans-serif';
@@ -381,26 +428,26 @@ export function renderHudFrame(now) {
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(W - 442, 10, 430, 62, 8);
+    ctx.roundRect(W - 455, 10, 443, 62, 8);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = '900 11px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText('WASD: Move • Space: Jump • L-Click/E: Build • R-Click/Q: Break Own', W - 22, 28);
+    ctx.fillText('WASD: Move • L-Click/E: Build • R-Click/Q: Break Own • [H] Throw Grenade', W - 22, 28);
 
     const undoCount = Array.isArray(ncState.world.undoStack) ? ncState.world.undoStack.length : 0;
     ctx.fillStyle = undoCount > 0 ? '#facc15' : '#94a3b8';
-    ctx.font = '900 11.5px sans-serif';
-    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 👥 [M] Worlds/Teams • 🔒 [L] Lock • ⬇️ [P] Export`, W - 22, 46);
+    ctx.font = '900 11px sans-serif';
+    ctx.fillText(`↩️ [Z] Undo (${undoCount}) • 🏛️ [V] 10 Buildings • 👥 [M] Worlds • 🔒 [L] Lock`, W - 22, 46);
 
     const dragonChallenge = CREATURE_CHALLENGES[BLOCKS.DRAGON];
     const dragonReady = isCreatureChallengeCompleted(BLOCKS.DRAGON) || teacher;
     ctx.fillStyle = dragonReady ? '#4ade80' : '#facc15';
     ctx.font = 'bold 10px sans-serif';
     const challengeStatus = dragonReady
-        ? '🐉 Dragon Unlocked! (Shift+6)'
+        ? '🐉 Dragon Unlocked! (Shift+6) • Play any note to warp to tuned Note Blocks♪'
         : `🐉 Challenge: 1st 8 notes of ${dragonChallenge.songTitle}`;
     ctx.fillText(challengeStatus, W - 22, 62);
 
@@ -412,23 +459,23 @@ export function renderHudFrame(now) {
         ctx.strokeStyle = msg.color;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.roundRect(W / 2 - 245, 78, 490, 32, 8);
+        ctx.roundRect(W / 2 - 260, 78, 520, 32, 8);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = msg.color;
-        ctx.font = '900 12px sans-serif';
+        ctx.font = '900 11.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(msg.text, W / 2, 98);
     }
 
     drawSatelliteMinimap(ctx, H);
-    drawBuildModeToggleSwitch(ctx, W, H);
+    drawBuildModeToggleSwitch(ctx, W, H, now);
 
-    // Hotbar slots
-    const slots = lp.inventory.length || 19;
+    // Hotbar slots (20 slots including Grenade)
+    const slots = lp.inventory.length || 20;
     const gap = 3;
-    const maxAvailW = Math.max(520, W - 310);
-    const slotW = Math.min(44, Math.max(30, Math.floor((maxAvailW - (slots * gap) - 48) / slots)));
+    const maxAvailW = Math.max(540, W - 310);
+    const slotW = Math.min(42, Math.max(28, Math.floor((maxAvailW - (slots * gap) - 48) / slots)));
     const slotH = 50;
     const totalW = slots * slotW + (slots - 1) * gap;
     const startX = (W - totalW - 48) / 2;
@@ -453,11 +500,11 @@ export function renderHudFrame(now) {
             const challengeLocked = CREATURE_CHALLENGES[blockId] && !isCreatureChallengeCompleted(blockId) && !teacher;
 
             ctx.fillStyle = '#94a3b8';
-            ctx.font = 'bold 8.5px sans-serif';
+            ctx.font = 'bold 8px sans-serif';
             ctx.textAlign = 'left';
             ctx.fillText(meta.hotkey, sx + 3, startY + 10);
 
-            const swatchW = Math.min(16, slotW - 14);
+            const swatchW = Math.min(15, slotW - 12);
             ctx.fillStyle = meta.swatch;
             ctx.strokeStyle = meta.accent;
             ctx.lineWidth = 1.2;
@@ -465,7 +512,7 @@ export function renderHudFrame(now) {
             ctx.strokeRect(sx + (slotW - swatchW) / 2, startY + 12, swatchW, 15);
 
             ctx.fillStyle = challengeLocked ? '#fca5a5' : '#ffffff';
-            ctx.font = 'bold 8px sans-serif';
+            ctx.font = 'bold 7.5px sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText(meta.label, sx + slotW / 2, startY + 37);
 
@@ -503,6 +550,7 @@ export function renderHudFrame(now) {
 export function disposeHud() {
     ncState.quitButtonRect = null;
     ncState.worldsButtonRect = null;
+    ncState.buildingsButtonRect = null;
     ncState.exportButtonRect = null;
     ncState.importButtonRect = null;
     ncState.restoreButtonRect = null;
