@@ -1,6 +1,6 @@
 // js/games/noteCraft/render3d.js
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { BLOCKS, PLAYER_EYE_HEIGHT } from './constants.js';
+import { BLOCKS, PLAYER_EYE_HEIGHT, GRENADE_CONFIG } from './constants.js';
 import { ncState } from './state.js';
 import { WORLD_HALF_X, WORLD_HALF_Z, getBaseTerrainBlock, isBlockSolid } from './engine.js';
 import campusPreset from './campusPreset.js';
@@ -19,10 +19,17 @@ let fireAnimCtx = null;
 let fireAnimTexture = null;
 let lastFireFrameAt = 0;
 
+let waterAnimCanvas = null;
+let waterAnimCtx = null;
+let waterAnimTexture = null;
+let lastWaterFrameAt = 0;
+
 const sharedGeo = new THREE.BoxGeometry(1, 1, 1);
 const fuseGeo = new THREE.BoxGeometry(1.06, 1.06, 1.06);
+const grenadeGeo = new THREE.SphereGeometry(0.24, 12, 12);
 const materialCache = new Map();
 const fuseMeshMap = new Map();
+const grenadeMeshMap = new Map();
 
 function createAnimatedFireTexture() {
     fireAnimCanvas = document.createElement('canvas');
@@ -64,6 +71,40 @@ function updateAnimatedFireTexture(now) {
     fireAnimTexture.needsUpdate = true;
 }
 
+function createAnimatedWaterTexture() {
+    waterAnimCanvas = document.createElement('canvas');
+    waterAnimCanvas.width = 32;
+    waterAnimCanvas.height = 32;
+    waterAnimCtx = waterAnimCanvas.getContext('2d');
+    updateAnimatedWaterTexture(performance.now());
+
+    waterAnimTexture = new THREE.CanvasTexture(waterAnimCanvas);
+    waterAnimTexture.magFilter = THREE.NearestFilter;
+    waterAnimTexture.minFilter = THREE.NearestFilter;
+    waterAnimTexture.colorSpace = THREE.SRGBColorSpace;
+    return waterAnimTexture;
+}
+
+function updateAnimatedWaterTexture(now) {
+    if (!waterAnimCtx || !waterAnimTexture) return;
+    if (now - lastWaterFrameAt < 110) return;
+    lastWaterFrameAt = now;
+
+    const ctx = waterAnimCtx;
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 0, 32, 32);
+
+    const t = Math.floor(now / 110);
+    for (let y = 0; y < 32; y += 4) {
+        const shift = Math.round(Math.sin((y + t) * 0.5) * 4);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect((shift + 32) % 32, y, 12, 2);
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillRect((shift + 16) % 32, y + 1, 6, 1);
+    }
+    waterAnimTexture.needsUpdate = true;
+}
+
 function createProceduralBlockTexture(type) {
     const canvas = document.createElement('canvas');
     canvas.width = 64;
@@ -84,6 +125,14 @@ function createProceduralBlockTexture(type) {
         for (let i = 0; i < 36; i++) {
             ctx.fillRect((i * 23) % 60, (i * 17) % 60, 5, 5);
         }
+    } else if (type === 'path') {
+        ctx.fillStyle = '#a8a29e';
+        ctx.fillRect(0, 0, 64, 64);
+        ctx.fillStyle = '#78716c';
+        ctx.fillRect(4, 4, 24, 24);
+        ctx.fillRect(34, 6, 24, 22);
+        ctx.fillRect(6, 34, 22, 24);
+        ctx.fillRect(32, 34, 26, 24);
     } else if (type === 'stone') {
         ctx.fillStyle = '#94a3b8';
         ctx.fillRect(0, 0, 64, 64);
@@ -179,6 +228,12 @@ function getBlockMaterial(blockId) {
             alphaTest: 0.1,
             side: THREE.DoubleSide
         });
+    } else if (blockId === BLOCKS.WATER) {
+        mat = new THREE.MeshLambertMaterial({
+            map: createAnimatedWaterTexture(),
+            transparent: true,
+            opacity: 0.78
+        });
     } else if (blockId === BLOCKS.GLASS) {
         mat = new THREE.MeshLambertMaterial({
             color: 0xbae6fd,
@@ -192,6 +247,7 @@ function getBlockMaterial(blockId) {
     } else {
         const keyMap = {
             [BLOCKS.DIRT]: 'dirt',
+            [BLOCKS.PATH]: 'path',
             [BLOCKS.STONE]: 'stone',
             [BLOCKS.BRICK]: 'brick',
             [BLOCKS.WOOD]: 'wood',
@@ -217,6 +273,14 @@ function clearFuseMeshes() {
         entry.mat.dispose();
     }
     fuseMeshMap.clear();
+}
+
+function clearGrenadeMeshes() {
+    for (const entry of grenadeMeshMap.values()) {
+        if (scene) scene.remove(entry.mesh);
+        entry.mat.dispose();
+    }
+    grenadeMeshMap.clear();
 }
 
 function updateFuseAnimations(now = performance.now()) {
@@ -251,6 +315,42 @@ function updateFuseAnimations(now = performance.now()) {
         const scale = 1.0 + wave * (0.08 + progress * 0.14);
         entry.mesh.scale.set(scale, scale, scale);
         entry.mat.color.setHex(wave > 0.55 ? 0xfef08a : 0xef4444);
+    }
+}
+
+function updateGrenadeVisuals(now = performance.now()) {
+    if (!scene) return;
+    const grenades = Array.isArray(ncState.activeGrenades) ? ncState.activeGrenades : [];
+    const activeIds = new Set(grenades.map(g => g.id));
+
+    for (const [id, entry] of grenadeMeshMap.entries()) {
+        if (!activeIds.has(id)) {
+            scene.remove(entry.mesh);
+            entry.mat.dispose();
+            grenadeMeshMap.delete(id);
+        }
+    }
+
+    for (const g of grenades) {
+        let entry = grenadeMeshMap.get(g.id);
+        if (!entry) {
+            const mat = new THREE.MeshLambertMaterial({ color: 0x15803d, emissive: 0x7f1d1d });
+            const mesh = new THREE.Mesh(grenadeGeo, mat);
+            scene.add(mesh);
+            entry = { mesh, mat };
+            grenadeMeshMap.set(g.id, entry);
+        }
+
+        entry.mesh.position.set(g.x, g.y, g.z);
+        entry.mesh.rotation.x += 0.18;
+        entry.mesh.rotation.z += 0.14;
+
+        const duration = Math.max(1, (g.explodeAt || (g.thrownAt + GRENADE_CONFIG.FUSE_MS)) - (g.thrownAt || now));
+        const progress = Math.min(1, Math.max(0, (now - (g.thrownAt || now)) / duration));
+        const blink = 0.5 + 0.5 * Math.sin(now * (0.015 + progress * 0.06));
+        entry.mat.emissive.setHex(blink > 0.55 ? 0xef4444 : 0x14532d);
+        const pulse = 1.0 + blink * 0.22;
+        entry.mesh.scale.set(pulse, pulse, pulse);
     }
 }
 
@@ -324,9 +424,9 @@ export function initRender3D(containerEl) {
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.Fog(0x7dd3fc, 45, 115);
+    scene.fog = new THREE.Fog(0x7dd3fc, 45, 125);
 
-    camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 160);
+    camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 175);
     camera.rotation.order = 'YXZ';
 
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.15);
@@ -348,11 +448,20 @@ export function initRender3D(containerEl) {
     ncState.world.dirty = true;
 }
 
+function shouldRenderVoxel(blockId) {
+    return isBlockSolid(blockId) || blockId === BLOCKS.FIRE || blockId === BLOCKS.WATER;
+}
+
 export function rebuildWorldMeshes() {
     if (!voxelGroup) return;
 
     while (voxelGroup.children.length > 0) {
-        voxelGroup.remove(voxelGroup.children[0]);
+        const child = voxelGroup.children[0];
+        voxelGroup.remove(child);
+        if (child.isSprite) {
+            child.material?.map?.dispose();
+            child.material?.dispose();
+        }
     }
 
     const buckets = new Map();
@@ -365,7 +474,7 @@ export function rebuildWorldMeshes() {
                 ? ncState.world.deltas[key]
                 : getBaseTerrainBlock(x, 1, z);
 
-            if (isBlockSolid(blockId) || blockId === BLOCKS.FIRE) {
+            if (shouldRenderVoxel(blockId)) {
                 if (!buckets.has(blockId)) buckets.set(blockId, []);
                 buckets.get(blockId).push({ x, y: 1, z });
             }
@@ -377,7 +486,7 @@ export function rebuildWorldMeshes() {
         const [px, py, pz] = key.split('_').map(Number);
         if (py <= 1) continue;
         if (Object.prototype.hasOwnProperty.call(ncState.world.deltas, key)) continue;
-        if (isBlockSolid(presetBlockId) || presetBlockId === BLOCKS.FIRE) {
+        if (shouldRenderVoxel(presetBlockId)) {
             if (!buckets.has(presetBlockId)) buckets.set(presetBlockId, []);
             buckets.get(presetBlockId).push({ x: px, y: py, z: pz });
         }
@@ -385,7 +494,7 @@ export function rebuildWorldMeshes() {
 
     // All student-placed blocks (y >= 2)
     for (const [key, blockId] of Object.entries(ncState.world.deltas)) {
-        if (!isBlockSolid(blockId) && blockId !== BLOCKS.FIRE) continue;
+        if (!shouldRenderVoxel(blockId)) continue;
         const [sx, sy, sz] = key.split('_').map(Number);
         if (sy === 1) continue;
         if (!buckets.has(blockId)) buckets.set(blockId, []);
@@ -405,6 +514,38 @@ export function rebuildWorldMeshes() {
         voxelGroup.add(instMesh);
     }
 
+    // Floating pitch badges above every tuned Note Warp Block
+    const noteWarps = ncState.world.noteWarps || {};
+    for (const [key, warpInfo] of Object.entries(noteWarps)) {
+        if (!warpInfo || !warpInfo.note) continue;
+        const [wx, wy, wz] = key.split('_').map(Number);
+        const canvas = document.createElement('canvas');
+        canvas.width = 160;
+        canvas.height = 56;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'rgba(88, 28, 135, 0.92)';
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(6, 6, 148, 44, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`♪ ${warpInfo.note}`, 80, 29);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+        sprite.position.set(wx + 0.5, wy + 1.55, wz + 0.5);
+        sprite.scale.set(1.6, 0.56, 1);
+        voxelGroup.add(sprite);
+    }
+
+    // Campus building labels
     for (const anchor of campusPreset.getCampusLabelAnchors()) {
         const canvas = document.createElement('canvas');
         canvas.width = 256;
@@ -437,13 +578,33 @@ export function render3DFrame(now = performance.now()) {
     }
 
     updateAnimatedFireTexture(now);
+    updateAnimatedWaterTexture(now);
     updateFuseAnimations(now);
+    updateGrenadeVisuals(now);
     updateGrappleLineVisual();
 
     const lp = ncState.localPlayer;
-    camera.position.set(lp.x, lp.y + PLAYER_EYE_HEIGHT, lp.z);
-    camera.rotation.y = lp.yaw;
-    camera.rotation.x = lp.pitch;
+    let shakeOffsetX = 0;
+    let shakeOffsetY = 0;
+    let shakePitch = 0;
+    let shakeYaw = 0;
+    let shakeRoll = 0;
+
+    // Violent camera shake when hit by another player's 3-second Shake Grenade
+    if (lp.shakeUntil && now < lp.shakeUntil) {
+        const remainingRatio = Math.max(0, (lp.shakeUntil - now) / GRENADE_CONFIG.SHAKE_DURATION_MS);
+        const mag = (lp.shakeIntensity || 1.0) * remainingRatio;
+        shakeOffsetX = (Math.random() - 0.5) * 0.55 * mag;
+        shakeOffsetY = (Math.random() - 0.5) * 0.45 * mag;
+        shakePitch = (Math.random() - 0.5) * 0.16 * mag;
+        shakeYaw = (Math.random() - 0.5) * 0.16 * mag;
+        shakeRoll = (Math.random() - 0.5) * 0.22 * mag;
+    }
+
+    camera.position.set(lp.x + shakeOffsetX, lp.y + PLAYER_EYE_HEIGHT + shakeOffsetY, lp.z);
+    camera.rotation.y = lp.yaw + shakeYaw;
+    camera.rotation.x = lp.pitch + shakePitch;
+    camera.rotation.z = shakeRoll;
 
     const target = ncState.targetBlock;
     if (target && target.hit && highlightMesh) {
@@ -471,6 +632,7 @@ export function getThreeScene() {
 
 export function disposeRender3D() {
     clearFuseMeshes();
+    clearGrenadeMeshes();
     if (grappleLineMesh) {
         if (scene) scene.remove(grappleLineMesh);
         grappleLineMesh.geometry?.dispose();
