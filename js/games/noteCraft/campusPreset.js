@@ -3,8 +3,8 @@ import { BLOCKS } from './constants.js';
 
 export const CAMPUS_META = {
     name: 'Edmund Rice College',
-    worldHalfX: 128,
-    worldHalfZ: 96,
+    worldHalfX: 256,
+    worldHalfZ: 192,
     spawnPoint: { x: 4, y: 3, z: 4 }
 };
 
