@@ -1,9 +1,11 @@
 // js/games/noteCraft/network.js
+import { GRENADE_CONFIG } from './constants.js';
 import { ncState } from './state.js';
 import { showNoteCraftToast } from './hud.js';
 
 let roomUnsubscribe = null;
 let lastPosSyncAt = 0;
+let lastProcessedGrenadeHitId = null;
 
 function getWorldBasePath(worldId) {
     return `pianopad_tournaments/notecraft_worlds_${worldId || 'school_campus_main'}`;
@@ -13,7 +15,6 @@ function getBackupBasePath(worldId) {
     return `pianopad_tournaments/notecraft_backups_${worldId || 'school_campus_main'}`;
 }
 
-// Keep inside pianopad_tournaments/ so existing Firebase RTDB rules allow read/write
 function getUserWorldsPath(userId) {
     const safeId = String(userId || 'default').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
     return `pianopad_tournaments/notecraft_user_worlds/${safeId}`;
@@ -28,11 +29,11 @@ function getLocalStorageWorldKey(worldId) {
     return `notecraft_world_data_${worldId || 'school_campus_main'}`;
 }
 
-function saveWorldLocally(worldId, meta, blocks, owners, locks) {
+function saveWorldLocally(worldId, meta, blocks, owners, locks, noteWarps) {
     try {
         localStorage.setItem(
             getLocalStorageWorldKey(worldId),
-            JSON.stringify({ meta, blocks, owners, locks, savedAt: Date.now() })
+            JSON.stringify({ meta, blocks, owners, locks, noteWarps, savedAt: Date.now() })
         );
     } catch (e) {
         console.warn('Local world cache full:', e);
@@ -73,7 +74,6 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
     disconnectNoteCraftNetwork();
     ncState.worldId = worldId || 'school_campus_main';
 
-    // Load local cached copy immediately so blocks appear even before Firebase responds
     const localCached = loadWorldLocally(ncState.worldId);
     if (localCached && isCustomWorld(ncState.worldId)) {
         ncState.worldMeta = localCached.meta || {
@@ -86,6 +86,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
         ncState.world.deltas = localCached.blocks || {};
         ncState.world.owners = localCached.owners || {};
         ncState.world.locks = localCached.locks || {};
+        ncState.world.noteWarps = localCached.noteWarps || {};
         ncState.world.dirty = true;
     } else {
         ncState.worldMeta = {
@@ -103,7 +104,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
         const { onValue, set, update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
         const basePath = getWorldBasePath(ncState.worldId);
 
-        // 1. Load & listen to world metadata (name, owner, invited team members)
+        // 1. World metadata
         const metaRef = window.firebaseRef(window.firebaseDb, `${basePath}/meta`);
         const unsubMeta = onValue(metaRef, (snapshot) => {
             if (!ncState.active) return;
@@ -119,7 +120,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             }
         });
 
-        // 2. Load & listen to persistent campus/world blocks
+        // 2. Persistent world blocks
         const blocksRef = window.firebaseRef(window.firebaseDb, `${basePath}/blocks`);
         const unsubBlocks = onValue(blocksRef, (snapshot) => {
             if (!ncState.active) return;
@@ -128,12 +129,12 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
                 ncState.world.deltas = data;
                 ncState.world.dirty = true;
                 if (isCustomWorld(ncState.worldId)) {
-                    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+                    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
                 }
             }
         });
 
-        // 3. Load & listen to per-block creator ownership
+        // 3. Per-block creator ownership
         const ownersRef = window.firebaseRef(window.firebaseDb, `${basePath}/owners`);
         const unsubOwners = onValue(ownersRef, (snapshot) => {
             if (!ncState.active) return;
@@ -143,7 +144,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             }
         });
 
-        // 4. Load & listen to creation locks
+        // 4. Creation locks
         const locksRef = window.firebaseRef(window.firebaseDb, `${basePath}/locks`);
         const unsubLocks = onValue(locksRef, (snapshot) => {
             if (!ncState.active) return;
@@ -154,7 +155,16 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             }
         });
 
-        // 5. Register local builder presence
+        // 5. Tuned Note Warp Blocks
+        const noteWarpsRef = window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`);
+        const unsubNoteWarps = onValue(noteWarpsRef, (snapshot) => {
+            if (!ncState.active) return;
+            const data = snapshot.val();
+            ncState.world.noteWarps = (data && typeof data === 'object') ? data : {};
+            ncState.world.dirty = true;
+        });
+
+        // 6. Register local builder presence
         const myPlayerRef = window.firebaseRef(window.firebaseDb, `${basePath}/players/${localPlayerInfo.id}`);
         await set(myPlayerRef, {
             id: localPlayerInfo.id,
@@ -164,13 +174,32 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             y: Number(ncState.localPlayer.y.toFixed(2)),
             z: Number(ncState.localPlayer.z.toFixed(2)),
             yaw: Number(ncState.localPlayer.yaw.toFixed(3)),
+            incomingGrenadeHit: null,
             updatedAt: Date.now()
         });
         if (window.firebaseOnDisconnect) {
             window.firebaseOnDisconnect(myPlayerRef).remove();
         }
 
-        // 6. Listen to classmate/teammate avatars
+        // 7. Listen for incoming grenade screen-shake hits on local player
+        const myGrenadeHitRef = window.firebaseRef(window.firebaseDb, `${basePath}/players/${localPlayerInfo.id}/incomingGrenadeHit`);
+        const unsubGrenadeHit = onValue(myGrenadeHitRef, (snapshot) => {
+            if (!ncState.active) return;
+            const hit = snapshot.val();
+            if (!hit || !hit.id || hit.id === lastProcessedGrenadeHitId) return;
+            lastProcessedGrenadeHitId = hit.id;
+
+            const ageMs = Date.now() - (hit.timestamp || Date.now());
+            if (ageMs > 5000) return;
+
+            const lp = ncState.localPlayer;
+            lp.shakeUntil = performance.now() + GRENADE_CONFIG.SHAKE_DURATION_MS;
+            lp.shakeIntensity = Number(hit.intensity || 1.0);
+            lp.shakeFromName = hit.fromName || 'A classmate';
+            showNoteCraftToast(`💥 HIT BY ${lp.shakeFromName.toUpperCase()}'S SHAKE GRENADE!`, '#ef4444', 2800);
+        });
+
+        // 8. Listen to classmate/teammate avatars
         const playersRef = window.firebaseRef(window.firebaseDb, `${basePath}/players`);
         const unsubPlayers = onValue(playersRef, (snapshot) => {
             if (!ncState.active) return;
@@ -185,7 +214,7 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             ncState.remotePlayers = filtered;
         });
 
-        // 7. Periodic position broadcast (8 Hz)
+        // 9. Periodic position broadcast (8 Hz)
         ncState.syncIntervalId = setInterval(() => {
             if (!ncState.active || !window.firebaseDb) return;
             const now = performance.now();
@@ -207,6 +236,8 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
             unsubBlocks();
             unsubOwners();
             unsubLocks();
+            unsubNoteWarps();
+            unsubGrenadeHit();
             unsubPlayers();
             if (window.firebaseDb && window.firebaseRef) {
                 set(myPlayerRef, null).catch(() => {});
@@ -214,6 +245,26 @@ export async function connectNoteCraftNetwork(worldId, localPlayerInfo) {
         };
     } catch (err) {
         console.warn('NoteCraft Firebase sync error:', err);
+    }
+}
+
+export async function sendGrenadeShakeHit(targetPlayerId, intensity = 1.0) {
+    if (!targetPlayerId || !window.firebaseDb || !window.firebaseRef) return;
+    try {
+        const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+        const basePath = getWorldBasePath(ncState.worldId);
+        const lp = ncState.localPlayer;
+        await update(window.firebaseRef(window.firebaseDb, `${basePath}/players/${targetPlayerId}`), {
+            incomingGrenadeHit: {
+                id: `gren_${lp.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                fromId: lp.id,
+                fromName: lp.name || 'Builder',
+                intensity: Number(intensity.toFixed(2)),
+                timestamp: Date.now()
+            }
+        });
+    } catch (err) {
+        console.warn('Grenade hit sync error:', err);
     }
 }
 
@@ -226,6 +277,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
     const clonedBlocks = { ...(ncState.world.deltas || {}) };
     const clonedOwners = { ...(ncState.world.owners || {}) };
     const clonedLocks = { ...(ncState.world.locks || {}) };
+    const clonedNoteWarps = { ...(ncState.world.noteWarps || {}) };
 
     const meta = {
         id: newWorldId,
@@ -252,8 +304,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
         updatedAt: Date.now()
     };
 
-    // Always persist locally first as guaranteed fallback
-    saveWorldLocally(newWorldId, meta, clonedBlocks, clonedOwners, clonedLocks);
+    saveWorldLocally(newWorldId, meta, clonedBlocks, clonedOwners, clonedLocks, clonedNoteWarps);
     upsertLocalWorldIndex(localPlayerInfo.id, indexEntry);
 
     let firebaseSaved = false;
@@ -265,6 +316,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), clonedBlocks);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), clonedOwners);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), clonedLocks);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), clonedNoteWarps);
 
             await set(window.firebaseRef(window.firebaseDb, `${getUserWorldsPath(localPlayerInfo.id)}/${newWorldId}`), indexEntry);
             if (localPlayerInfo.name) {
@@ -280,6 +332,7 @@ export async function duplicateCurrentWorldWithName(worldName, localPlayerInfo) 
     ncState.world.deltas = clonedBlocks;
     ncState.world.owners = clonedOwners;
     ncState.world.locks = clonedLocks;
+    ncState.world.noteWarps = clonedNoteWarps;
     ncState.world.undoStack = [];
     ncState.world.dirty = true;
 
@@ -301,7 +354,7 @@ export async function renameCurrentWorld(newName, localPlayerInfo) {
     if (ncState.worldId === 'school_campus_main') return { error: 'CANNOT_RENAME_MAIN' };
 
     if (ncState.worldMeta) ncState.worldMeta.name = cleanName;
-    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
 
     if (localPlayerInfo?.id) {
         upsertLocalWorldIndex(localPlayerInfo.id, {
@@ -360,7 +413,7 @@ export async function inviteTeammateToWorld(targetNameOrId, localPlayerInfo) {
 
     if (!ncState.worldMeta.members) ncState.worldMeta.members = {};
     ncState.worldMeta.members[memberKey] = memberObj;
-    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+    saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
 
     if (window.firebaseDb && window.firebaseRef) {
         try {
@@ -444,7 +497,6 @@ export async function fetchAccessibleWorlds(localPlayerInfo) {
         role: 'public'
     });
 
-    // 1. Merge locally cached worlds first
     const localMap = getLocalWorldIndex(localPlayerInfo.id);
     for (const [wid, info] of Object.entries(localMap)) {
         if (info && typeof info === 'object') {
@@ -452,7 +504,6 @@ export async function fetchAccessibleWorlds(localPlayerInfo) {
         }
     }
 
-    // 2. Merge Firebase worlds (by playerId and student name)
     if (window.firebaseDb && window.firebaseRef) {
         try {
             const { get } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
@@ -513,9 +564,8 @@ export async function clearRemoteBuilders() {
 export async function syncBlockChange(change) {
     if (!change) return;
 
-    // Keep local cache up to date for custom worlds
     if (isCustomWorld()) {
-        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
     }
 
     if (!window.firebaseDb || !window.firebaseRef) return;
@@ -528,8 +578,49 @@ export async function syncBlockChange(change) {
         await update(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), {
             [change.key]: change.ownerData || null
         });
+        if (Object.prototype.hasOwnProperty.call(change, 'noteWarpData')) {
+            await update(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), {
+                [change.key]: change.noteWarpData || null
+            });
+        }
     } catch (err) {
         console.warn('Block sync error:', err);
+    }
+}
+
+export async function syncBatchBlockChanges(changes) {
+    if (!Array.isArray(changes) || changes.length === 0) return;
+
+    if (isCustomWorld()) {
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
+    }
+
+    if (!window.firebaseDb || !window.firebaseRef) return;
+    try {
+        const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+        const basePath = getWorldBasePath(ncState.worldId);
+        const blockPayload = {};
+        const ownerPayload = {};
+        const warpPayload = {};
+        let hasWarpUpdates = false;
+
+        for (const c of changes) {
+            if (!c) continue;
+            blockPayload[c.key] = c.blockId;
+            ownerPayload[c.key] = c.ownerData || null;
+            if (Object.prototype.hasOwnProperty.call(c, 'noteWarpData')) {
+                warpPayload[c.key] = c.noteWarpData || null;
+                hasWarpUpdates = true;
+            }
+        }
+
+        await update(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), blockPayload);
+        await update(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), ownerPayload);
+        if (hasWarpUpdates) {
+            await update(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), warpPayload);
+        }
+    } catch (err) {
+        console.warn('Batch block sync error:', err);
     }
 }
 
@@ -537,7 +628,7 @@ export async function syncLockUpdates(updatedLocks) {
     if (!Array.isArray(updatedLocks) || updatedLocks.length === 0) return;
 
     if (isCustomWorld()) {
-        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks);
+        saveWorldLocally(ncState.worldId, ncState.worldMeta, ncState.world.deltas, ncState.world.owners, ncState.world.locks, ncState.world.noteWarps);
     }
 
     if (!window.firebaseDb || !window.firebaseRef) return;
@@ -575,6 +666,7 @@ export function exportWorldSnapshotJson(exportedBy = 'Builder') {
         const blocksCopy = { ...(ncState.world.deltas || {}) };
         const ownersCopy = { ...(ncState.world.owners || {}) };
         const locksCopy = { ...(ncState.world.locks || {}) };
+        const noteWarpsCopy = { ...(ncState.world.noteWarps || {}) };
         const blockCount = Object.keys(blocksCopy).length;
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
@@ -590,7 +682,8 @@ export function exportWorldSnapshotJson(exportedBy = 'Builder') {
             blockCount,
             blocks: blocksCopy,
             owners: ownersCopy,
-            locks: locksCopy
+            locks: locksCopy,
+            noteWarps: noteWarpsCopy
         };
 
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -620,6 +713,7 @@ export async function importWorldSnapshotJson(rawJsonText) {
         const rawBlocks = parsed.blocks && typeof parsed.blocks === 'object' ? parsed.blocks : parsed;
         const rawOwners = parsed.owners && typeof parsed.owners === 'object' ? parsed.owners : {};
         const rawLocks = parsed.locks && typeof parsed.locks === 'object' ? parsed.locks : {};
+        const rawNoteWarps = parsed.noteWarps && typeof parsed.noteWarps === 'object' ? parsed.noteWarps : {};
 
         const cleanBlocks = {};
         const coordPattern = /^-?\d+_-?\d+_-?\d+$/;
@@ -643,6 +737,13 @@ export async function importWorldSnapshotJson(rawJsonText) {
             }
         }
 
+        const cleanNoteWarps = {};
+        for (const [key, warpVal] of Object.entries(rawNoteWarps)) {
+            if (coordPattern.test(key) && warpVal && typeof warpVal === 'object') {
+                cleanNoteWarps[key] = warpVal;
+            }
+        }
+
         if (Object.keys(cleanBlocks).length === 0 && !parsed.blocks) {
             return { error: 'NO_VALID_BLOCKS' };
         }
@@ -653,16 +754,18 @@ export async function importWorldSnapshotJson(rawJsonText) {
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), cleanBlocks);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), cleanOwners);
             await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), cleanLocks);
+            await set(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), cleanNoteWarps);
         }
 
         ncState.world.deltas = cleanBlocks;
         ncState.world.owners = cleanOwners;
         ncState.world.locks = cleanLocks;
+        ncState.world.noteWarps = cleanNoteWarps;
         ncState.world.undoStack = [];
         ncState.world.dirty = true;
 
         if (isCustomWorld()) {
-            saveWorldLocally(ncState.worldId, ncState.worldMeta, cleanBlocks, cleanOwners, cleanLocks);
+            saveWorldLocally(ncState.worldId, ncState.worldMeta, cleanBlocks, cleanOwners, cleanLocks, cleanNoteWarps);
         }
 
         return {
@@ -687,6 +790,7 @@ export async function saveWorldSnapshot(savedBy = 'Builder') {
         const blocksCopy = { ...(ncState.world.deltas || {}) };
         const ownersCopy = { ...(ncState.world.owners || {}) };
         const locksCopy = { ...(ncState.world.locks || {}) };
+        const noteWarpsCopy = { ...(ncState.world.noteWarps || {}) };
 
         await set(newSnapRef, {
             savedAt: Date.now(),
@@ -694,7 +798,8 @@ export async function saveWorldSnapshot(savedBy = 'Builder') {
             blockCount: Object.keys(blocksCopy).length,
             blocks: blocksCopy,
             owners: ownersCopy,
-            locks: locksCopy
+            locks: locksCopy,
+            noteWarps: noteWarpsCopy
         });
 
         return { ok: true, id: newSnapRef.key, blockCount: Object.keys(blocksCopy).length };
@@ -723,14 +828,17 @@ export async function restoreLatestWorldSnapshot() {
         const restoredBlocks = latest.blocks || {};
         const restoredOwners = latest.owners || {};
         const restoredLocks = latest.locks || {};
+        const restoredNoteWarps = latest.noteWarps || {};
 
         await set(window.firebaseRef(window.firebaseDb, `${basePath}/blocks`), restoredBlocks);
         await set(window.firebaseRef(window.firebaseDb, `${basePath}/owners`), restoredOwners);
         await set(window.firebaseRef(window.firebaseDb, `${basePath}/locks`), restoredLocks);
+        await set(window.firebaseRef(window.firebaseDb, `${basePath}/noteWarps`), restoredNoteWarps);
 
         ncState.world.deltas = restoredBlocks;
         ncState.world.owners = restoredOwners;
         ncState.world.locks = restoredLocks;
+        ncState.world.noteWarps = restoredNoteWarps;
         ncState.world.dirty = true;
 
         return {
