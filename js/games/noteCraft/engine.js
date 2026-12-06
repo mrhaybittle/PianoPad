@@ -725,7 +725,7 @@ export function placeInstantBuildingPrefab(prefabIndex = 0) {
 }
 
 // ==========================================
-// ROAMING CAMPUS CHARACTERS, ANIMALS & RIVER CROCODILES
+// ROAMING CAMPUS CHARACTERS, ANIMALS, CUSTOM SPRITES & RIVER CROCODILES
 // ==========================================
 const CAMPUS_NPC_ROSTER = [
     { id: 'npc_conductor', name: 'Mr. Harrison', role: 'Band Conductor', x: 14, z: -2, skinColor: 0xf1c27d, shirtColor: 0x0f172a, pantsColor: 0x1e293b, hairColor: 0x64748b, accentColor: 0xfacc15, prop: 'baton' },
@@ -934,6 +934,59 @@ export function updateWildlifeAndCrocodiles(dt, now = performance.now()) {
             croc.z += (dz / dist) * swimSpeed * dt;
             croc.yaw = Math.atan2(dx, dz);
             croc.swimPhase += dt * 5.2;
+        }
+    }
+
+    // 4. Update Custom Student-Built Roaming Characters & Animals
+    for (const cs of Object.values(ncState.customSprites || {})) {
+        if (!cs) continue;
+        const homeX = Number(cs.homeX ?? cs.x ?? 12);
+        const homeZ = Number(cs.homeZ ?? cs.z ?? 2);
+        if (cs.targetX === undefined) cs.targetX = homeX + 4;
+        if (cs.targetZ === undefined) cs.targetZ = homeZ + 4;
+        if (cs.walkPhase === undefined) cs.walkPhase = 0;
+
+        if ((cs.pauseTimer || 0) > 0) {
+            cs.pauseTimer -= dt;
+            continue;
+        }
+
+        const dx = cs.targetX - cs.x;
+        const dz = cs.targetZ - cs.z;
+        const dist = Math.hypot(dx, dz);
+        const isFlyer = cs.archetype === 'flyer';
+        const isHopper = cs.archetype === 'hopper';
+        const isQuad = cs.archetype === 'quadruped';
+
+        if (dist < 0.7) {
+            const angle = Math.random() * Math.PI * 2;
+            const radius = 4 + Math.random() * 14;
+            cs.targetX = Math.max(-WORLD_HALF_X + 4, Math.min(WORLD_HALF_X - 4, homeX + Math.cos(angle) * radius));
+            cs.targetZ = Math.max(-WORLD_HALF_Z + 4, Math.min(WORLD_HALF_Z - 4, homeZ + Math.sin(angle) * radius));
+            if (!isFlyer) cs.pauseTimer = 0.5 + Math.random() * 1.4;
+        } else {
+            const speed = isFlyer ? 3.6 : (isQuad ? 2.4 : (isHopper ? 2.6 : 1.85));
+            const stepX = (dx / dist) * speed * dt;
+            const stepZ = (dz / dist) * speed * dt;
+            const blocked = !isFlyer && isBlockSolid(getBlockAt(Math.floor(cs.x + stepX * 2), 2, Math.floor(cs.z + stepZ * 2)));
+
+            if (!blocked) {
+                cs.x += stepX;
+                cs.z += stepZ;
+                cs.yaw = Math.atan2(dx, dz);
+                cs.walkPhase += dt * (isFlyer ? 10.5 : 8.2);
+
+                if (isFlyer) {
+                    cs.y = 6.8 + Math.sin(cs.walkPhase * 0.45) * 0.95;
+                } else if (isHopper) {
+                    cs.y = 2 + Math.abs(Math.sin(cs.walkPhase * 0.72)) * 0.65;
+                } else {
+                    cs.y = 2;
+                }
+            } else {
+                cs.targetX = homeX + (Math.random() - 0.5) * 8;
+                cs.targetZ = homeZ + (Math.random() - 0.5) * 8;
+            }
         }
     }
 }
