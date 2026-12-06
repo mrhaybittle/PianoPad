@@ -380,15 +380,16 @@ function updateGrappleLineVisual() {
 }
 
 function buildCampusGroundBlueprint() {
-    const worldW = WORLD_HALF_X * 2;
-    const worldD = WORLD_HALF_Z * 2;
+    // Keep satellite aerial blueprint aligned with the central 256x192 ERC campus footprint
+    const coreCampusW = 256;
+    const coreCampusD = 192;
     const loader = new THREE.TextureLoader();
 
     loader.load(
         './assets/erc_map.jpg',
         (tex) => {
             tex.colorSpace = THREE.SRGBColorSpace;
-            const planeGeo = new THREE.PlaneGeometry(worldW, worldD);
+            const planeGeo = new THREE.PlaneGeometry(coreCampusW, coreCampusD);
             planeGeo.rotateX(-Math.PI / 2);
             const planeMat = new THREE.MeshLambertMaterial({
                 map: tex,
@@ -424,9 +425,10 @@ export function initRender3D(containerEl) {
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.Fog(0x7dd3fc, 45, 125);
+    // Expanded fog & camera far plane for the 512x384 world
+    scene.fog = new THREE.Fog(0x7dd3fc, 75, 210);
 
-    camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 175);
+    camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 260);
     camera.rotation.order = 'YXZ';
 
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.15);
@@ -466,7 +468,7 @@ export function rebuildWorldMeshes() {
 
     const buckets = new Map();
 
-    // Base terrain floor (y = 1)
+    // Base terrain floor (y = 1) across 512x384 world
     for (let x = -WORLD_HALF_X; x < WORLD_HALF_X; x++) {
         for (let z = -WORLD_HALF_Z; z < WORLD_HALF_Z; z++) {
             const key = `${x}_1_${z}`;
@@ -590,7 +592,6 @@ export function render3DFrame(now = performance.now()) {
     let shakeYaw = 0;
     let shakeRoll = 0;
 
-    // Violent camera shake when hit by another player's 3-second Shake Grenade
     if (lp.shakeUntil && now < lp.shakeUntil) {
         const remainingRatio = Math.max(0, (lp.shakeUntil - now) / GRENADE_CONFIG.SHAKE_DURATION_MS);
         const mag = (lp.shakeIntensity || 1.0) * remainingRatio;
