@@ -212,7 +212,8 @@ function drawSatelliteMinimap(ctx, H) {
     if (zoom === 1.0) ctx.translate(-mapW / 2, -mapH / 2);
     else ctx.translate(-px, -pz);
 
-    if (mapImgLoaded && mapImg) ctx.drawImage(mapImg, 0, 0, mapW, mapH);
+    
+    if (mapImgLoaded && mapImg) ctx.drawImage(mapImg, mapW * 0.25, mapH * 0.25, mapW * 0.5, mapH * 0.5);
 
     for (const b of campusPreset.buildings) {
         ctx.fillStyle = b.storeys === 2 ? 'rgba(248, 250, 252, 0.45)' : 'rgba(203, 213, 225, 0.35)';
