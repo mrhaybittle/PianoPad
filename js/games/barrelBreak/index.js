@@ -4,7 +4,7 @@ import { noteToPitch, getNoteFrequency } from '../../musicTheory.js';
 export const gameMeta = {
     title: 'Barrel Break',
     icon: '🏄',
-    subtitle: 'California surf rock, custom MIDI keys & note power-ups'
+    subtitle: 'Bidirectional barrel surfing, MIDI keys & note power-ups'
 };
 
 let animFrameId = null;
@@ -101,16 +101,18 @@ let wipeoutTimer = 0;
 let wipeoutReason = '';
 let judgeScores = [];
 
-// Smooth Fluid Surfer Physics State
+// Bidirectional Smooth Surfer Physics State
 const surfer = {
-    x: 280,
+    x: 320,
     y: 220,
     vx: 0,
     vy: 0,
     angle: 0.06,
     targetAngle: 0.06,
     angularVel: 0,
-    speed: 640,
+    speed: 620,
+    facing: 1,          // 1 = surfing forward (right), -1 = surfing backwards into barrel (left)
+    reverseHoldTimer: 0,
     airborne: false,
     airRotation: 0,
     airTime: 0,
@@ -121,15 +123,14 @@ const surfer = {
     hasShield: false,
     dashTarget: null,
     dashTimer: 0,
-    carveHoldTimer: 0 // Keeps carve arc smooth after a tap
+    carveHoldTimer: 0
 };
 
-// Track held keys for silky-smooth continuous carving
 const heldKeys = new Set();
 
 // Wave, Power-Ups & Hazards State
 let wavePhase = 0;
-let foamX = 115;
+let foamX = 110;
 let particles = [];
 let seagulls = [];
 let sharks = [];
@@ -146,7 +147,6 @@ const POWERUP_TYPES = [
     { kind: 'SHIELD', label: '🛡️ SHIELD', color: '#38bdf8', glow: '#0284c7' }
 ];
 
-// Direct QWERTY + Arrow key mapping
 const PIANO_KEY_ORDER = [
     { key: 'z', note: 'c1', letter: 'C' }, { key: 's', note: 'c#1', letter: 'C#' }, { key: 'x', note: 'd1', letter: 'D' },
     { key: 'd', note: 'd#1', letter: 'D#' }, { key: 'c', note: 'e1', letter: 'E' }, { key: 'v', note: 'f1', letter: 'F' },
@@ -336,7 +336,7 @@ function handleDirectKeyDown(e) {
     const k = (e.key || '').toLowerCase();
     heldKeys.add(k);
 
-    if (e.repeat) return; // Continuous holding is handled smoothly in gameLoop
+    if (e.repeat) return;
 
     if (e.key === 'ArrowUp') {
         e.preventDefault();
@@ -348,8 +348,14 @@ function handleDirectKeyDown(e) {
         applySteerNormalized(0.08);
         return;
     }
+    if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        turnSurferDirection(-1); // Surf backwards into the barrel!
+        return;
+    }
     if (e.key === 'ArrowRight') {
         e.preventDefault();
+        turnSurferDirection(1);  // Cut back forward out of the barrel!
         surfer.speed = Math.min(1080, surfer.speed + 55);
         return;
     }
@@ -519,8 +525,8 @@ function showInstructionsPopup(bridge) {
         <h2 style="margin: 4px 0 10px 0; font-size: 28px; font-weight: 900; color: #38bdf8;">🏄 BARREL BREAK</h2>
         <div style="background: rgba(0,0,0,0.42); padding: 12px 14px; border-radius: 10px; text-align: left; font-size: 13px; line-height: 1.5; margin-bottom: 12px; border: 1px solid rgba(255,255,255,0.12);">
             <div style="margin-bottom: 5px;">🎵 <b>NOTE POWER-UPS (C, D, E, F, G, A, B):</b> Play the matching note letter to glide straight to the power-up!</div>
-            <div style="margin-bottom: 5px;">🎹 <b>CARVE UP &amp; AIR:</b> Launch off the lip, spin <b>360°</b>, and land flat or nose-down!</div>
-            <div>🌊 <b>TUBE RIDES:</b> Tuck inside the curling barrel for massive combo points!</div>
+            <div style="margin-bottom: 5px;">🔄 <b>SURF BACKWARDS INTO BARREL:</b> Press low keys (or <b>Left Arrow</b>) to turn left into the hollow tube, and high keys (or <b>Right Arrow</b>) to cut back out!</div>
+            <div>🌀 <b>360° AERIALS:</b> Launch off the lip, spin, and land flat or nose-down!</div>
         </div>
 
         <div style="background: rgba(15, 23, 42, 0.75); padding: 11px; border-radius: 10px; margin-bottom: 14px; border: 1px solid rgba(56, 189, 248, 0.35);">
@@ -587,14 +593,16 @@ function resetSurferRun() {
     const W = canvas ? canvas.width : 1232;
     const H = canvas ? canvas.height : 380;
 
-    surfer.x = W * 0.30;
+    surfer.x = W * 0.34;
     surfer.y = H * 0.56;
     surfer.vx = 0;
     surfer.vy = 0;
     surfer.angle = 0.06;
     surfer.targetAngle = 0.06;
     surfer.angularVel = 0;
-    surfer.speed = 650;
+    surfer.speed = 620;
+    surfer.facing = 1;
+    surfer.reverseHoldTimer = 0;
     surfer.airborne = false;
     surfer.airRotation = 0;
     surfer.airTime = 0;
@@ -609,12 +617,12 @@ function resetSurferRun() {
 
     currentRideScore = 0;
     judgeScores = [];
-    foamX = W * 0.12;
+    foamX = W * 0.11;
     seagulls = [];
     sharks = [];
     powerUps = [];
-    hazardTimer = 0.85;
-    powerUpTimer = 0.4;
+    hazardTimer = 1.6;
+    powerUpTimer = 0.5;
 }
 
 function addCallout(x, y, text, color = '#facc15') {
@@ -634,6 +642,21 @@ function spawnSpray(x, y, count = 8, color = '#ffffff', speedMult = 1.6) {
             color,
             life: 0.45 + Math.random() * 0.3
         });
+    }
+}
+
+function turnSurferDirection(dir) {
+    if (surfer.facing !== dir) {
+        surfer.facing = dir;
+        spawnSpray(surfer.x, surfer.y + 8, 10, '#e0f2fe', 1.3);
+        if (dir === -1) {
+            addCallout(surfer.x, surfer.y - 26, '🔄 SWITCH STANCE (BACKWARDS)!', '#38bdf8');
+        }
+    }
+    if (dir === -1) {
+        surfer.reverseHoldTimer = 0.65; // Sustain backwards glide into the barrel
+    } else {
+        surfer.reverseHoldTimer = 0;
     }
 }
 
@@ -657,8 +680,10 @@ function tryLockOntoPowerUp(playedLetter) {
     if (best) {
         best.locked = true;
         surfer.dashTarget = best;
-        surfer.dashTimer = 0.95;
+        surfer.dashTimer = 1.85; // Halved again (~410 px/s gentle glide)
         surfer.airborne = false;
+        // Face toward the target power-up naturally!
+        surfer.facing = best.x < surfer.x - 12 ? -1 : 1;
         const freq = getNoteFrequency(`${targetLetter.toLowerCase()}2`);
         if (freq) playTone(freq, 0.25, 0.9);
         addCallout(surfer.x, surfer.y - 30, `🎵 ${targetLetter} LOCK-ON!`, best.color);
@@ -673,7 +698,6 @@ function collectPowerUp(p) {
     surfer.dashTarget = null;
     surfer.dashTimer = 0;
 
-    // Smoothly transition out of power-up glide into natural wave-face trim
     surfer.targetAngle = 0.08;
     surfer.vy *= 0.35;
 
@@ -683,7 +707,7 @@ function collectPowerUp(p) {
     if (p.kind === 'TURBO') {
         const pts = 300 * surfer.comboMult;
         currentRideScore += pts;
-        surfer.speed = Math.min(1120, surfer.speed + 240);
+        surfer.speed = Math.min(1120, surfer.speed + 220);
         addCallout(p.x, p.y - 24, `⚡ ${p.letter} TURBO BOOST! +${pts}`, '#facc15');
     } else if (p.kind === 'MULTI') {
         surfer.comboMult = Math.min(8, surfer.comboMult + 1);
@@ -700,20 +724,26 @@ function collectPowerUp(p) {
 
 function applySteerNormalized(norm) {
     if (surfer.airborne) {
-        // Smooth angular velocity impulse in mid-air
         if (norm >= 0.5) {
             surfer.angularVel = Math.max(-9.5, surfer.angularVel - 5.2);
         } else {
             surfer.angularVel = Math.min(9.5, surfer.angularVel + 5.2);
         }
     } else {
-        // Smooth wave-face carving arc (norm 1 = carve up -0.78 rad, norm 0 = dive down +0.76 rad)
+        // Very low notes (< 0.22) turn the surfer backwards (-1) so they can surf back into the barrel!
+        // High notes (> 0.65) turn the surfer forward (+1) to carve up or exit the barrel!
+        if (norm <= 0.22) {
+            turnSurferDirection(-1);
+        } else if (norm >= 0.62) {
+            turnSurferDirection(1);
+        }
+
         const desiredAngle = (0.5 - norm) * 1.56;
         surfer.targetAngle = Math.max(-0.82, Math.min(0.78, desiredAngle));
-        surfer.carveHoldTimer = 0.32; // Sustain carve briefly before gliding back to wave trim
-        surfer.ducking = norm < 0.28;
-        surfer.speed = Math.min(1080, surfer.speed + 36);
-        spawnSpray(surfer.x - 16, surfer.y + 8, 5, '#e0f2fe', 1.1);
+        surfer.carveHoldTimer = 0.34;
+        surfer.ducking = norm < 0.30;
+        surfer.speed = Math.min(1080, surfer.speed + 32);
+        spawnSpray(surfer.x - 16 * surfer.facing, surfer.y + 8, 5, '#e0f2fe', 1.1);
     }
 }
 
@@ -776,7 +806,6 @@ export function handleBarrelBreakInput(noteStr, bridge) {
 }
 
 function getWaveGeometry(x, W, H, t) {
-    // Smooth floating-point wave contours (no Math.round staircase jitter)
     const barrelPeak = Math.exp(-Math.pow((x - W * 0.24) / (W * 0.28), 2)) * 22;
     const swell = Math.sin(t * 4.2 + x * 0.0055) * 11 + Math.cos(t * 2.8 - x * 0.004) * 7;
     const lipY = H * 0.26 - barrelPeak + swell;
@@ -801,7 +830,8 @@ function triggerWipeout(reason) {
     if (surfer.hasShield) {
         surfer.hasShield = false;
         surfer.speed = 760;
-        surfer.vx = 180;
+        surfer.facing = 1;
+        surfer.vx = 200;
         playSurfSfx('powerup');
         spawnSpray(surfer.x, surfer.y, 24, '#38bdf8', 1.8);
         addCallout(surfer.x, surfer.y - 32, '🛡️ SHIELD SAVED YOU!', '#38bdf8');
@@ -885,7 +915,7 @@ function gameLoop(now, bridge) {
             finishHeat(bridge);
         }
 
-        // Continuous held-key carving support
+        // Continuous held-key support
         if (heldKeys.has('arrowup')) {
             surfer.targetAngle = Math.max(-0.82, surfer.targetAngle - 2.6 * dt);
             surfer.carveHoldTimer = 0.15;
@@ -896,11 +926,16 @@ function gameLoop(now, bridge) {
             surfer.ducking = true;
             if (surfer.airborne) surfer.angularVel = Math.min(9.5, surfer.angularVel + 16 * dt);
         }
+        if (heldKeys.has('arrowleft')) {
+            turnSurferDirection(-1);
+        } else if (heldKeys.has('arrowright')) {
+            turnSurferDirection(1);
+        }
 
         const { lipY, troughY } = getWaveGeometry(surfer.x, W, H, wavePhase);
 
         // =====================================================================
-        // 1. SMOOTH EASED POWER-UP GLIDE
+        // 1. HALVED-AGAIN SMOOTH GLIDE TO LOCKED-ON MUSICAL POWER-UP (~410 px/s)
         // =====================================================================
         if (surfer.dashTarget && !surfer.dashTarget.collected && surfer.dashTimer > 0) {
             surfer.dashTimer -= dt;
@@ -909,21 +944,22 @@ function gameLoop(now, bridge) {
             const dy = target.y - surfer.y;
             const dist = Math.hypot(dx, dy);
 
-            const desiredAngle = Math.atan2(dy, Math.max(60, dx)) * 0.7;
-            surfer.angle += (desiredAngle - surfer.angle) * Math.min(1, dt * 10);
+            surfer.facing = dx < -10 ? -1 : 1;
+            const desiredAngle = Math.atan2(dy, Math.max(60, Math.abs(dx))) * 0.65;
+            surfer.angle += (desiredAngle - surfer.angle) * Math.min(1, dt * 8);
             surfer.targetAngle = surfer.angle;
-            spawnSpray(surfer.x - 10, surfer.y, 1, target.color, 1.3);
+            spawnSpray(surfer.x - 10 * surfer.facing, surfer.y, 1, target.color, 1.2);
 
             if (dist < 38) {
                 surfer.x = target.x;
                 surfer.y = target.y;
                 collectPowerUp(target);
             } else {
-                // Smooth critically-damped velocity steering toward the power-up
-                const desiredVx = (dx / dist) * 780;
-                const desiredVy = (dy / dist) * 780;
-                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 12);
-                surfer.vy += (desiredVy - surfer.vy) * Math.min(1, dt * 12);
+                const glideSpeed = 410; // Halved again from 820 for smooth, natural progression
+                const desiredVx = (dx / dist) * glideSpeed;
+                const desiredVy = (dy / dist) * glideSpeed;
+                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 9);
+                surfer.vy += (desiredVy - surfer.vy) * Math.min(1, dt * 9);
                 surfer.x += surfer.vx * dt;
                 surfer.y += surfer.vy * dt;
             }
@@ -937,12 +973,12 @@ function gameLoop(now, bridge) {
                 surfer.airTime += dt;
                 const prevAngle = surfer.angle;
                 surfer.angle += surfer.angularVel * dt;
-                surfer.angularVel *= Math.pow(0.22, dt); // Smooth angular damping
+                surfer.angularVel *= Math.pow(0.22, dt);
                 surfer.airRotation += Math.abs(surfer.angle - prevAngle);
 
-                surfer.vy += 900 * dt;
+                surfer.vy += 880 * dt;
                 surfer.y += surfer.vy * dt;
-                surfer.vx += ((surfer.speed - 620) * 0.45 - surfer.vx) * Math.min(1, dt * 6);
+                surfer.vx += (((surfer.speed - 620) * 0.45 * surfer.facing) - surfer.vx) * Math.min(1, dt * 6);
                 surfer.x += surfer.vx * dt;
 
                 if (surfer.y >= lipY + 6 && surfer.vy > 0) {
@@ -958,7 +994,6 @@ function gameLoop(now, bridge) {
                         surfer.comboMult = Math.min(8, surfer.comboMult + 1);
                         surfer.speed = Math.min(1100, surfer.speed + 140);
 
-                        // Carry downward momentum smoothly onto the wave face
                         surfer.angle = 0.22;
                         surfer.targetAngle = 0.14;
                         surfer.angularVel = 0;
@@ -976,36 +1011,52 @@ function gameLoop(now, bridge) {
                 }
             } else {
                 // =============================================================
-                // 3. FLUID WAVE-FACE CARVING WITH NATURAL WAVE TRIM RETURN
+                // 3. BIDIRECTIONAL WAVE-FACE SURFING (FORWARD & BACKWARDS INTO BARREL)
                 // =============================================================
                 if (surfer.carveHoldTimer > 0) {
                     surfer.carveHoldTimer -= dt;
                 } else {
-                    // Gently relax board back toward natural wave-face trim (+0.05 rad)
                     surfer.targetAngle += (0.05 - surfer.targetAngle) * Math.min(1, dt * 3.8);
                     surfer.ducking = false;
                 }
 
-                // Critically-damped spring interpolation for board pitch
+                // Manage backwards/switch-stance duration
+                if (surfer.facing === -1) {
+                    if (surfer.reverseHoldTimer > 0) {
+                        surfer.reverseHoldTimer -= dt;
+                    } else if (!heldKeys.has('arrowleft')) {
+                        // Wave push gradually turns surfer back forward unless inside the barrel pocket
+                        if (!surfer.inBarrel) {
+                            surfer.facing = 1;
+                        }
+                    }
+                }
+
                 surfer.angle += (surfer.targetAngle - surfer.angle) * Math.min(1, dt * 11.5);
 
-                // Smooth vertical velocity with momentum & water resistance
                 const desiredVy = Math.sin(surfer.angle) * surfer.speed * 1.12;
                 surfer.vy += (desiredVy - surfer.vy) * Math.min(1, dt * 9.5);
                 surfer.y += surfer.vy * dt;
 
-                // Gravity accelerates forward speed when carving down; carving up converts speed to lift
-                surfer.speed += (Math.sin(surfer.angle) * 390 - 85) * dt;
-                surfer.speed = Math.max(380, Math.min(1080, surfer.speed));
+                surfer.speed += (Math.sin(surfer.angle) * 360 - 70) * dt;
+                surfer.speed = Math.max(400, Math.min(1080, surfer.speed));
 
-                // Smooth horizontal pocket positioning via damped velocity
-                const targetX = W * 0.16 + ((surfer.speed - 380) / 700) * (W * 0.48);
-                const desiredVx = (targetX - surfer.x) * 4.2;
-                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 8.0);
+                // Horizontal target:
+                // When facing = -1 (backwards), surfer actively carves LEFT right into the barrel pocket!
+                // When facing = 1 (forwards), surfer accelerates RIGHT across the wave face!
+                let targetX;
+                if (surfer.facing === -1) {
+                    targetX = W * 0.22; // Deep inside the hollow barrel tube!
+                } else {
+                    targetX = W * 0.24 + ((surfer.speed - 400) / 680) * (W * 0.48);
+                }
+
+                const desiredVx = (targetX - surfer.x) * (surfer.facing === -1 ? 3.4 : 4.0);
+                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 7.5);
                 surfer.x += surfer.vx * dt;
-                surfer.x = Math.max(foamX + 18, Math.min(W * 0.80, surfer.x));
+                surfer.x = Math.max(foamX + 8, Math.min(W * 0.82, surfer.x));
 
-                // Smooth bottom trough cushion (gently curves surfer back up instead of hard stop)
+                // Smooth bottom trough cushion
                 if (surfer.y > troughY - 12) {
                     const depth = surfer.y - (troughY - 12);
                     surfer.vy -= depth * 28 * dt;
@@ -1018,13 +1069,13 @@ function gameLoop(now, bridge) {
 
                 // Launch off the top lip into an Aerial!
                 if (surfer.y < lipY - 4) {
-                    if (surfer.speed >= 540 && surfer.angle < -0.14) {
+                    if (surfer.speed >= 520 && surfer.angle < -0.14) {
                         surfer.airborne = true;
                         surfer.airRotation = 0;
                         surfer.airTime = 0;
                         surfer.inBarrel = false;
                         surfer.vy = -Math.max(440, Math.abs(surfer.vy) * 0.92);
-                        surfer.angularVel = surfer.angle * 3.5; // Carry upward pitch rotation into the jump
+                        surfer.angularVel = surfer.angle * 3.5;
                         playSurfSfx('launch');
                         spawnSpray(surfer.x, lipY, 16, '#ffffff', 1.6);
                         addCallout(surfer.x, lipY - 22, '🚀 LIP LAUNCH!', '#38bdf8');
@@ -1033,21 +1084,23 @@ function gameLoop(now, bridge) {
                     }
                 }
 
-                // Tube / Barrel Ride
-                const barrelZoneY = lipY + (troughY - lipY) * 0.40;
-                const inPocketX = surfer.x < W * 0.39;
+                // Tube / Barrel Ride (generous pocket zone so surfing backwards into the barrel locks in easily!)
+                const barrelZoneY = lipY + (troughY - lipY) * 0.48;
+                const inPocketX = surfer.x < W * 0.42;
                 if (!surfer.airborne && surfer.y <= barrelZoneY && inPocketX) {
                     surfer.inBarrel = true;
                     surfer.barrelTime += dt;
-                    const tickPts = 280 * dt * surfer.comboMult;
+                    const switchBonusMult = surfer.facing === -1 ? 1.5 : 1.0;
+                    const tickPts = 300 * dt * surfer.comboMult * switchBonusMult;
                     currentRideScore += tickPts;
-                    if (Math.floor((surfer.barrelTime - dt) * 2.5) < Math.floor(surfer.barrelTime * 2.5)) {
+                    if (Math.floor((surfer.barrelTime - dt) * 2.2) < Math.floor(surfer.barrelTime * 2.2)) {
                         playSurfSfx('barrel');
-                        addCallout(surfer.x + 15, surfer.y - 24, `🌊 TUBE RIDE! x${surfer.comboMult}`, '#facc15');
+                        const modeLabel = surfer.facing === -1 ? '🔄 SWITCH BARREL!' : '🌊 TUBE RIDE!';
+                        addCallout(surfer.x + 15, surfer.y - 24, `${modeLabel} x${surfer.comboMult}`, '#facc15');
                     }
                 } else {
-                    if (surfer.inBarrel && surfer.barrelTime >= 0.8) {
-                        const exitBonus = Math.round(surfer.barrelTime * 260);
+                    if (surfer.inBarrel && surfer.barrelTime >= 0.7) {
+                        const exitBonus = Math.round(surfer.barrelTime * 280);
                         currentRideScore += exitBonus;
                         surfer.comboMult = Math.min(8, surfer.comboMult + 1);
                         addCallout(surfer.x, surfer.y - 30, `🤙 CLEAN TUBE EXIT! +${exitBonus}`, '#4ade80');
@@ -1057,20 +1110,24 @@ function gameLoop(now, bridge) {
                 }
 
                 if (Math.abs(surfer.angle) > 0.22 && Math.random() < 0.75) {
-                    spawnSpray(surfer.x - 14, surfer.y + 8, 1, '#f8fafc', 1.1);
+                    spawnSpray(surfer.x - 14 * surfer.facing, surfer.y + 8, 1, '#f8fafc', 1.1);
                     currentRideScore += 55 * dt;
                 }
             }
         }
 
-        foamX = W * 0.12 + Math.sin(wavePhase * 5.2) * 14;
-        if (surfer.x <= foamX + 14 && !surfer.airborne && !surfer.dashTarget) {
+        // Whitewater Foam Wall (forgiving cushion when tucked inside the barrel!)
+        foamX = W * 0.11 + Math.sin(wavePhase * 4.8) * 12;
+        if (surfer.x <= foamX + 4 && !surfer.airborne && !surfer.dashTarget && !surfer.inBarrel) {
             triggerWipeout('CAUGHT IN THE WHITEWATER!');
         }
 
+        // =====================================================================
+        // SPAWN & UPDATE MUSICAL NOTE POWER-UPS
+        // =====================================================================
         powerUpTimer -= dt;
         if (powerUpTimer <= 0) {
-            powerUpTimer = 1.45 + Math.random() * 0.85;
+            powerUpTimer = 1.65 + Math.random() * 0.85;
             const letter = POWERUP_LETTERS[Math.floor(Math.random() * POWERUP_LETTERS.length)];
             const pType = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
             const { lipY: spawnLip, troughY: spawnTrough } = getWaveGeometry(W, W, H, wavePhase);
@@ -1083,7 +1140,7 @@ function gameLoop(now, bridge) {
             powerUps.push({
                 x: W + 36,
                 y: py,
-                vx: -(460 + Math.random() * 140),
+                vx: -(370 + Math.random() * 110),
                 letter,
                 kind: pType.kind,
                 label: pType.label,
@@ -1100,7 +1157,7 @@ function gameLoop(now, bridge) {
             p.x += p.vx * dt;
             p.pulse += dt * 9;
 
-            if (!p.collected && Math.hypot(surfer.x - p.x, surfer.y - p.y) < 38) {
+            if (!p.collected && Math.hypot(surfer.x - p.x, surfer.y - p.y) < 40) {
                 collectPowerUp(p);
             }
             if (p.collected || p.x < -60) {
@@ -1108,22 +1165,25 @@ function gameLoop(now, bridge) {
             }
         }
 
+        // =====================================================================
+        // SPAWN & UPDATE SEAGULLS & SHARKS (MORE FORGIVING SPACING & HITBOXES)
+        // =====================================================================
         hazardTimer -= dt;
         if (hazardTimer <= 0) {
-            hazardTimer = 1.15 + Math.random() * 0.75;
-            if (Math.random() < 0.52) {
+            hazardTimer = 2.15 + Math.random() * 1.25; // Nearly 2x more breathing room between hazards
+            if (Math.random() < 0.55) {
                 seagulls.push({
                     x: W + 30,
-                    y: Math.round(H * 0.14 + Math.random() * 45),
-                    vx: -(490 + Math.random() * 160),
+                    y: Math.round(H * 0.14 + Math.random() * 42),
+                    vx: -(360 + Math.random() * 110),
                     flap: Math.random() * Math.PI * 2,
                     hit: false
                 });
             } else {
                 sharks.push({
                     x: W + 30,
-                    y: Math.round(H * 0.76 + Math.random() * 26),
-                    vx: -(540 + Math.random() * 170)
+                    y: Math.round(H * 0.78 + Math.random() * 22),
+                    vx: -(370 + Math.random() * 110)
                 });
             }
         }
@@ -1132,7 +1192,7 @@ function gameLoop(now, bridge) {
             const g = seagulls[i];
             g.x += g.vx * dt;
             g.flap += dt * 22;
-            if (!g.hit && Math.hypot(surfer.x - g.x, surfer.y - g.y) < 36) {
+            if (!g.hit && Math.hypot(surfer.x - g.x, surfer.y - g.y) < 38) {
                 g.hit = true;
                 const gullBonus = 350 * surfer.comboMult;
                 currentRideScore += gullBonus;
@@ -1145,7 +1205,8 @@ function gameLoop(now, bridge) {
         for (let i = sharks.length - 1; i >= 0; i--) {
             const s = sharks[i];
             s.x += s.vx * dt;
-            if (!surfer.airborne && !surfer.dashTarget && Math.hypot(surfer.x - s.x, surfer.y - s.y) < 28) {
+            // Tighter, fairer shark fin hitbox (19px) so close dodges feel rewarding
+            if (!surfer.airborne && !surfer.dashTarget && Math.hypot(surfer.x - s.x, surfer.y - s.y) < 19) {
                 triggerWipeout('SHARK ENCOUNTER!');
                 break;
             }
@@ -1305,7 +1366,7 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.stroke();
     ctx.restore();
 
-    const barrelWidth = W * 0.38;
+    const barrelWidth = W * 0.40;
     const { lipY: pocketLipY, troughY: pocketTroughY } = getWaveGeometry(barrelWidth * 0.45, W, H, t);
 
     ctx.save();
@@ -1392,7 +1453,7 @@ function renderOceanScene(ctx, W, H, t) {
 }
 
 function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
-    const barrelSpan = W * 0.40;
+    const barrelSpan = W * 0.42;
     const { lipY } = getWaveGeometry(barrelSpan * 0.45, W, H, t);
 
     ctx.save();
@@ -1542,6 +1603,11 @@ function drawSurferSprite(ctx, s, t, isWipeout) {
         ctx.restore();
     }
 
+    // Flip sprite horizontally when surfing backwards (switch-stance) into the barrel!
+    if (s.facing === -1) {
+        ctx.scale(-1, 1);
+    }
+
     if (!s.airborne && !isWipeout) {
         ctx.rotate(s.angle * 0.45);
     }
@@ -1575,7 +1641,7 @@ function renderSurfHUD(ctx, W, H) {
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.beginPath();
-    ctx.roundRect(12, 10, 275, 48, 10);
+    ctx.roundRect(12, 10, 295, 48, 10);
     ctx.fill();
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.5;
@@ -1589,7 +1655,8 @@ function renderSurfHUD(ctx, W, H) {
     ctx.fillStyle = '#38bdf8';
     ctx.font = '800 11px -apple-system, sans-serif';
     const shieldTag = surfer.hasShield ? ' • 🛡️ SHIELD' : '';
-    ctx.fillText(`WAVE: +${Math.floor(currentRideScore)} (x${surfer.comboMult})${shieldTag}`, 22, 47);
+    const stanceTag = surfer.facing === -1 ? ' • 🔄 SWITCH' : '';
+    ctx.fillText(`WAVE: +${Math.floor(currentRideScore)} (x${surfer.comboMult})${shieldTag}${stanceTag}`, 22, 47);
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.beginPath();
@@ -1606,13 +1673,13 @@ function renderSurfHUD(ctx, W, H) {
     ctx.fillText(`BOARDS: ${boardsDisplay}`, W - 22, 48);
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-    ctx.fillRect(W / 2 - 285, H - 24, 570, 20);
+    ctx.fillRect(W / 2 - 300, H - 24, 600, 20);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e0f2fe';
     ctx.font = '800 11px -apple-system, sans-serif';
     const upLabel = assignedUpNote ? assignedUpNote.toUpperCase() : 'HIGH';
     const downLabel = assignedDownNote ? assignedDownNote.toUpperCase() : 'LOW';
-    ctx.fillText(`NOTE LETTERS = POWER-UP GLIDE  •  ${upLabel} = UP  •  ${downLabel} = DOWN`, W / 2, H - 10);
+    ctx.fillText(`NOTE LETTERS = POWER-UP GLIDE  •  ${upLabel} = UP/FWD  •  ${downLabel} = DOWN/BARREL`, W / 2, H - 10);
 
     ctx.restore();
 }
