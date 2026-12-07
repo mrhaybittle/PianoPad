@@ -101,7 +101,7 @@ const surfer = {
     vy: 0,
     angle: 0,
     targetAngle: 0,
-    speed: 640,          // ~3x faster than original 220
+    speed: 640,
     airborne: false,
     airRotation: 0,
     airTime: 0,
@@ -110,13 +110,13 @@ const surfer = {
     ducking: false,
     comboMult: 1,
     hasShield: false,
-    dashTarget: null,    // Power-up object surfer is rocketing toward
+    dashTarget: null,
     dashTimer: 0
 };
 
 // Wave, Power-Ups & Hazards State
 let wavePhase = 0;
-let foamX = 95;
+let foamX = 115;
 let particles = [];
 let seagulls = [];
 let sharks = [];
@@ -368,7 +368,7 @@ function resetSurferRun() {
 
     currentRideScore = 0;
     judgeScores = [];
-    foamX = Math.round(W * 0.11);
+    foamX = Math.round(W * 0.12);
     seagulls = [];
     sharks = [];
     powerUps = [];
@@ -396,13 +396,11 @@ function spawnSpray(x, y, count = 8, color = '#ffffff', speedMult = 1.6) {
     }
 }
 
-// Check if played note letter matches an active musical power-up on screen
 function tryLockOntoPowerUp(playedLetter) {
     if (!playedLetter) return false;
     const targetLetter = playedLetter.replace(/[^A-G]/gi, '').toUpperCase();
     if (!targetLetter) return false;
 
-    // Pick closest active power-up matching the played letter
     let best = null;
     let bestDist = Infinity;
     for (const p of powerUps) {
@@ -479,10 +477,8 @@ export function handleBarrelBreakInput(noteStr, bridge) {
     const letterMatch = cleanNote.match(/^([a-g])/i);
     const playedLetter = letterMatch ? letterMatch[1].toUpperCase() : null;
 
-    // 1. Priority: If played note matches an on-screen musical power-up letter, rocket straight to it!
     const matchedPowerUp = playedLetter ? tryLockOntoPowerUp(playedLetter) : false;
 
-    // 2. Also calculate keyboard position for normal carving if no power-up matched
     const state = bridge?.getState ? bridge.getState() : null;
     const layout = state?.keyLayout;
 
@@ -513,10 +509,11 @@ export function handleBarrelBreakInput(noteStr, bridge) {
 }
 
 function getWaveGeometry(x, W, H, t) {
-    // 3x faster wave oscillation
-    const swell = Math.sin(t * 5.8 + x * 0.007) * 16 + Math.cos(t * 3.6 - x * 0.005) * 10;
-    const lipY = Math.round(H * 0.26 + swell);
-    const troughY = Math.round(H * 0.84 + Math.sin(t * 4.5 + x * 0.006) * 8);
+    // Organic rolling crest that peaks near the barrel curl and tapers smoothly to the right
+    const barrelPeak = Math.exp(-Math.pow((x - W * 0.24) / (W * 0.28), 2)) * 22;
+    const swell = Math.sin(t * 4.2 + x * 0.0055) * 11 + Math.cos(t * 2.8 - x * 0.004) * 7;
+    const lipY = Math.round(H * 0.26 - barrelPeak + swell);
+    const troughY = Math.round(H * 0.87 + Math.sin(t * 3.5 + x * 0.005) * 6);
     return { lipY, troughY };
 }
 
@@ -534,7 +531,6 @@ function computeJudgeScores(ridePts, reason) {
 function triggerWipeout(reason) {
     if (gamePhase !== 'surfing') return;
 
-    // Shield absorbs wipeout!
     if (surfer.hasShield) {
         surfer.hasShield = false;
         surfer.speed = 760;
@@ -546,7 +542,7 @@ function triggerWipeout(reason) {
     }
 
     gamePhase = 'wipeout';
-    wipeoutTimer = 1.6; // Faster respawn for high-speed flow
+    wipeoutTimer = 1.6;
     wipeoutReason = reason;
     lives--;
 
@@ -622,9 +618,6 @@ function gameLoop(now, bridge) {
 
         const { lipY, troughY } = getWaveGeometry(surfer.x, W, H, wavePhase);
 
-        // =====================================================================
-        // POWER-UP AUTO-DASH MAGNET MOVEMENT
-        // =====================================================================
         if (surfer.dashTarget && !surfer.dashTarget.collected && surfer.dashTimer > 0) {
             surfer.dashTimer -= dt;
             const target = surfer.dashTarget;
@@ -641,7 +634,7 @@ function gameLoop(now, bridge) {
                 surfer.y = target.y;
                 collectPowerUp(target);
             } else {
-                const dashSpeed = 1650; // Lightning-fast snap to the power-up
+                const dashSpeed = 1650;
                 surfer.x += (dx / dist) * dashSpeed * dt;
                 surfer.y += (dy / dist) * dashSpeed * dt;
             }
@@ -654,7 +647,7 @@ function gameLoop(now, bridge) {
             if (surfer.airborne) {
                 surfer.airTime += dt;
                 surfer.airRotation += Math.abs(surfer.angle - prevAngle);
-                surfer.vy += 1180 * dt; // 3x snappier gravity arc
+                surfer.vy += 1180 * dt;
                 surfer.y += surfer.vy * dt;
                 surfer.x += (surfer.speed - 620) * 0.45 * dt;
 
@@ -686,7 +679,6 @@ function gameLoop(now, bridge) {
                     }
                 }
             } else {
-                // 3x faster wave-face carving
                 const verticalVel = Math.sin(surfer.angle) * surfer.speed * 1.15;
                 surfer.y += verticalVel * dt;
 
@@ -702,7 +694,6 @@ function gameLoop(now, bridge) {
                     if (surfer.targetAngle > 0) surfer.targetAngle = 0;
                 }
 
-                // Launch off the top lip into an Aerial!
                 if (surfer.y < lipY - 4) {
                     if (surfer.speed >= 560 && surfer.angle < -0.16) {
                         surfer.airborne = true;
@@ -718,9 +709,8 @@ function gameLoop(now, bridge) {
                     }
                 }
 
-                // Tube / Barrel Ride
-                const barrelZoneY = lipY + (troughY - lipY) * 0.38;
-                const inPocketX = surfer.x < W * 0.38;
+                const barrelZoneY = lipY + (troughY - lipY) * 0.40;
+                const inPocketX = surfer.x < W * 0.39;
                 if (!surfer.airborne && surfer.y <= barrelZoneY && inPocketX) {
                     surfer.inBarrel = true;
                     surfer.barrelTime += dt;
@@ -748,15 +738,11 @@ function gameLoop(now, bridge) {
             }
         }
 
-        // Dynamic Whitewater Foam Wall
-        foamX = W * 0.11 + Math.sin(wavePhase * 6.0) * 16;
+        foamX = W * 0.12 + Math.sin(wavePhase * 5.2) * 14;
         if (surfer.x <= foamX + 14 && !surfer.airborne && !surfer.dashTarget) {
             triggerWipeout('CAUGHT IN THE WHITEWATER!');
         }
 
-        // =====================================================================
-        // SPAWN & UPDATE MUSICAL NOTE POWER-UPS (3x SPEED)
-        // =====================================================================
         powerUpTimer -= dt;
         if (powerUpTimer <= 0) {
             powerUpTimer = 1.45 + Math.random() * 0.85;
@@ -764,7 +750,6 @@ function gameLoop(now, bridge) {
             const pType = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
             const { lipY: spawnLip, troughY: spawnTrough } = getWaveGeometry(W, W, H, wavePhase);
 
-            // Spawn across wave face, barrel pocket, or lip
             const yBand = Math.random();
             const py = yBand < 0.25
                 ? Math.max(46, spawnLip - 26)
@@ -773,7 +758,7 @@ function gameLoop(now, bridge) {
             powerUps.push({
                 x: W + 36,
                 y: py,
-                vx: -(460 + Math.random() * 140), // 3x scroll speed
+                vx: -(460 + Math.random() * 140),
                 letter,
                 kind: pType.kind,
                 label: pType.label,
@@ -798,9 +783,6 @@ function gameLoop(now, bridge) {
             }
         }
 
-        // =====================================================================
-        // SPAWN & UPDATE SEAGULLS & SHARKS (3x SPEED)
-        // =====================================================================
         hazardTimer -= dt;
         if (hazardTimer <= 0) {
             hazardTimer = 1.15 + Math.random() * 0.75;
@@ -857,11 +839,10 @@ function gameLoop(now, bridge) {
     }
 
     // =========================================================================
-    // RENDER SCENE, MUSICAL POWER-UPS, SURFER & HUD
+    // RENDER MULTI-LAYERED CURLING BARREL WAVE, POWER-UPS & SURFER
     // =========================================================================
     renderOceanScene(ctx, W, H, wavePhase);
 
-    // Draw golden lock-on beam when surfer is rocketing toward a power-up
     if (surfer.dashTarget && !surfer.dashTarget.collected) {
         ctx.save();
         ctx.strokeStyle = surfer.dashTarget.color;
@@ -876,7 +857,9 @@ function gameLoop(now, bridge) {
 
     drawPowerUps(ctx, powerUps);
     drawSurferSprite(ctx, surfer, wavePhase, gamePhase === 'wipeout');
-    drawCurlingBarrelLip(ctx, W, H, wavePhase, surfer.inBarrel);
+
+    // Foreground Curling Barrel Lip & Foam Curtain (renders in front of surfer inside tube!)
+    drawCurlingBarrelForeground(ctx, W, H, wavePhase, surfer.inBarrel);
 
     particles.forEach(p => {
         ctx.save();
@@ -941,39 +924,48 @@ function gameLoop(now, bridge) {
 }
 
 // =========================================================================
-// SCENE, POWER-UP & SPRITE RENDERERS
+// MULTI-LAYERED CURLING WAVE & SCENE RENDERERS
 // =========================================================================
 function renderOceanScene(ctx, W, H, t) {
+    // 1. California Sunset Sky with Horizon Glow & Distant Ocean Swell
     const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.34);
-    skyGrad.addColorStop(0, '#1e1b4b');
-    skyGrad.addColorStop(0.55, '#db2777');
-    skyGrad.addColorStop(1, '#f97316');
+    skyGrad.addColorStop(0, '#0f172a');
+    skyGrad.addColorStop(0.38, '#701a75');
+    skyGrad.addColorStop(0.75, '#e11d48');
+    skyGrad.addColorStop(1, '#fb923c');
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, H * 0.36);
 
+    // Retro Striped Setting Sun + Water Reflection
     const sunX = W * 0.78;
-    const sunY = H * 0.21;
+    const sunY = H * 0.19;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(sunX, sunY, 42, 0, Math.PI * 2);
-    ctx.fillStyle = '#facc15';
+    ctx.arc(sunX, sunY, 44, 0, Math.PI * 2);
+    ctx.fillStyle = '#fde047';
     ctx.fill();
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(sunX - 44, sunY + 8, 88, 4);
-    ctx.fillRect(sunX - 44, sunY + 18, 88, 5);
-    ctx.fillRect(sunX - 44, sunY + 29, 88, 6);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillRect(sunX - 46, sunY + 8, 92, 4);
+    ctx.fillRect(sunX - 46, sunY + 18, 92, 5);
+    ctx.fillRect(sunX - 46, sunY + 29, 92, 6);
     ctx.restore();
 
-    const waveGrad = ctx.createLinearGradient(0, H * 0.24, 0, H);
-    waveGrad.addColorStop(0, '#38bdf8');
-    waveGrad.addColorStop(0.35, '#0284c7');
-    waveGrad.addColorStop(0.8, '#0369a1');
-    waveGrad.addColorStop(1, '#0c4a6e');
+    // Distant Deep-Ocean Horizon Band
+    ctx.fillStyle = '#0c4a6e';
+    ctx.fillRect(0, H * 0.25, W, H * 0.08);
+
+    // 2. Main Sculpted Wave Wall (Rich Turquoise -> Cobalt -> Deep Teal)
+    const waveGrad = ctx.createLinearGradient(0, H * 0.18, 0, H);
+    waveGrad.addColorStop(0, '#5eead4');   // Translucent sunlit seafoam crest
+    waveGrad.addColorStop(0.18, '#06b6d4'); // Bright tropical turquoise upper face
+    waveGrad.addColorStop(0.55, '#0284c7'); // Rich Pacific blue mid-wall
+    waveGrad.addColorStop(0.88, '#0369a1'); // Deep trough water
+    waveGrad.addColorStop(1, '#082f49');    // Shadowed trough base
 
     ctx.fillStyle = waveGrad;
     ctx.beginPath();
     ctx.moveTo(0, H);
-    for (let x = 0; x <= W; x += 24) {
+    for (let x = 0; x <= W; x += 16) {
         const { lipY } = getWaveGeometry(x, W, H, t);
         ctx.lineTo(x, lipY);
     }
@@ -981,32 +973,75 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.closePath();
     ctx.fill();
 
-    // 3x faster water speed streaks
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.30)';
-    ctx.lineWidth = 2.5;
-    for (let row = 0; row < 6; row++) {
+    // 3. Sunlit Back-Glow Band Along Top Crest Edge
+    ctx.save();
+    ctx.strokeStyle = 'rgba(204, 251, 241, 0.75)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let x = foamX; x <= W; x += 16) {
+        const { lipY } = getWaveGeometry(x, W, H, t);
+        if (x === foamX) ctx.moveTo(x, lipY + 2);
+        else ctx.lineTo(x, lipY + 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Hollow Curling Barrel Cavern (Darker Curved Interior Pocket on Left)
+    const barrelWidth = W * 0.38;
+    const { lipY: pocketLipY, troughY: pocketTroughY } = getWaveGeometry(barrelWidth * 0.45, W, H, t);
+
+    ctx.save();
+    const cavernGrad = ctx.createLinearGradient(foamX, pocketLipY, barrelWidth, pocketTroughY);
+    cavernGrad.addColorStop(0, 'rgba(8, 47, 73, 0.88)');
+    cavernGrad.addColorStop(0.55, 'rgba(14, 116, 144, 0.55)');
+    cavernGrad.addColorStop(1, 'rgba(6, 182, 212, 0)');
+
+    ctx.fillStyle = cavernGrad;
+    ctx.beginPath();
+    ctx.moveTo(foamX, pocketLipY + 4);
+    ctx.quadraticCurveTo(barrelWidth * 0.85, pocketLipY + 12, barrelWidth, pocketLipY + (pocketTroughY - pocketLipY) * 0.58);
+    ctx.quadraticCurveTo(barrelWidth * 0.45, pocketTroughY * 0.86, foamX, pocketTroughY - 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 5. Sweeping Concave Wave-Face Flow Lines (Curving Up Toward the Lip)
+    ctx.save();
+    for (let row = 0; row < 7; row++) {
+        const frac = (row + 1) / 8;
+        ctx.strokeStyle = row % 2 === 0 ? 'rgba(204, 251, 241, 0.24)' : 'rgba(14, 116, 144, 0.28)';
+        ctx.lineWidth = row % 2 === 0 ? 2.2 : 3.0;
         ctx.beginPath();
-        const yOffset = 28 + row * 42;
-        for (let x = 0; x <= W; x += 32) {
-            const { lipY } = getWaveGeometry(x, W, H, t);
-            const wy = lipY + yOffset + Math.sin(x * 0.025 + t * 18 + row) * 5;
-            if (x === 0) ctx.moveTo(x, wy);
+        for (let x = foamX; x <= W; x += 24) {
+            const { lipY, troughY } = getWaveGeometry(x, W, H, t);
+            const wallH = troughY - lipY;
+            // Curves upward near the barrel pocket to show concave water suction
+            const suctionLift = Math.exp(-Math.pow((x - W * 0.28) / (W * 0.24), 2)) * (18 * (1 - frac));
+            const ripple = Math.sin(x * 0.024 + t * 18 + row * 1.4) * 3.5;
+            const wy = lipY + wallH * frac - suctionLift + ripple;
+            if (x === foamX) ctx.moveTo(x, wy);
             else ctx.lineTo(x, wy);
         }
         ctx.stroke();
     }
+    ctx.restore();
 
-    ctx.fillStyle = '#f8fafc';
+    // 6. Trough Bottom Whitewater & Shore-Break Foam Fringe
+    ctx.save();
+    ctx.fillStyle = 'rgba(240, 249, 255, 0.35)';
     ctx.beginPath();
-    ctx.moveTo(0, H * 0.22);
-    for (let y = H * 0.22; y <= H; y += 16) {
-        const puff = Math.sin(y * 0.08 + t * 22) * 14 + Math.cos(y * 0.04 - t * 14) * 10;
-        ctx.lineTo(foamX + puff, y);
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 24) {
+        const { troughY } = getWaveGeometry(x, W, H, t);
+        const chop = Math.sin(x * 0.05 + t * 16) * 4;
+        ctx.lineTo(x, troughY + chop);
     }
-    ctx.lineTo(0, H);
+    ctx.lineTo(W, H);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
 
+    // 7. Seagulls
     seagulls.forEach(g => {
         if (g.hit) return;
         ctx.save();
@@ -1022,10 +1057,11 @@ function renderOceanScene(ctx, W, H, t) {
         ctx.restore();
     });
 
+    // 8. Shark Dorsal Fins
     sharks.forEach(s => {
         ctx.save();
         ctx.translate(s.x, s.y);
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = '#1e293b';
         ctx.beginPath();
         ctx.moveTo(-14, 6);
         ctx.quadraticCurveTo(-4, -18, 10, -20);
@@ -1033,13 +1069,91 @@ function renderOceanScene(ctx, W, H, t) {
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.ellipse(0, 6, 18, 4, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
     });
+}
+
+function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
+    const barrelSpan = W * 0.40;
+    const { lipY } = getWaveGeometry(barrelSpan * 0.45, W, H, t);
+
+    ctx.save();
+
+    // 1. Translucent Overhanging Curling Lip Hood (Arching forward over the surfer)
+    ctx.globalAlpha = isSurferInside ? 0.56 : 0.90;
+    const hoodGrad = ctx.createLinearGradient(foamX, lipY - 14, barrelSpan, lipY + 62);
+    hoodGrad.addColorStop(0, '#f0fdfa');
+    hoodGrad.addColorStop(0.35, '#5eead4');
+    hoodGrad.addColorStop(0.75, '#06b6d4');
+    hoodGrad.addColorStop(1, 'rgba(6, 182, 212, 0)');
+
+    ctx.fillStyle = hoodGrad;
+    ctx.beginPath();
+    ctx.moveTo(foamX - 18, lipY - 8);
+    ctx.bezierCurveTo(
+        barrelSpan * 0.48, lipY - 22,
+        barrelSpan * 0.92, lipY - 4,
+        barrelSpan, lipY + 46
+    );
+    ctx.bezierCurveTo(
+        barrelSpan * 0.72, lipY + 26,
+        barrelSpan * 0.35, lipY + 28,
+        foamX + 12, lipY + 64
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    // Frothy White Lip Edge Along the Curling Tip
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(foamX + 8, lipY - 4);
+    ctx.quadraticCurveTo(barrelSpan * 0.65, lipY - 12, barrelSpan, lipY + 46);
+    ctx.stroke();
+
+    // 2. Multi-Layered Billowing Whitewater Explosion on the Left
+    ctx.globalAlpha = 1.0;
+
+    // Back shadow foam layer (cool ice-blue)
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.moveTo(0, lipY - 12);
+    for (let y = lipY - 12; y <= H; y += 14) {
+        const billow = Math.sin(y * 0.09 + t * 20) * 18 + Math.cos(y * 0.04 - t * 14) * 14;
+        ctx.lineTo(foamX + 16 + billow, y);
+    }
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid crisp white foam layer
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(0, lipY - 6);
+    for (let y = lipY - 6; y <= H; y += 12) {
+        const billow = Math.cos(y * 0.11 + t * 24) * 15 + Math.sin(y * 0.05 + t * 16) * 11;
+        ctx.lineTo(foamX + 4 + billow, y);
+    }
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Billowing circular seafoam puffs along the boiling edge
+    for (let y = lipY + 6; y < H - 10; y += 22) {
+        const puffX = foamX + 8 + Math.sin(y * 0.13 + t * 22) * 14;
+        const radius = 12 + Math.cos(y * 0.2 + t * 18) * 4;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.beginPath();
+        ctx.arc(puffX, y, Math.max(6, radius), 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    ctx.restore();
 }
 
 function drawPowerUps(ctx, list) {
@@ -1050,7 +1164,6 @@ function drawPowerUps(ctx, list) {
         ctx.save();
         ctx.translate(p.x, p.y);
 
-        // Outer glowing ring
         ctx.shadowColor = p.glow;
         ctx.shadowBlur = p.locked ? 24 : 14;
         ctx.fillStyle = '#0f172a';
@@ -1062,7 +1175,6 @@ function drawPowerUps(ctx, list) {
         ctx.lineWidth = p.locked ? 4 : 3;
         ctx.stroke();
 
-        // Bold Musical Note Letter inside orb
         ctx.shadowBlur = 0;
         ctx.fillStyle = p.color;
         ctx.font = '900 20px -apple-system, sans-serif';
@@ -1070,7 +1182,6 @@ function drawPowerUps(ctx, list) {
         ctx.textBaseline = 'middle';
         ctx.fillText(p.letter, 0, 1);
 
-        // Mini badge underneath showing power-up type
         ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
         ctx.fillRect(-32, r + 4, 64, 14);
         ctx.fillStyle = '#ffffff';
@@ -1081,29 +1192,8 @@ function drawPowerUps(ctx, list) {
     });
 }
 
-function drawCurlingBarrelLip(ctx, W, H, t, isSurferInside) {
-    const barrelSpan = W * 0.38;
-    const { lipY } = getWaveGeometry(barrelSpan * 0.5, W, H, t);
-
-    ctx.save();
-    ctx.globalAlpha = isSurferInside ? 0.52 : 0.85;
-    const curlGrad = ctx.createLinearGradient(0, lipY - 8, 0, lipY + 46);
-    curlGrad.addColorStop(0, '#e0f2fe');
-    curlGrad.addColorStop(0.5, '#38bdf8');
-    curlGrad.addColorStop(1, 'rgba(2, 132, 199, 0)');
-
-    ctx.fillStyle = curlGrad;
-    ctx.beginPath();
-    ctx.moveTo(foamX - 10, lipY - 6);
-    ctx.quadraticCurveTo(barrelSpan * 0.65, lipY - 14, barrelSpan, lipY + 26);
-    ctx.quadraticCurveTo(barrelSpan * 0.55, lipY + 14, foamX + 10, lipY + 44);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-}
-
 function selectPoseCell(s, t, isWipeout) {
-    const tick = Math.floor(t * 24); // 3x faster animation frame rate
+    const tick = Math.floor(t * 24);
     if (isWipeout) {
         const idx = Math.min(POSE_GRID.wipeout.length - 1, Math.floor((1.6 - wipeoutTimer) * 3.5));
         return POSE_GRID.wipeout[Math.max(0, idx)];
@@ -1133,7 +1223,6 @@ function drawSurferSprite(ctx, s, t, isWipeout) {
     ctx.save();
     ctx.translate(s.x, s.y);
 
-    // Shield Aura
     if (s.hasShield && !isWipeout) {
         ctx.save();
         ctx.strokeStyle = '#38bdf8';
