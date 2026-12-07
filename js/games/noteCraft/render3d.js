@@ -468,7 +468,7 @@ export function rebuildWorldMeshes() {
 
     const buckets = new Map();
 
-    // Base terrain floor (y = 1) across 512x384 world
+    // Base terrain floor (y = 1, plus exposed y = 0 dirt wherever y = 1 was dug out)
     for (let x = -WORLD_HALF_X; x < WORLD_HALF_X; x++) {
         for (let z = -WORLD_HALF_Z; z < WORLD_HALF_Z; z++) {
             const key = `${x}_1_${z}`;
@@ -479,6 +479,9 @@ export function rebuildWorldMeshes() {
             if (shouldRenderVoxel(blockId)) {
                 if (!buckets.has(blockId)) buckets.set(blockId, []);
                 buckets.get(blockId).push({ x, y: 1, z });
+            } else {
+                if (!buckets.has(BLOCKS.DIRT)) buckets.set(BLOCKS.DIRT, []);
+                buckets.get(BLOCKS.DIRT).push({ x, y: 0, z });
             }
         }
     }
