@@ -324,7 +324,7 @@ export function pushUndoEntry(changesArray) {
 
 export function breakTargetBlock() {
     const target = ncState.targetBlock;
-    if (!target || !target.hit || target.y <= 1) return null;
+if (!target || !target.hit || target.y < 1) return null;
 
     const teacher = isTeacherBuilder();
     const key = getCoordKey(target.x, target.y, target.z);
