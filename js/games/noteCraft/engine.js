@@ -74,12 +74,14 @@ export function canUserModifyBlock(x, y, z, options = {}) {
         return false;
     }
 
-    // 3. Protect legacy/unattributed non-air blocks that aren't part of the base terrain
-    const currentBlock = getBlockAt(bx, by, bz);
-    if (currentBlock !== BLOCKS.AIR && !ownerInfo) {
-        const baseBlock = getBaseTerrainBlock(bx, by, bz);
-        if (currentBlock !== baseBlock) {
-            return false;
+    // 3. Allow digging y === 1 ground/paths, while protecting pre-built campus structures above y = 1
+    if (by > 1) {
+        const currentBlock = getBlockAt(bx, by, bz);
+        if (currentBlock !== BLOCKS.AIR && !ownerInfo) {
+            const baseBlock = getBaseTerrainBlock(bx, by, bz);
+            if (currentBlock !== baseBlock) {
+                return false;
+            }
         }
     }
 
