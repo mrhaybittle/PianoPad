@@ -162,7 +162,6 @@ let surfMusicTimer = null;
 let surfMusicStep = 0;
 let surfMusicMuted = false;
 
-// Classic 16th-note double-picked California surf guitar riff (E Phrygian Dominant / Misirlou-inspired)
 const SURF_LEAD_FREQS = [
     164.81, 164.81, 174.61, 207.65,  220.00, 220.00, 246.94, 261.63,
     311.13, 311.13, 261.63, 246.94,  220.00, 207.65, 174.61, 164.81,
@@ -184,7 +183,6 @@ function startSurfMusic() {
         if (!audioCtx) return;
         surfMusicStep = 0;
 
-        // Fast 165 BPM 16th-note surf groove (~92 ms per step)
         surfMusicTimer = setInterval(() => {
             if (surfMusicMuted || gamePhase !== 'surfing' || !audioCtx) return;
             if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -192,7 +190,6 @@ function startSurfMusic() {
             const now = audioCtx.currentTime;
             const step = surfMusicStep % 32;
 
-            // 1. Twangy Surf Guitar Lead (sawtooth + bandpass filter)
             const leadFreq = SURF_LEAD_FREQS[step];
             if (leadFreq > 0) {
                 const osc = audioCtx.createOscillator();
@@ -216,7 +213,6 @@ function startSurfMusic() {
                 osc.stop(now + 0.09);
             }
 
-            // 2. Driving Surf Bass on eighth notes
             if (step % 2 === 0) {
                 const bassFreq = SURF_BASS_FREQS[(step / 2) % 16];
                 if (bassFreq > 0) {
@@ -235,7 +231,6 @@ function startSurfMusic() {
                 }
             }
 
-            // 3. Retro Chiptune Snare / Ride Click on backbeats
             if (step % 4 === 2) {
                 const nOsc = audioCtx.createOscillator();
                 const nGain = audioCtx.createGain();
@@ -641,7 +636,7 @@ function tryLockOntoPowerUp(playedLetter) {
     if (best) {
         best.locked = true;
         surfer.dashTarget = best;
-        surfer.dashTimer = 0.90; // Halved transition speed (smooth 0.9s glide)
+        surfer.dashTimer = 0.90;
         surfer.airborne = false;
         surfer.vy = 0;
         const freq = getNoteFrequency(`${targetLetter.toLowerCase()}2`);
@@ -681,40 +676,19 @@ function collectPowerUp(p) {
 
 function applySteerNormalized(norm) {
     if (surfer.airborne) {
-                surfer.airTime += dt;
-                surfer.airRotation += Math.abs(surfer.angle - prevAngle);
-                surfer.vy += 920 * dt; // Slightly more hang-time to line up landings
-                surfer.y += surfer.vy * dt;
-                surfer.x += (surfer.speed - 620) * 0.45 * dt;
-
-                if (surfer.y >= lipY + 6 && surfer.vy > 0) {
-                    surfer.airborne = false;
-                    surfer.y = lipY + 8;
-
-                    // Wrap angle cleanly into [-PI, +PI] for both + and - spins
-                    let normAngle = ((surfer.angle + Math.PI) % (Math.PI * 2) + (Math.PI * 2)) % (Math.PI * 2) - Math.PI;
-
-                    // Very forgiving landing: anywhere from -48° nose-up through +152° nose-down lands cleanly!
-                    if (normAngle >= -0.85 && normAngle <= 2.65) {
-                        const fullSpins = Math.floor((surfer.airRotation + 0.75) / (Math.PI * 2));
-                        const airPts = Math.round((250 + fullSpins * 450 + surfer.airTime * 220) * surfer.comboMult);
-                        currentRideScore += airPts;
-                        surfer.comboMult = Math.min(8, surfer.comboMult + 1);
-                        surfer.speed = Math.min(1100, surfer.speed + 140);
-                        surfer.angle = 0.22;
-                        surfer.targetAngle = 0.22;
-
-                        playSurfSfx('land');
-                        spawnSpray(surfer.x, surfer.y + 10, 20, '#ffffff', 1.7);
-                        const label = fullSpins >= 2
-                            ? `🔥 ${fullSpins * 360}° MEGA AIR! +${airPts}`
-                            : (fullSpins === 1 ? `🌀 360° AERIAL! +${airPts}` : `✈️ CLEAN RE-ENTRY! +${airPts}`);
-                        addCallout(surfer.x, surfer.y - 28, label, '#22c55e');
-                    } else {
-                        triggerWipeout('LANDED UPSIDE DOWN!');
-                    }
-                }
-            }
+        if (norm >= 0.5) {
+            surfer.targetAngle -= 0.85;
+        } else {
+            surfer.targetAngle += 0.85;
+        }
+    } else {
+        const steerAngle = (0.5 - norm) * 1.8;
+        surfer.targetAngle = Math.max(-0.95, Math.min(0.90, steerAngle));
+        surfer.ducking = norm < 0.28;
+        surfer.speed = Math.min(1080, surfer.speed + 42);
+        spawnSpray(surfer.x - 16, surfer.y + 8, 6, '#e0f2fe', 1.2);
+    }
+}
 
 export function handleBarrelBreakInput(noteStr, bridge) {
     const cleanNote = (noteStr || '').toLowerCase().trim();
@@ -741,7 +715,6 @@ export function handleBarrelBreakInput(noteStr, bridge) {
     } else if (assignedDownNote && cleanNote === assignedDownNote) {
         norm = 0.06;
     } else if (assignedUpNote && assignedDownNote) {
-        // Interpolate smoothly between the student's calibrated Down and Up MIDI pitches
         const p = noteToPitch(cleanNote);
         const pDown = noteToPitch(assignedDownNote);
         const pUp = noteToPitch(assignedUpNote);
@@ -889,7 +862,6 @@ function gameLoop(now, bridge) {
 
         const { lipY, troughY } = getWaveGeometry(surfer.x, W, H, wavePhase);
 
-        // Smooth halved-speed glide toward locked-on musical note power-up
         if (surfer.dashTarget && !surfer.dashTarget.collected && surfer.dashTimer > 0) {
             surfer.dashTimer -= dt;
             const target = surfer.dashTarget;
@@ -906,7 +878,7 @@ function gameLoop(now, bridge) {
                 surfer.y = target.y;
                 collectPowerUp(target);
             } else {
-                const dashSpeed = 820; // Halved from 1650 for smooth, readable glide
+                const dashSpeed = 820;
                 surfer.x += (dx / dist) * dashSpeed * dt;
                 surfer.y += (dy / dist) * dashSpeed * dt;
             }
@@ -919,7 +891,7 @@ function gameLoop(now, bridge) {
             if (surfer.airborne) {
                 surfer.airTime += dt;
                 surfer.airRotation += Math.abs(surfer.angle - prevAngle);
-                surfer.vy += 1180 * dt;
+                surfer.vy += 920 * dt;
                 surfer.y += surfer.vy * dt;
                 surfer.x += (surfer.speed - 620) * 0.45 * dt;
 
@@ -927,19 +899,16 @@ function gameLoop(now, bridge) {
                     surfer.airborne = false;
                     surfer.y = lipY + 8;
 
-                    let normAngle = surfer.angle % (Math.PI * 2);
-                    if (normAngle > Math.PI) normAngle -= Math.PI * 2;
-                    if (normAngle < -Math.PI) normAngle += Math.PI * 2;
+                    let normAngle = ((surfer.angle + Math.PI) % (Math.PI * 2) + (Math.PI * 2)) % (Math.PI * 2) - Math.PI;
 
-                    // Forgiving landing: any straight flat (-0.22 rad) or downward angle (+2.45 rad) lands cleanly!
-                    if (normAngle >= -0.22 && normAngle <= 2.45) {
-                        const fullSpins = Math.floor((surfer.airRotation + 0.55) / (Math.PI * 2));
+                    if (normAngle >= -0.85 && normAngle <= 2.65) {
+                        const fullSpins = Math.floor((surfer.airRotation + 0.75) / (Math.PI * 2));
                         const airPts = Math.round((250 + fullSpins * 450 + surfer.airTime * 220) * surfer.comboMult);
                         currentRideScore += airPts;
                         surfer.comboMult = Math.min(8, surfer.comboMult + 1);
                         surfer.speed = Math.min(1100, surfer.speed + 140);
-                        surfer.angle = Math.max(0.12, Math.min(0.65, normAngle));
-                        surfer.targetAngle = surfer.angle;
+                        surfer.angle = 0.22;
+                        surfer.targetAngle = 0.22;
 
                         playSurfSfx('land');
                         spawnSpray(surfer.x, surfer.y + 10, 20, '#ffffff', 1.7);
@@ -948,7 +917,7 @@ function gameLoop(now, bridge) {
                             : (fullSpins === 1 ? `🌀 360° AERIAL! +${airPts}` : `✈️ CLEAN RE-ENTRY! +${airPts}`);
                         addCallout(surfer.x, surfer.y - 28, label, '#22c55e');
                     } else {
-                        triggerWipeout('BAD LANDING ANGLE!');
+                        triggerWipeout('LANDED UPSIDE DOWN!');
                     }
                 }
             } else {
