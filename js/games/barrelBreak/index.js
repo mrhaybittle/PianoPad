@@ -681,19 +681,40 @@ function collectPowerUp(p) {
 
 function applySteerNormalized(norm) {
     if (surfer.airborne) {
-        if (norm >= 0.5) {
-            surfer.targetAngle -= 0.85;
-        } else {
-            surfer.targetAngle += 0.85;
-        }
-    } else {
-        const steerAngle = (0.5 - norm) * 1.8;
-        surfer.targetAngle = Math.max(-0.95, Math.min(0.90, steerAngle));
-        surfer.ducking = norm < 0.28;
-        surfer.speed = Math.min(1080, surfer.speed + 42);
-        spawnSpray(surfer.x - 16, surfer.y + 8, 6, '#e0f2fe', 1.2);
-    }
-}
+                surfer.airTime += dt;
+                surfer.airRotation += Math.abs(surfer.angle - prevAngle);
+                surfer.vy += 920 * dt; // Slightly more hang-time to line up landings
+                surfer.y += surfer.vy * dt;
+                surfer.x += (surfer.speed - 620) * 0.45 * dt;
+
+                if (surfer.y >= lipY + 6 && surfer.vy > 0) {
+                    surfer.airborne = false;
+                    surfer.y = lipY + 8;
+
+                    // Wrap angle cleanly into [-PI, +PI] for both + and - spins
+                    let normAngle = ((surfer.angle + Math.PI) % (Math.PI * 2) + (Math.PI * 2)) % (Math.PI * 2) - Math.PI;
+
+                    // Very forgiving landing: anywhere from -48° nose-up through +152° nose-down lands cleanly!
+                    if (normAngle >= -0.85 && normAngle <= 2.65) {
+                        const fullSpins = Math.floor((surfer.airRotation + 0.75) / (Math.PI * 2));
+                        const airPts = Math.round((250 + fullSpins * 450 + surfer.airTime * 220) * surfer.comboMult);
+                        currentRideScore += airPts;
+                        surfer.comboMult = Math.min(8, surfer.comboMult + 1);
+                        surfer.speed = Math.min(1100, surfer.speed + 140);
+                        surfer.angle = 0.22;
+                        surfer.targetAngle = 0.22;
+
+                        playSurfSfx('land');
+                        spawnSpray(surfer.x, surfer.y + 10, 20, '#ffffff', 1.7);
+                        const label = fullSpins >= 2
+                            ? `🔥 ${fullSpins * 360}° MEGA AIR! +${airPts}`
+                            : (fullSpins === 1 ? `🌀 360° AERIAL! +${airPts}` : `✈️ CLEAN RE-ENTRY! +${airPts}`);
+                        addCallout(surfer.x, surfer.y - 28, label, '#22c55e');
+                    } else {
+                        triggerWipeout('LANDED UPSIDE DOWN!');
+                    }
+                }
+            }
 
 export function handleBarrelBreakInput(noteStr, bridge) {
     const cleanNote = (noteStr || '').toLowerCase().trim();
