@@ -398,7 +398,7 @@ function buildCampusGroundBlueprint() {
                 polygonOffsetUnits: -1
             });
             campusBlueprintMesh = new THREE.Mesh(planeGeo, planeMat);
-            campusBlueprintMesh.position.set(0, 1.005, 0);
+            campusBlueprintMesh.position.set(0, 0.005, 0);
             if (scene) scene.add(campusBlueprintMesh);
         }
     );
