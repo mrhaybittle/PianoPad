@@ -49,8 +49,18 @@ const dynamicGamesRegistry = new Map();
 const replayLookupMap = new Map();
 let gamesDiscoveryPromise = null;
 
-function formatFilenameToTitle(filename) {
-    return filename
+function extractGameSlug(filePath) {
+    const cleanPath = filePath.replace(/\.js$/i, '');
+    const parts = cleanPath.split('/');
+    // If inside a subfolder with index.js (e.g. "pianoPong/index"), use the folder name
+    if (parts.length > 1 && parts[parts.length - 1].toLowerCase() === 'index') {
+        return parts[parts.length - 2];
+    }
+    return parts[parts.length - 1];
+}
+
+function formatFilenameToTitle(slug) {
+    return slug
         .replace(/\.js$/i, '')
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
         .replace(/[-_]+/g, ' ')
@@ -58,8 +68,8 @@ function formatFilenameToTitle(filename) {
         .trim();
 }
 
-function autoWireGameModule(filename, mod) {
-    const baseName = filename.replace(/\.js$/i, '');
+function autoWireGameModule(filePath, mod) {
+    const baseName = extractGameSlug(filePath);
     const keyNorm = baseName.toLowerCase();
     const profile = LEGACY_GAME_PROFILES[keyNorm] || {};
     const meta = mod.gameMeta || mod.default?.gameMeta || {};
@@ -123,7 +133,10 @@ async function discoverAndLoadMiniGames() {
             if (res.ok) {
                 const parsed = await res.json();
                 if (Array.isArray(parsed) && parsed.length > 0) {
-                    fileList = parsed.filter(f => typeof f === 'string' && f.endsWith('.js') && !f.startsWith('_'));
+                    fileList = parsed.filter(f => {
+                        if (typeof f !== 'string' || !f.endsWith('.js')) return false;
+                        return !f.split('/').some(segment => segment.startsWith('_'));
+                    });
                 }
             }
         } catch (err) {
@@ -144,7 +157,7 @@ async function discoverAndLoadMiniGames() {
         }));
 
         // Preserve manifest order for consistent UI rendering
-        const orderMap = new Map(uniqueFiles.map((f, idx) => [f.replace(/\.js$/i, '').toLowerCase(), idx]));
+        const orderMap = new Map(uniqueFiles.map((f, idx) => [extractGameSlug(f).toLowerCase(), idx]));
         loadedEntries.sort((a, b) => (orderMap.get(a.id.toLowerCase()) ?? 999) - (orderMap.get(b.id.toLowerCase()) ?? 999));
         return loadedEntries;
     })();
