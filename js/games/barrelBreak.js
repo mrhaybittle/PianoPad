@@ -835,3 +835,4 @@ function renderSurfHUD(ctx, W, H) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#facc15';
     ctx.font = '900 15px monospace';
+}
