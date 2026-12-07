@@ -1,5 +1,6 @@
 [
   ".chordBowl./chordBowl.chordBowlAssets.js",
+  "barrelBreak.js",
   "chordBowl.js",
   "chordBowl/chordBowlAssets.js",
   "clefHook.js",
