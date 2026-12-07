@@ -2,19 +2,6 @@ import { initAudio, playErrorClackSound, playTone } from './audio.js';
 import { getNoteFrequency, noteToPitch, pitchToNote, parsePianoPad, autoTransposeSong } from './musicTheory.js';
 import { APPS_SCRIPT_URL } from './config.js';
 import { renderAvatarHtml } from './avatarHelper.js';
-import { startRhythmEcho, handleRhythmEchoInput } from './games/rhythmEcho.js';
-import { startNoteSniper, handleNoteSniperInput } from './games/noteSniper.js';
-import { startFlappyPitch, handleFlappyPitchInput, stopFlappyPitch } from './games/flappyPitch.js';
-import { startStaffSurfers, handleStaffSurfersInput, stopStaffSurfers } from './games/staffSurfers.js';
-import { startLaserTag, handleLaserTagInput, handleLaserTagRelease, stopLaserTag } from './games/laserTag.js';
-import { startGridironGroove, handleGridironGrooveInput, stopGridironGroove } from './games/GridironGroove.js';
-import { startClefHook, handleClefHookInput, stopClefHook } from './games/clefHook.js';
-import { startSharpShooter, handleSharpShooterInput, handleSharpShooterRelease, stopSharpShooter } from './games/sharpShooter.js';
-import { startSkiSlalom, handleSkiSlalomInput, handleSkiSlalomRelease, stopSkiSlalom } from './games/skiSlalom.js';
-import { startPedalPoint, handlePedalPointInput, handlePedalPointRelease, stopPedalPoint } from './games/pedalPoint.js';
-import { startRockBall, handleRockBallInput, handleRockBallRelease, stopRockBall } from './games/rockBall.js';
-import { startErcRugby, handleErcRugbyInput, handleErcRugbyRelease, stopErcRugby } from './games/ercRugby.js';
-import { startChordBowl, handleChordBowlInput, handleChordBowlRelease, stopChordBowl } from './games/chordBowl.js';
 
 export const arcadeState = {
     activeMiniGame: null,
@@ -22,6 +9,157 @@ export const arcadeState = {
     isSongBattle: false,
     raceActive: false
 };
+
+// Fallback file list in case manifest.json hasn't been generated yet or offline
+const FALLBACK_GAME_FILES = [
+    'rhythmEcho.js',
+    'noteSniper.js',
+    'flappyPitch.js',
+    'staffSurfers.js',
+    'laserTag.js',
+    'GridironGroove.js',
+    'clefHook.js',
+    'sharpShooter.js',
+    'skiSlalom.js',
+    'pedalPoint.js',
+    'rockBall.js',
+    'ercRugby.js',
+    'chordBowl.js'
+];
+
+// Preserves custom icons, subtitles, and legacy mode IDs for existing games without touching their files
+const LEGACY_GAME_PROFILES = {
+    flappypitch: { id: 'flappyPitch', title: 'Flappy Pitch', icon: '🐦', subtitle: 'Steer with high & low notes' },
+    rhythmecho: { id: 'rhythmEcho', title: 'Rhythm Echo', icon: '🥁', subtitle: 'Tap back the beat' },
+    notesniper: { id: 'noteSniper', title: 'Note Sniper', icon: '🎯', subtitle: 'Sight-reading speed' },
+    staffsurfers: { id: 'staffSurfers', aliases: ['scaleSurfers'], title: 'Scale Surfers', icon: '🚇', subtitle: 'Dodge trains & hit notes' },
+    gridirongroove: { id: 'gridironGroove', title: 'Gridiron Groove', icon: '🏈', subtitle: 'Retro Bowl note passing' },
+    ercrugby: { id: 'ercRugby', aliases: ['erc sports rugby'], title: 'Scrum & Bass', icon: '🏉', subtitle: 'C–G lanes, tries & kicks', skipStaticCard: true },
+    clefhook: { id: 'clefHook', title: 'Clef Hook', icon: '🕷️', subtitle: 'Swing & flip across grapple nodes' },
+    sharpshooter: { id: 'sharpShooter', title: 'Sharp ♯ Shooter', icon: '⚽', subtitle: 'Penalty kick shootout' },
+    skislalom: { id: 'skiSlalom', title: '3D Ski Slalom', icon: '⛷️', subtitle: 'Carve gates & grind rails' },
+    rockball: { id: 'rockBall', title: 'RockBall', icon: '🎸', subtitle: 'Rock & Hip-Hop arcade pinball' },
+    pedalpoint: { id: 'pedalPoint', title: 'Pedal Point', icon: '🚵‍♂️', subtitle: '3D downhill MTB & melody trails' },
+    chordbowl: { id: 'chordBowl', title: 'ChordBowl', icon: '🎳', subtitle: 'MIDI pitch aim, hook & pentatonic pins', defaultVelocity: 86 },
+    lasertag: { id: 'laserTag', title: 'Laser Tag', icon: '🔫', subtitle: 'Live multiplayer pitch laser tag', hideHubButton: true }
+};
+
+// Dynamic Registry: maps activeMiniGame id -> { id, aliases, title, icon, subtitle, startFn, inputFn, releaseFn, stopFn, ... }
+const dynamicGamesRegistry = new Map();
+const replayLookupMap = new Map();
+let gamesDiscoveryPromise = null;
+
+function formatFilenameToTitle(filename) {
+    return filename
+        .replace(/\.js$/i, '')
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/[-_]+/g, ' ')
+        .replace(/\b\w/g, c => c.toUpperCase())
+        .trim();
+}
+
+function autoWireGameModule(filename, mod) {
+    const baseName = filename.replace(/\.js$/i, '');
+    const keyNorm = baseName.toLowerCase();
+    const profile = LEGACY_GAME_PROFILES[keyNorm] || {};
+    const meta = mod.gameMeta || mod.default?.gameMeta || {};
+
+    const exportEntries = Object.entries(mod);
+    const findFn = (regex) => {
+        const match = exportEntries.find(([name, val]) => typeof val === 'function' && regex.test(name));
+        return match ? match[1] : null;
+    };
+
+    const startFn = mod.start || mod.default?.start || findFn(/^start[A-Z0-9_]/);
+    if (!startFn) return null; // Skip non-game utility modules automatically
+
+    const inputFn = mod.onNoteDown || mod.handleInput || mod.default?.onNoteDown || findFn(/^handle.*Input$/);
+    const releaseFn = mod.onNoteUp || mod.handleRelease || mod.default?.onNoteUp || findFn(/^handle.*Release$/);
+    const stopFn = mod.stop || mod.default?.stop || findFn(/^stop[A-Z0-9_]/);
+
+    const id = meta.id || profile.id || (baseName.charAt(0).toLowerCase() + baseName.slice(1));
+    const title = meta.title || profile.title || formatFilenameToTitle(baseName);
+    const icon = meta.icon || profile.icon || '🎮';
+    const subtitle = meta.subtitle || profile.subtitle || 'PianoPad Arcade Mini-Game';
+    const aliases = [id, ...(meta.aliases || []), ...(profile.aliases || [])];
+
+    const entry = {
+        id,
+        aliases,
+        title,
+        icon,
+        subtitle,
+        hideHubButton: Boolean(meta.hideHubButton || profile.hideHubButton),
+        skipStaticCard: Boolean(meta.skipStaticCard || profile.skipStaticCard),
+        defaultVelocity: meta.defaultVelocity ?? profile.defaultVelocity ?? null,
+        startFn,
+        inputFn,
+        releaseFn,
+        stopFn
+    };
+
+    aliases.forEach(alias => dynamicGamesRegistry.set(alias, entry));
+    replayLookupMap.set(title.replace(/♯/g, '').replace(/\s+/g, ' ').trim().toLowerCase(), () => launchDynamicGame(entry));
+    replayLookupMap.set(id.toLowerCase(), () => launchDynamicGame(entry));
+
+    // Expose global launch/start helpers so legacy buttons/links keep working
+    const pascalName = baseName.charAt(0).toUpperCase() + baseName.slice(1);
+    window[`launch${pascalName}`] = (...args) => launchDynamicGame(entry, ...args);
+    window[`start${pascalName}`] = (b, ...args) => {
+        document.getElementById('game-results-modal')?.classList.remove('open');
+        entry.startFn(b || gameBridgeHelper, ...args);
+    };
+
+    return entry;
+}
+
+async function discoverAndLoadMiniGames() {
+    if (gamesDiscoveryPromise) return gamesDiscoveryPromise;
+
+    gamesDiscoveryPromise = (async () => {
+        let fileList = FALLBACK_GAME_FILES;
+        try {
+            const res = await fetch(`./js/games/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
+            if (res.ok) {
+                const parsed = await res.json();
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    fileList = parsed.filter(f => typeof f === 'string' && f.endsWith('.js') && !f.startsWith('_'));
+                }
+            }
+        } catch (err) {
+            console.warn('Using fallback mini-game list:', err);
+        }
+
+        const uniqueFiles = [...new Set(fileList)];
+        const loadedEntries = [];
+
+        await Promise.all(uniqueFiles.map(async (file) => {
+            try {
+                const mod = await import(`./games/${file}`);
+                const entry = autoWireGameModule(file, mod);
+                if (entry) loadedEntries.push(entry);
+            } catch (err) {
+                console.warn(`Failed to load mini-game module "${file}":`, err);
+            }
+        }));
+
+        // Preserve manifest order for consistent UI rendering
+        const orderMap = new Map(uniqueFiles.map((f, idx) => [f.replace(/\.js$/i, '').toLowerCase(), idx]));
+        loadedEntries.sort((a, b) => (orderMap.get(a.id.toLowerCase()) ?? 999) - (orderMap.get(b.id.toLowerCase()) ?? 999));
+        return loadedEntries;
+    })();
+
+    return gamesDiscoveryPromise;
+}
+
+function launchDynamicGame(entry, ...extraArgs) {
+    document.getElementById('game-results-modal')?.classList.remove('open');
+    if (entry.id === 'laserTag') {
+        openArcadeHub();
+        document.getElementById('arcade-hub')?.classList.remove('open');
+    }
+    entry.startFn(gameBridgeHelper, ...extraArgs);
+}
 
 let simonSequence = [];
 let simonPlayerIndex = 0;
@@ -57,154 +195,45 @@ export function initMiniGamesBridge(deps) {
     injectNewArcadeButtons();
 }
 
-function injectNewArcadeButtons() {
+async function injectNewArcadeButtons() {
     const hub = document.getElementById('arcade-hub');
     if (!hub) return;
 
     const btnContainer = hub.querySelector('.arcade-grid') || hub;
+    const entries = await discoverAndLoadMiniGames();
 
-    if (!document.getElementById('btn-arcade-flappy-pitch')) {
-        const flappyBtn = document.createElement('button');
-        flappyBtn.type = 'button';
-        flappyBtn.id = 'btn-arcade-flappy-pitch';
-        flappyBtn.className = 'arcade-card-btn';
-        flappyBtn.onclick = () => launchFlappyPitch();
-        flappyBtn.innerHTML = `<span style="font-size:1.5rem;">🐦</span><strong>Flappy Pitch</strong><small>Steer with high & low notes</small>`;
-        btnContainer.appendChild(flappyBtn);
-    }
+    entries.forEach(entry => {
+        if (entry.hideHubButton) return;
+        const btnId = `btn-arcade-${entry.id.toLowerCase()}`;
+        if (document.getElementById(btnId)) return;
 
-    if (!document.getElementById('btn-arcade-rhythm-echo')) {
-        const rhythmBtn = document.createElement('button');
-        rhythmBtn.type = 'button';
-        rhythmBtn.id = 'btn-arcade-rhythm-echo';
-        rhythmBtn.className = 'arcade-card-btn';
-        rhythmBtn.onclick = () => launchRhythmEcho();
-        rhythmBtn.innerHTML = `<span style="font-size:1.5rem;">🥁</span><strong>Rhythm Echo</strong><small>Tap back the beat</small>`;
-        btnContainer.appendChild(rhythmBtn);
-    }
+        // Avoid duplicating static HTML cards like ERC Rugby if already present
+        if (entry.skipStaticCard && document.getElementById('erc-rugby-static-card')) return;
 
-    if (!document.getElementById('btn-arcade-note-sniper')) {
-        const sniperBtn = document.createElement('button');
-        sniperBtn.type = 'button';
-        sniperBtn.id = 'btn-arcade-note-sniper';
-        sniperBtn.className = 'arcade-card-btn';
-        sniperBtn.onclick = () => launchNoteSniper();
-        sniperBtn.innerHTML = `<span style="font-size:1.5rem;">🎯</span><strong>Note Sniper</strong><small>Sight-reading speed</small>`;
-        btnContainer.appendChild(sniperBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-staff-surfers') && !document.getElementById('btn-arcade-scale-surfers')) {
-        const surfersBtn = document.createElement('button');
-        surfersBtn.type = 'button';
-        surfersBtn.id = 'btn-arcade-staff-surfers';
-        surfersBtn.className = 'arcade-card-btn';
-        surfersBtn.onclick = () => launchScaleSurfers();
-        surfersBtn.innerHTML = `<span style="font-size:1.5rem;">🚇</span><strong>Scale Surfers</strong><small>Dodge trains & hit notes</small>`;
-        btnContainer.appendChild(surfersBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-gridiron-groove')) {
-        const gridironBtn = document.createElement('button');
-        gridironBtn.type = 'button';
-        gridironBtn.id = 'btn-arcade-gridiron-groove';
-        gridironBtn.className = 'arcade-card-btn';
-        gridironBtn.onclick = () => launchGridironGroove();
-        gridironBtn.innerHTML = `<span style="font-size:1.5rem;">🏈</span><strong>Gridiron Groove</strong><small>Retro Bowl note passing</small>`;
-        btnContainer.appendChild(gridironBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-erc-rugby')) {
-        const rugbyBtn = document.createElement('button');
-        rugbyBtn.type = 'button';
-        rugbyBtn.id = 'btn-arcade-erc-rugby';
-        rugbyBtn.className = 'arcade-card-btn';
-        rugbyBtn.onclick = () => launchErcRugby();
-        rugbyBtn.innerHTML = `<span style="font-size:1.5rem;">🏉</span><strong>Scrum & Bass</strong><small>C–G lanes, tries &amp; kicks</small>`;
-        btnContainer.appendChild(rugbyBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-clef-hook')) {
-        const clefHookBtn = document.createElement('button');
-        clefHookBtn.type = 'button';
-        clefHookBtn.id = 'btn-arcade-clef-hook';
-        clefHookBtn.className = 'arcade-card-btn';
-        clefHookBtn.onclick = () => launchClefHook();
-        clefHookBtn.innerHTML = `<span style="font-size:1.5rem;">🕷️</span><strong>Clef Hook</strong><small>Swing & flip across grapple nodes</small>`;
-        btnContainer.appendChild(clefHookBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-sharp-shooter')) {
-        const sharpBtn = document.createElement('button');
-        sharpBtn.type = 'button';
-        sharpBtn.id = 'btn-arcade-sharp-shooter';
-        sharpBtn.className = 'arcade-card-btn';
-        sharpBtn.onclick = () => launchSharpShooter();
-        sharpBtn.innerHTML = `<span style="font-size:1.5rem;">⚽</span><strong>Sharp <span style="color:#facc15;">♯</span> Shooter</strong><small>Penalty kick shootout</small>`;
-        btnContainer.appendChild(sharpBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-ski-slalom')) {
-        const skiBtn = document.createElement('button');
-        skiBtn.type = 'button';
-        skiBtn.id = 'btn-arcade-ski-slalom';
-        skiBtn.className = 'arcade-card-btn';
-        skiBtn.onclick = () => launchSkiSlalom();
-        skiBtn.innerHTML = `<span style="font-size:1.5rem;">⛷️</span><strong>3D Ski Slalom</strong><small>Carve gates & grind rails</small>`;
-        btnContainer.appendChild(skiBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-rockball')) {
-        const rockBallBtn = document.createElement('button');
-        rockBallBtn.type = 'button';
-        rockBallBtn.id = 'btn-arcade-rockball';
-        rockBallBtn.className = 'arcade-card-btn';
-        rockBallBtn.onclick = () => launchRockBall();
-        rockBallBtn.innerHTML = `<span style="font-size:1.5rem;">🎸</span><strong>RockBall</strong><small>Rock &amp; Hip-Hop arcade pinball</small>`;
-        btnContainer.appendChild(rockBallBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-pedal-point')) {
-        const mtbBtn = document.createElement('button');
-        mtbBtn.type = 'button';
-        mtbBtn.id = 'btn-arcade-pedal-point';
-        mtbBtn.className = 'arcade-card-btn';
-        mtbBtn.onclick = () => launchPedalPoint();
-        mtbBtn.innerHTML = `<span style="font-size:1.5rem;">🚵‍♂️</span><strong>Pedal Point</strong><small>3D downhill MTB & melody trails</small>`;
-        btnContainer.appendChild(mtbBtn);
-    }
-
-    if (!document.getElementById('btn-arcade-chordbowl')) {
-        const bowlBtn = document.createElement('button');
-        bowlBtn.type = 'button';
-        bowlBtn.id = 'btn-arcade-chordbowl';
-        bowlBtn.className = 'arcade-card-btn';
-        bowlBtn.onclick = () => launchChordBowl();
-        bowlBtn.innerHTML = `<span style="font-size:1.5rem;">🎳</span><strong>ChordBowl</strong><small>MIDI pitch aim, hook &amp; pentatonic pins</small>`;
-        btnContainer.appendChild(bowlBtn);
-    }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = btnId;
+        btn.className = 'arcade-card-btn';
+        btn.onclick = () => launchDynamicGame(entry);
+        btn.innerHTML = `<span style="font-size:1.5rem;">${entry.icon}</span><strong>${entry.title}</strong><small>${entry.subtitle}</small>`;
+        btnContainer.appendChild(btn);
+    });
 }
 
 function resolveReplayHandler(title, explicitReplayFn) {
     if (typeof explicitReplayFn === 'function') return explicitReplayFn;
 
-    const normalized = (title || '').trim().toLowerCase();
-    if (normalized === 'gridiron groove') return () => launchGridironGroove();
-    if (normalized === 'scale surfers' || normalized === 'staff surfers') return () => launchScaleSurfers();
-    if (normalized === 'flappy pitch') return () => launchFlappyPitch();
-    if (normalized === 'rhythm echo') return () => launchRhythmEcho();
-    if (normalized === 'note sniper') return () => launchNoteSniper();
+    const normalized = (title || '').replace(/♯/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
     if (normalized === 'simon taps') return () => startSimonTaps();
     if (normalized === 'mystery note') return () => startMysteryNote();
     if (normalized === 'drop dodge') return () => startDropDodge();
     if (normalized === 'combo strike') return () => startComboStrike();
-    if (normalized === 'clef hook') return () => launchClefHook();
-    if (normalized === 'sharp shooter') return () => launchSharpShooter();
-    if (normalized === '3d ski slalom' || normalized === 'ski slalom') return () => launchSkiSlalom();
-    if (normalized === 'pedal point') return () => launchPedalPoint();
-    if (normalized === 'rockball') return () => launchRockBall();
-    if (normalized === 'erc sports rugby' || normalized === 'erc rugby') return () => launchErcRugby();
-    if (normalized === 'chordbowl') return () => launchChordBowl();
-    return null;
+    if (normalized === 'erc sports rugby' || normalized === 'erc rugby') {
+        const rugbyEntry = dynamicGamesRegistry.get('ercRugby');
+        if (rugbyEntry) return () => launchDynamicGame(rugbyEntry);
+    }
+
+    return replayLookupMap.get(normalized) || null;
 }
 
 const gameBridgeHelper = {
@@ -270,6 +299,7 @@ export function stopBattlePolling() {
 export function openArcadeHub() {
     initAudio();
     bridge.stopSong();
+    injectNewArcadeButtons();
     document.getElementById('main-controls-bar').style.display = 'none';
     document.getElementById('timeline-box').style.display = 'none';
     document.getElementById('arcade-controls-bar').style.display = 'flex';
@@ -288,32 +318,18 @@ export function returnToPlayerHome() {
 }
 
 export function exitActiveMiniGame() {
-    stopFlappyPitch();
-    stopStaffSurfers();
-    stopLaserTag();
-    stopGridironGroove();
-    stopClefHook();
-    stopSharpShooter();
-    stopSkiSlalom();
-    stopPedalPoint();
-    stopRockBall();
-    stopErcRugby();
-    stopChordBowl();
+    const calledStops = new Set();
+    dynamicGamesRegistry.forEach(entry => {
+        if (entry.stopFn && !calledStops.has(entry.stopFn)) {
+            calledStops.add(entry.stopFn);
+            try { entry.stopFn(); } catch (e) {}
+        }
+    });
 
-    const gridironPopup = document.getElementById('gridiron-groove-popup');
-    if (gridironPopup) gridironPopup.style.display = 'none';
-
-    const surfersPopup = document.getElementById('scale-surfers-popup');
-    if (surfersPopup) surfersPopup.style.display = 'none';
-
-    const clefHookPopup = document.getElementById('clef-hook-popup');
-    if (clefHookPopup) clefHookPopup.style.display = 'none';
-
-    const sharpPopup = document.getElementById('sharp-shooter-popup');
-    if (sharpPopup) sharpPopup.style.display = 'none';
-
-    const skiPopup = document.getElementById('ski-slalom-calib-popup');
-    if (skiPopup) skiPopup.style.display = 'none';
+    ['gridiron-groove-popup', 'scale-surfers-popup', 'clef-hook-popup', 'sharp-shooter-popup', 'ski-slalom-calib-popup'].forEach(popupId => {
+        const el = document.getElementById(popupId);
+        if (el) el.style.display = 'none';
+    });
 
     arcadeState.activeMiniGame = null;
     bridge.setIsPlaying(false);
@@ -344,57 +360,16 @@ export function handleMiniGameNoteInput(noteStr) {
     const mode = arcadeState.activeMiniGame;
     if (!mode) return false;
 
-    if (mode === 'skiSlalom') {
-        handleSkiSlalomInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'pedalPoint') {
-        handlePedalPointInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'clefHook') {
-        window.__clefHookUsedDomKey = Boolean(document.querySelector('#keyboard .key.active'));
-        handleClefHookInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'sharpShooter') {
-        handleSharpShooterInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'laserTag') {
-        handleLaserTagInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'gridironGroove') {
-        handleGridironGrooveInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'staffSurfers' || mode === 'scaleSurfers') {
-        handleStaffSurfersInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'flappyPitch') {
-        handleFlappyPitchInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'rhythmEcho') {
-        handleRhythmEchoInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'noteSniper') {
-        handleNoteSniperInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'rockBall') {
-        handleRockBallInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'ercRugby') {
-        handleErcRugbyInput(noteStr, gameBridgeHelper);
-        return true;
-    }
-    if (mode === 'chordBowl') {
-        handleChordBowlInput(noteStr, 86);
+    const dynamicEntry = dynamicGamesRegistry.get(mode);
+    if (dynamicEntry && dynamicEntry.inputFn) {
+        if (mode === 'clefHook') {
+            window.__clefHookUsedDomKey = Boolean(document.querySelector('#keyboard .key.active'));
+        }
+        if (dynamicEntry.defaultVelocity !== null) {
+            dynamicEntry.inputFn(noteStr, dynamicEntry.defaultVelocity, gameBridgeHelper);
+        } else {
+            dynamicEntry.inputFn(noteStr, gameBridgeHelper);
+        }
         return true;
     }
 
@@ -449,32 +424,12 @@ export function handleMiniGameNoteInput(noteStr) {
 }
 
 export function handleMiniGameNoteRelease(noteStr) {
-    if (arcadeState.activeMiniGame === 'laserTag') {
-        handleLaserTagRelease(noteStr);
-        return true;
-    }
-    if (arcadeState.activeMiniGame === 'skiSlalom') {
-        handleSkiSlalomRelease(noteStr);
-        return true;
-    }
-    if (arcadeState.activeMiniGame === 'pedalPoint') {
-        handlePedalPointRelease(noteStr);
-        return true;
-    }
-    if (arcadeState.activeMiniGame === 'sharpShooter') {
-        handleSharpShooterRelease(noteStr);
-        return true;
-    }
-    if (arcadeState.activeMiniGame === 'rockBall') {
-        handleRockBallRelease(noteStr);
-        return true;
-    }
-    if (arcadeState.activeMiniGame === 'ercRugby') {
-        handleErcRugbyRelease(noteStr);
-        return true;
-    }
-    if (arcadeState.activeMiniGame === 'chordBowl') {
-        handleChordBowlRelease(noteStr);
+    const mode = arcadeState.activeMiniGame;
+    if (!mode) return false;
+
+    const dynamicEntry = dynamicGamesRegistry.get(mode);
+    if (dynamicEntry && dynamicEntry.releaseFn) {
+        dynamicEntry.releaseFn(noteStr, gameBridgeHelper);
         return true;
     }
     return false;
@@ -1339,76 +1294,14 @@ function handleSprintInput(noteStr) {
     }
 }
 
-export function launchRhythmEcho() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startRhythmEcho(gameBridgeHelper);
-}
-
-export function launchNoteSniper() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startNoteSniper(gameBridgeHelper);
-}
-
-export function launchFlappyPitch() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startFlappyPitch(gameBridgeHelper);
-}
-
-export function launchScaleSurfers() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startStaffSurfers(gameBridgeHelper);
-}
-
-// Backward-compatible alias if any HTML/module still calls launchStaffSurfers
+// Legacy alias kept for static HTML card compatibility
 export function launchStaffSurfers() {
-    launchScaleSurfers();
+    const entry = dynamicGamesRegistry.get('staffSurfers');
+    if (entry) launchDynamicGame(entry);
 }
 
-export function launchLaserTag(roomCode, isHost = false) {
-    openArcadeHub();
-    document.getElementById('arcade-hub')?.classList.remove('open');
-    startLaserTag(gameBridgeHelper, roomCode, isHost);
-}
-
-export function launchGridironGroove() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startGridironGroove(gameBridgeHelper);
-}
-
-export function launchClefHook() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startClefHook(gameBridgeHelper);
-}
-
-export function launchSharpShooter() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startSharpShooter(gameBridgeHelper);
-}
-
-export function launchSkiSlalom() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startSkiSlalom(gameBridgeHelper);
-}
-
-export function launchPedalPoint() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startPedalPoint(gameBridgeHelper);
-}
-
-export function launchRockBall() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startRockBall(gameBridgeHelper);
-}
-
-export function launchErcRugby() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startErcRugby(gameBridgeHelper);
-}
-
-export function launchChordBowl() {
-    document.getElementById('game-results-modal')?.classList.remove('open');
-    startChordBowl(gameBridgeHelper);
-}
+// Kick off game discovery immediately on module load
+discoverAndLoadMiniGames();
 
 Object.assign(window, {
     startSimonTaps,
@@ -1423,64 +1316,18 @@ Object.assign(window, {
     closeSprintOptionModal,
     triggerBattleAgain,
     forceEndSongBattle,
-    launchRhythmEcho,
-    launchNoteSniper,
-    launchFlappyPitch,
-    launchScaleSurfers,
     launchStaffSurfers,
     startScaleSurfers: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startStaffSurfers(b || gameBridgeHelper);
-    },
-    startStaffSurfers: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startStaffSurfers(b || gameBridgeHelper);
+        const entry = dynamicGamesRegistry.get('staffSurfers');
+        if (entry) {
+            document.getElementById('game-results-modal')?.classList.remove('open');
+            entry.startFn(b || gameBridgeHelper);
+        }
     },
     replayLastCustomMiniGame: () => {
         if (typeof lastCustomMiniGameReplay === 'function') {
             document.getElementById('game-results-modal')?.classList.remove('open');
             lastCustomMiniGameReplay();
         }
-    },
-    launchLaserTag,
-    launchGridironGroove,
-    startGridironGroove: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startGridironGroove(b || gameBridgeHelper);
-    },
-    launchClefHook,
-    startClefHook: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startClefHook(b || gameBridgeHelper);
-    },
-    launchSharpShooter,
-    startSharpShooter: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startSharpShooter(b || gameBridgeHelper);
-    },
-    launchSkiSlalom,
-    startSkiSlalom: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startSkiSlalom(b || gameBridgeHelper);
-    },
-    launchPedalPoint,
-    startPedalPoint: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startPedalPoint(b || gameBridgeHelper);
-    },
-    launchRockBall,
-    startRockBall: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startRockBall(b || gameBridgeHelper);
-    },
-    launchErcRugby,
-    startErcRugby: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startErcRugby(b || gameBridgeHelper);
-    },
-    launchChordBowl,
-    startChordBowl: (b) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        startChordBowl(b || gameBridgeHelper);
     }
 });
