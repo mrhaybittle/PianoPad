@@ -3,6 +3,21 @@ import { getNoteFrequency, noteToPitch, pitchToNote, parsePianoPad, autoTranspos
 import { APPS_SCRIPT_URL } from './config.js';
 import { renderAvatarHtml } from './avatarHelper.js';
 
+// Built-in core mini-games (statically imported for instant, guaranteed availability)
+import { startRhythmEcho, handleRhythmEchoInput } from './games/rhythmEcho.js';
+import { startNoteSniper, handleNoteSniperInput, stopNoteSniper } from './games/noteSniper.js';
+import { startFlappyPitch, handleFlappyPitchInput, stopFlappyPitch } from './games/flappyPitch.js';
+import { startStaffSurfers, handleStaffSurfersInput, stopStaffSurfers } from './games/staffSurfers.js';
+import { startLaserTag, handleLaserTagInput, handleLaserTagRelease, stopLaserTag } from './games/laserTag.js';
+import { startGridironGroove, handleGridironGrooveInput, stopGridironGroove } from './games/GridironGroove.js';
+import { startClefHook, handleClefHookInput, stopClefHook } from './games/clefHook.js';
+import { startSharpShooter, handleSharpShooterInput, handleSharpShooterRelease, stopSharpShooter } from './games/sharpShooter.js';
+import { startSkiSlalom, handleSkiSlalomInput, handleSkiSlalomRelease, stopSkiSlalom } from './games/skiSlalom.js';
+import { startPedalPoint, handlePedalPointInput, handlePedalPointRelease, stopPedalPoint } from './games/pedalPoint.js';
+import { startRockBall, handleRockBallInput, handleRockBallRelease, stopRockBall } from './games/rockBall.js';
+import { startErcRugby, handleErcRugbyInput, handleErcRugbyRelease, stopErcRugby } from './games/ercRugby.js';
+import { startChordBowl, handleChordBowlInput, handleChordBowlRelease, stopChordBowl } from './games/chordBowl.js';
+
 export const arcadeState = {
     activeMiniGame: null,
     miniGameFallSpeedMs: 3800,
@@ -10,49 +25,63 @@ export const arcadeState = {
     raceActive: false
 };
 
-// Fallback file list in case manifest.json hasn't been generated yet or offline
-const FALLBACK_GAME_FILES = [
-    'rhythmEcho.js',
-    'noteSniper.js',
-    'flappyPitch.js',
-    'staffSurfers.js',
-    'laserTag.js',
-    'GridironGroove.js',
-    'clefHook.js',
-    'sharpShooter.js',
-    'skiSlalom.js',
-    'pedalPoint.js',
-    'rockBall.js',
-    'ercRugby.js',
-    'chordBowl.js'
+// Built-in game definitions (guaranteed to work immediately without waiting for network fetch)
+const BUILTIN_GAMES = [
+    { id: 'flappyPitch', title: 'Flappy Pitch', icon: '🐦', subtitle: 'Steer with high & low notes', startFn: startFlappyPitch, inputFn: handleFlappyPitchInput, stopFn: stopFlappyPitch },
+    { id: 'rhythmEcho', title: 'Rhythm Echo', icon: '🥁', subtitle: 'Tap back the beat', startFn: startRhythmEcho, inputFn: handleRhythmEchoInput },
+    { id: 'noteSniper', title: 'Note Sniper', icon: '🎯', subtitle: 'Sight-reading speed', startFn: startNoteSniper, inputFn: handleNoteSniperInput, stopFn: stopNoteSniper },
+    { id: 'staffSurfers', aliases: ['scaleSurfers'], title: 'Scale Surfers', icon: '🚇', subtitle: 'Dodge trains & hit notes', startFn: startStaffSurfers, inputFn: handleStaffSurfersInput, stopFn: stopStaffSurfers },
+    { id: 'gridironGroove', title: 'Gridiron Groove', icon: '🏈', subtitle: 'Retro Bowl note passing', startFn: startGridironGroove, inputFn: handleGridironGrooveInput, stopFn: stopGridironGroove },
+    { id: 'ercRugby', aliases: ['erc sports rugby'], title: 'Scrum & Bass', icon: '🏉', subtitle: 'C–G lanes, tries & kicks', skipStaticCard: true, startFn: startErcRugby, inputFn: handleErcRugbyInput, releaseFn: handleErcRugbyRelease, stopFn: stopErcRugby },
+    { id: 'clefHook', title: 'Clef Hook', icon: '🕷️', subtitle: 'Swing & flip across grapple nodes', startFn: startClefHook, inputFn: handleClefHookInput, stopFn: stopClefHook },
+    { id: 'sharpShooter', title: 'Sharp ♯ Shooter', icon: '⚽', subtitle: 'Penalty kick shootout', startFn: startSharpShooter, inputFn: handleSharpShooterInput, releaseFn: handleSharpShooterRelease, stopFn: stopSharpShooter },
+    { id: 'skiSlalom', title: '3D Ski Slalom', icon: '⛷️', subtitle: 'Carve gates & grind rails', startFn: startSkiSlalom, inputFn: handleSkiSlalomInput, releaseFn: handleSkiSlalomRelease, stopFn: stopSkiSlalom },
+    { id: 'rockBall', title: 'RockBall', icon: '🎸', subtitle: 'Rock & Hip-Hop arcade pinball', startFn: startRockBall, inputFn: handleRockBallInput, releaseFn: handleRockBallRelease, stopFn: stopRockBall },
+    { id: 'pedalPoint', title: 'Pedal Point', icon: '🚵‍♂️', subtitle: '3D downhill MTB & melody trails', startFn: startPedalPoint, inputFn: handlePedalPointInput, releaseFn: handlePedalPointRelease, stopFn: stopPedalPoint },
+    { id: 'chordBowl', title: 'ChordBowl', icon: '🎳', subtitle: 'MIDI pitch aim, hook & pentatonic pins', defaultVelocity: 86, startFn: startChordBowl, inputFn: handleChordBowlInput, releaseFn: handleChordBowlRelease, stopFn: stopChordBowl },
+    { id: 'laserTag', title: 'Laser Tag', icon: '🔫', subtitle: 'Live multiplayer pitch laser tag', hideHubButton: true, startFn: startLaserTag, inputFn: handleLaserTagInput, releaseFn: handleLaserTagRelease, stopFn: stopLaserTag }
 ];
 
-// Preserves custom icons, subtitles, and legacy mode IDs for existing games without touching their files
-const LEGACY_GAME_PROFILES = {
-    flappypitch: { id: 'flappyPitch', title: 'Flappy Pitch', icon: '🐦', subtitle: 'Steer with high & low notes' },
-    rhythmecho: { id: 'rhythmEcho', title: 'Rhythm Echo', icon: '🥁', subtitle: 'Tap back the beat' },
-    notesniper: { id: 'noteSniper', title: 'Note Sniper', icon: '🎯', subtitle: 'Sight-reading speed' },
-    staffsurfers: { id: 'staffSurfers', aliases: ['scaleSurfers'], title: 'Scale Surfers', icon: '🚇', subtitle: 'Dodge trains & hit notes' },
-    gridirongroove: { id: 'gridironGroove', title: 'Gridiron Groove', icon: '🏈', subtitle: 'Retro Bowl note passing' },
-    ercrugby: { id: 'ercRugby', aliases: ['erc sports rugby'], title: 'Scrum & Bass', icon: '🏉', subtitle: 'C–G lanes, tries & kicks', skipStaticCard: true },
-    clefhook: { id: 'clefHook', title: 'Clef Hook', icon: '🕷️', subtitle: 'Swing & flip across grapple nodes' },
-    sharpshooter: { id: 'sharpShooter', title: 'Sharp ♯ Shooter', icon: '⚽', subtitle: 'Penalty kick shootout' },
-    skislalom: { id: 'skiSlalom', title: '3D Ski Slalom', icon: '⛷️', subtitle: 'Carve gates & grind rails' },
-    rockball: { id: 'rockBall', title: 'RockBall', icon: '🎸', subtitle: 'Rock & Hip-Hop arcade pinball' },
-    pedalpoint: { id: 'pedalPoint', title: 'Pedal Point', icon: '🚵‍♂️', subtitle: '3D downhill MTB & melody trails' },
-    chordbowl: { id: 'chordBowl', title: 'ChordBowl', icon: '🎳', subtitle: 'MIDI pitch aim, hook & pentatonic pins', defaultVelocity: 86 },
-    lasertag: { id: 'laserTag', title: 'Laser Tag', icon: '🔫', subtitle: 'Live multiplayer pitch laser tag', hideHubButton: true }
-};
+const BUILTIN_SLUGS = new Set([
+    'rhythmecho', 'notesniper', 'flappypitch', 'staffsurfers', 'scalesurfers',
+    'lasertag', 'gridirongroove', 'clefhook', 'sharpshooter', 'skislalom',
+    'pedalpoint', 'rockball', 'ercrugby', 'chordbowl'
+]);
 
-// Dynamic Registry: maps activeMiniGame id -> { id, aliases, title, icon, subtitle, startFn, inputFn, releaseFn, stopFn, ... }
+// Dynamic Registry: holds both built-in games and auto-discovered new games (like barrelBreak)
 const dynamicGamesRegistry = new Map();
 const replayLookupMap = new Map();
-let gamesDiscoveryPromise = null;
+let extraGamesDiscoveryPromise = null;
+
+function registerGameEntry(entry) {
+    const aliases = [entry.id, ...(entry.aliases || [])];
+    aliases.forEach(alias => dynamicGamesRegistry.set(alias, entry));
+
+    const cleanTitle = entry.title.replace(/♯/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    replayLookupMap.set(cleanTitle, () => launchDynamicGame(entry));
+    replayLookupMap.set(entry.id.toLowerCase(), () => launchDynamicGame(entry));
+
+    const pascalName = entry.id.charAt(0).toUpperCase() + entry.id.slice(1);
+    window[`launch${pascalName}`] = (...args) => launchDynamicGame(entry, ...args);
+    window[`start${pascalName}`] = (b, ...args) => {
+        document.getElementById('game-results-modal')?.classList.remove('open');
+        entry.startFn(b || gameBridgeHelper, ...args);
+    };
+}
+
+// Register all 13 built-in games synchronously right away
+BUILTIN_GAMES.forEach(g => registerGameEntry({
+    hideHubButton: false,
+    skipStaticCard: false,
+    defaultVelocity: null,
+    releaseFn: null,
+    stopFn: null,
+    ...g
+}));
 
 function extractGameSlug(filePath) {
     const cleanPath = filePath.replace(/\.js$/i, '');
     const parts = cleanPath.split('/');
-    // If inside a subfolder with index.js (e.g. "pianoPong/index"), use the folder name
     if (parts.length > 1 && parts[parts.length - 1].toLowerCase() === 'index') {
         return parts[parts.length - 2];
     }
@@ -68,12 +97,11 @@ function formatFilenameToTitle(slug) {
         .trim();
 }
 
-function autoWireGameModule(filePath, mod) {
+function autoWireNewGameModule(filePath, mod) {
     const baseName = extractGameSlug(filePath);
-    const keyNorm = baseName.toLowerCase();
-    const profile = LEGACY_GAME_PROFILES[keyNorm] || {};
-    const meta = mod.gameMeta || mod.default?.gameMeta || {};
+    if (BUILTIN_SLUGS.has(baseName.toLowerCase())) return null;
 
+    const meta = mod.gameMeta || mod.default?.gameMeta || {};
     const exportEntries = Object.entries(mod);
     const findFn = (regex) => {
         const match = exportEntries.find(([name, val]) => typeof val === 'function' && regex.test(name));
@@ -81,88 +109,73 @@ function autoWireGameModule(filePath, mod) {
     };
 
     const startFn = mod.start || mod.default?.start || findFn(/^start[A-Z0-9_]/);
-    if (!startFn) return null; // Skip non-game utility modules automatically
+    if (!startFn) return null;
 
     const inputFn = mod.onNoteDown || mod.handleInput || mod.default?.onNoteDown || findFn(/^handle.*Input$/);
     const releaseFn = mod.onNoteUp || mod.handleRelease || mod.default?.onNoteUp || findFn(/^handle.*Release$/);
     const stopFn = mod.stop || mod.default?.stop || findFn(/^stop[A-Z0-9_]/);
 
-    const id = meta.id || profile.id || (baseName.charAt(0).toLowerCase() + baseName.slice(1));
-    const title = meta.title || profile.title || formatFilenameToTitle(baseName);
-    const icon = meta.icon || profile.icon || '🎮';
-    const subtitle = meta.subtitle || profile.subtitle || 'PianoPad Arcade Mini-Game';
-    const aliases = [id, ...(meta.aliases || []), ...(profile.aliases || [])];
+    const id = meta.id || (baseName.charAt(0).toLowerCase() + baseName.slice(1));
+    const title = meta.title || formatFilenameToTitle(baseName);
+    const icon = meta.icon || '🎮';
+    const subtitle = meta.subtitle || 'PianoPad Arcade Mini-Game';
 
     const entry = {
         id,
-        aliases,
+        aliases: meta.aliases || [],
         title,
         icon,
         subtitle,
-        hideHubButton: Boolean(meta.hideHubButton || profile.hideHubButton),
-        skipStaticCard: Boolean(meta.skipStaticCard || profile.skipStaticCard),
-        defaultVelocity: meta.defaultVelocity ?? profile.defaultVelocity ?? null,
+        hideHubButton: Boolean(meta.hideHubButton),
+        skipStaticCard: Boolean(meta.skipStaticCard),
+        defaultVelocity: meta.defaultVelocity ?? null,
         startFn,
         inputFn,
         releaseFn,
         stopFn
     };
 
-    aliases.forEach(alias => dynamicGamesRegistry.set(alias, entry));
-    replayLookupMap.set(title.replace(/♯/g, '').replace(/\s+/g, ' ').trim().toLowerCase(), () => launchDynamicGame(entry));
-    replayLookupMap.set(id.toLowerCase(), () => launchDynamicGame(entry));
-
-    // Expose global launch/start helpers so legacy buttons/links keep working
-    const pascalName = baseName.charAt(0).toUpperCase() + baseName.slice(1);
-    window[`launch${pascalName}`] = (...args) => launchDynamicGame(entry, ...args);
-    window[`start${pascalName}`] = (b, ...args) => {
-        document.getElementById('game-results-modal')?.classList.remove('open');
-        entry.startFn(b || gameBridgeHelper, ...args);
-    };
-
+    registerGameEntry(entry);
     return entry;
 }
 
-async function discoverAndLoadMiniGames() {
-    if (gamesDiscoveryPromise) return gamesDiscoveryPromise;
+async function discoverExtraMiniGames() {
+    if (extraGamesDiscoveryPromise) return extraGamesDiscoveryPromise;
 
-    gamesDiscoveryPromise = (async () => {
-        let fileList = FALLBACK_GAME_FILES;
+    extraGamesDiscoveryPromise = (async () => {
+        const extraEntries = [];
         try {
             const res = await fetch(`./js/games/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
-            if (res.ok) {
-                const parsed = await res.json();
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                    fileList = parsed.filter(f => {
-                        if (typeof f !== 'string' || !f.endsWith('.js')) return false;
-                        return !f.split('/').some(segment => segment.startsWith('_'));
-                    });
+            if (!res.ok) return extraEntries;
+
+            const parsed = await res.json();
+            if (!Array.isArray(parsed)) return extraEntries;
+
+            const newFiles = parsed.filter(f => {
+                if (typeof f !== 'string' || !f.endsWith('.js')) return false;
+                if (f.split('/').some(seg => seg.startsWith('_'))) return false;
+                const slug = extractGameSlug(f).toLowerCase();
+                return !BUILTIN_SLUGS.has(slug);
+            });
+
+            await Promise.all(newFiles.map(async (file) => {
+                try {
+                    const mod = await import(`./games/${file}`);
+                    const entry = autoWireNewGameModule(file, mod);
+                    if (entry) extraEntries.push(entry);
+                } catch (err) {
+                    console.warn(`Failed to load new mini-game "${file}":`, err);
                 }
-            }
+            }));
+
+            extraEntries.sort((a, b) => a.title.localeCompare(b.title));
         } catch (err) {
-            console.warn('Using fallback mini-game list:', err);
+            console.warn('Could not fetch manifest.json for extra mini-games:', err);
         }
-
-        const uniqueFiles = [...new Set(fileList)];
-        const loadedEntries = [];
-
-        await Promise.all(uniqueFiles.map(async (file) => {
-            try {
-                const mod = await import(`./games/${file}`);
-                const entry = autoWireGameModule(file, mod);
-                if (entry) loadedEntries.push(entry);
-            } catch (err) {
-                console.warn(`Failed to load mini-game module "${file}":`, err);
-            }
-        }));
-
-        // Preserve manifest order for consistent UI rendering
-        const orderMap = new Map(uniqueFiles.map((f, idx) => [extractGameSlug(f).toLowerCase(), idx]));
-        loadedEntries.sort((a, b) => (orderMap.get(a.id.toLowerCase()) ?? 999) - (orderMap.get(b.id.toLowerCase()) ?? 999));
-        return loadedEntries;
+        return extraEntries;
     })();
 
-    return gamesDiscoveryPromise;
+    return extraGamesDiscoveryPromise;
 }
 
 function launchDynamicGame(entry, ...extraArgs) {
@@ -208,29 +221,33 @@ export function initMiniGamesBridge(deps) {
     injectNewArcadeButtons();
 }
 
+function appendArcadeButton(btnContainer, entry) {
+    if (entry.hideHubButton) return;
+    const btnId = `btn-arcade-${entry.id.toLowerCase()}`;
+    if (document.getElementById(btnId)) return;
+    if (entry.skipStaticCard && document.getElementById('erc-rugby-static-card')) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = btnId;
+    btn.className = 'arcade-card-btn';
+    btn.onclick = () => launchDynamicGame(entry);
+    btn.innerHTML = `<span style="font-size:1.5rem;">${entry.icon}</span><strong>${entry.title}</strong><small>${entry.subtitle}</small>`;
+    btnContainer.appendChild(btn);
+}
+
 async function injectNewArcadeButtons() {
     const hub = document.getElementById('arcade-hub');
     if (!hub) return;
 
     const btnContainer = hub.querySelector('.arcade-grid') || hub;
-    const entries = await discoverAndLoadMiniGames();
 
-    entries.forEach(entry => {
-        if (entry.hideHubButton) return;
-        const btnId = `btn-arcade-${entry.id.toLowerCase()}`;
-        if (document.getElementById(btnId)) return;
+    // 1. Render all 13 built-in game buttons immediately
+    BUILTIN_GAMES.forEach(entry => appendArcadeButton(btnContainer, entry));
 
-        // Avoid duplicating static HTML cards like ERC Rugby if already present
-        if (entry.skipStaticCard && document.getElementById('erc-rugby-static-card')) return;
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = btnId;
-        btn.className = 'arcade-card-btn';
-        btn.onclick = () => launchDynamicGame(entry);
-        btn.innerHTML = `<span style="font-size:1.5rem;">${entry.icon}</span><strong>${entry.title}</strong><small>${entry.subtitle}</small>`;
-        btnContainer.appendChild(btn);
-    });
+    // 2. Append any newly uploaded mini-games discovered from manifest.json
+    const extraEntries = await discoverExtraMiniGames();
+    extraEntries.forEach(entry => appendArcadeButton(btnContainer, entry));
 }
 
 function resolveReplayHandler(title, explicitReplayFn) {
@@ -1307,14 +1324,8 @@ function handleSprintInput(noteStr) {
     }
 }
 
-// Legacy alias kept for static HTML card compatibility
-export function launchStaffSurfers() {
-    const entry = dynamicGamesRegistry.get('staffSurfers');
-    if (entry) launchDynamicGame(entry);
-}
-
-// Kick off game discovery immediately on module load
-discoverAndLoadMiniGames();
+// Kick off extra game discovery immediately on module load
+discoverExtraMiniGames();
 
 Object.assign(window, {
     startSimonTaps,
@@ -1329,14 +1340,6 @@ Object.assign(window, {
     closeSprintOptionModal,
     triggerBattleAgain,
     forceEndSongBattle,
-    launchStaffSurfers,
-    startScaleSurfers: (b) => {
-        const entry = dynamicGamesRegistry.get('staffSurfers');
-        if (entry) {
-            document.getElementById('game-results-modal')?.classList.remove('open');
-            entry.startFn(b || gameBridgeHelper);
-        }
-    },
     replayLastCustomMiniGame: () => {
         if (typeof lastCustomMiniGameReplay === 'function') {
             document.getElementById('game-results-modal')?.classList.remove('open');
