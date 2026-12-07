@@ -8,6 +8,8 @@ const npcMeshes = new Map();
 const animalMeshes = new Map();
 const crocodileMeshes = new Map();
 const customSpriteMeshes = new Map();
+const villagerTraderMeshes = new Map();
+const raidMonsterMeshes = new Map();
 
 function disposeGroupResources(scene, group) {
     if (!group) return;
@@ -30,28 +32,28 @@ function disposeGroupResources(scene, group) {
 
 function createFloatingLabelTexture(text, borderColor = '#38bdf8', textColor = '#ffffff', subText = '') {
     const canvas = document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = subText ? 84 : 60;
+    canvas.width = 340;
+    canvas.height = subText ? 86 : 60;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
     ctx.strokeStyle = borderColor;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(10, 6, 300, canvas.height - 12, 14);
+    ctx.roundRect(10, 6, 320, canvas.height - 12, 14);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = textColor;
-    ctx.font = 'bold 21px sans-serif';
+    ctx.font = 'bold 20px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(text || '').slice(0, 22), 160, subText ? 28 : canvas.height / 2);
+    ctx.fillText(String(text || '').slice(0, 24), 170, subText ? 28 : canvas.height / 2);
 
     if (subText) {
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = 'bold 14px sans-serif';
-        ctx.fillText(String(subText).slice(0, 28), 160, 56);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 13.5px sans-serif';
+        ctx.fillText(String(subText).slice(0, 32), 170, 58);
     }
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -115,7 +117,6 @@ function createPixelFaceTexture(facePixels, baseColorHex, eyeColorHex) {
             ctx.fillRect(gx * 8, gy * 8, 8, 8);
         }
     } else {
-        // Default friendly eyes
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(12, 22, 12, 10);
         ctx.fillRect(40, 22, 12, 10);
@@ -129,6 +130,94 @@ function createPixelFaceTexture(facePixels, baseColorHex, eyeColorHex) {
     tex.minFilter = THREE.NearestFilter;
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
+}
+
+// ==========================================
+// TIER 2: VILLAGER MUSIC TRADERS
+// ==========================================
+function buildVillagerTraderGroup(trader) {
+    const group = new THREE.Group();
+    const robeCol = trader.robeColor || 0x15803d;
+    const trimCol = 0xfacc15;
+    const skinCol = 0xd9a066;
+
+    // Long Villager Robe & Folded Arms
+    addBoxPart(group, 0.56, 1.15, 0.36, robeCol, 0, 0.58, 0);
+    addBoxPart(group, 0.60, 0.14, 0.38, trimCol, 0, 0.12, 0);
+    addBoxPart(group, 0.68, 0.24, 0.28, robeCol, 0, 0.88, 0.16);
+
+    // Tall Villager Head, Unibrow, Emerald Eyes & Signature Nose
+    addBoxPart(group, 0.46, 0.58, 0.46, skinCol, 0, 1.46, 0);
+    addBoxPart(group, 0.34, 0.06, 0.04, 0x3f2305, 0, 1.54, 0.24);
+    addBoxPart(group, 0.08, 0.08, 0.04, 0x16a34a, -0.11, 1.46, 0.24);
+    addBoxPart(group, 0.08, 0.08, 0.04, 0x16a34a, 0.11, 1.46, 0.24);
+    addBoxPart(group, 0.12, 0.22, 0.16, 0xc68642, 0, 1.36, 0.28);
+
+    // Merchant Hat
+    addBoxPart(group, 0.64, 0.06, 0.64, 0x92400e, 0, 1.76, 0);
+    addBoxPart(group, 0.44, 0.16, 0.44, 0xb45309, 0, 1.86, 0);
+
+    const badgeTex = createFloatingLabelTexture(
+        `💎 ${trader.name}`,
+        '#4ade80',
+        '#ffffff',
+        `Play ${trader.questLabel} → +${trader.rewardCoins}🎵`
+    );
+    const badgeMat = new THREE.SpriteMaterial({ map: badgeTex, transparent: true });
+    const badge = new THREE.Sprite(badgeMat);
+    badge.position.set(0, 2.38, 0);
+    badge.scale.set(2.5, 0.66, 1);
+    group.add(badge);
+
+    return { group };
+}
+
+// ==========================================
+// TIER 2: HOSTILE NIGHT RAID MONSTERS
+// ==========================================
+function buildRaidMonsterGroup(monster) {
+    const group = new THREE.Group();
+    const isSkeleton = monster.kind === 'skeleton';
+
+    const bodyCol = isSkeleton ? 0xe2e8f0 : 0x1d4ed8;
+    const limbCol = isSkeleton ? 0xcbd5e1 : 0x15803d;
+    const headCol = isSkeleton ? 0xf8fafc : 0x16a34a;
+
+    addBoxPart(group, 0.52, 0.68, 0.28, bodyCol, 0, 0.96, 0);
+    addBoxPart(group, 0.48, 0.48, 0.48, headCol, 0, 1.56, 0);
+    addBoxPart(group, 0.10, 0.07, 0.04, 0xef4444, -0.11, 1.58, 0.25);
+    addBoxPart(group, 0.10, 0.07, 0.04, 0xef4444, 0.11, 1.58, 0.25);
+
+    // Outstretched Arms
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.36, 1.22, 0);
+    addBoxPart(leftArm, 0.16, 0.16, 0.56, limbCol, 0, 0, 0.24);
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.36, 1.22, 0);
+    addBoxPart(rightArm, 0.16, 0.16, 0.56, limbCol, 0, 0, 0.24);
+    group.add(leftArm, rightArm);
+
+    const leftLeg = new THREE.Group();
+    leftLeg.position.set(-0.14, 0.62, 0);
+    addBoxPart(leftLeg, 0.18, 0.58, 0.18, isSkeleton ? 0xcbd5e1 : 0x312e81, 0, -0.28, 0);
+    const rightLeg = new THREE.Group();
+    rightLeg.position.set(0.14, 0.62, 0);
+    addBoxPart(rightLeg, 0.18, 0.58, 0.18, isSkeleton ? 0xcbd5e1 : 0x312e81, 0, -0.28, 0);
+    group.add(leftLeg, rightLeg);
+
+    const badgeTex = createFloatingLabelTexture(
+        isSkeleton ? '💀 Rhythm Skeleton' : '🧟 Chord Zombie',
+        '#ef4444',
+        '#fca5a5',
+        `Banish: Play ${monster.weaknessChord}`
+    );
+    const badgeMat = new THREE.SpriteMaterial({ map: badgeTex, transparent: true });
+    const badge = new THREE.Sprite(badgeMat);
+    badge.position.set(0, 2.25, 0);
+    badge.scale.set(2.2, 0.58, 1);
+    group.add(badge);
+
+    return { group, leftLeg, rightLeg };
 }
 
 // ==========================================
@@ -160,7 +249,6 @@ export function buildCustomSpriteGroup(spec, includeBadge = true) {
 
     const headContainer = new THREE.Group();
 
-    // 1. Body & Limbs based on Archetype
     if (archetype === 'quadruped') {
         addBoxPart(group, 0.48, 0.42, 0.84, primary, 0, 0.48, 0);
         addBoxPart(group, 0.40, 0.24, 0.36, secondary, 0, 0.42, 0.30);
@@ -219,7 +307,6 @@ export function buildCustomSpriteGroup(spec, includeBadge = true) {
         group.add(tail);
         joints.tailPivot = tail;
     } else {
-        // Default Biped Character
         addBoxPart(group, 0.58, 0.70, 0.32, primary, 0, 0.96, 0);
         addBoxPart(group, 0.16, 0.44, 0.05, secondary, 0, 0.98, 0.17);
         headContainer.position.set(0, 1.56, 0);
@@ -239,7 +326,6 @@ export function buildCustomSpriteGroup(spec, includeBadge = true) {
         joints.leftLeg = ll; joints.rightLeg = rl;
     }
 
-    // 2. Head Mesh with Custom 8x8 Pixel Face Texture on Front (+Z)
     const sideMat = new THREE.MeshLambertMaterial({ color: primary });
     const frontMat = new THREE.MeshLambertMaterial({
         map: createPixelFaceTexture(spec.facePixels, primary, eyeCol)
@@ -248,7 +334,6 @@ export function buildCustomSpriteGroup(spec, includeBadge = true) {
     const headBox = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.46, 0.46), headMats);
     headContainer.add(headBox);
 
-    // Head Style Sculpting
     if (headStyle === 'dog') {
         addBoxPart(headContainer, 0.24, 0.18, 0.24, secondary, 0, -0.08, 0.30);
         addBoxPart(headContainer, 0.09, 0.24, 0.16, secondary, -0.27, -0.02, 0.02);
@@ -272,12 +357,10 @@ export function buildCustomSpriteGroup(spec, includeBadge = true) {
         addBoxPart(headContainer, 0.52, 0.14, 0.08, '#38bdf8', 0, 0.04, 0.24);
         addBoxPart(headContainer, 0.06, 0.24, 0.06, secondary, 0, 0.34, 0);
     } else {
-        // Human hair cap
         addBoxPart(headContainer, 0.51, 0.14, 0.50, secondary, 0, 0.24, -0.01);
     }
     group.add(headContainer);
 
-    // 3. Accessories & Props
     if (accessory === 'crown') {
         addBoxPart(headContainer, 0.44, 0.14, 0.44, '#facc15', 0, 0.30, 0);
         addBoxPart(headContainer, 0.10, 0.10, 0.10, '#ef4444', 0, 0.38, 0.18);
@@ -296,7 +379,6 @@ export function buildCustomSpriteGroup(spec, includeBadge = true) {
         addBoxPart(joints.rightArm, 0.06, 0.08, 0.56, '#78350f', 0.08, -0.34, 0.56);
     }
 
-    // 4. Floating Nameplate
     if (includeBadge) {
         const subText = spec.ownerName ? `Built by ${spec.ownerName}` : 'Custom Companion';
         const badgeTex = createFloatingLabelTexture(spec.name || 'Campus Companion', '#f472b6', '#ffffff', subText);
@@ -311,11 +393,10 @@ export function buildCustomSpriteGroup(spec, includeBadge = true) {
 }
 
 // ==========================================
-// 1. ARTICULATED CAMPUS CHARACTERS (NPCs)
+// CAMPUS CHARACTERS, ANIMALS, CROCODILES & DRAGON
 // ==========================================
 function buildCampusNpcGroup(npc) {
     const group = new THREE.Group();
-
     const skinMat = new THREE.MeshLambertMaterial({ color: npc.skinColor || 0xf1c27d });
     const shirtMat = new THREE.MeshLambertMaterial({ color: npc.shirtColor || 0x1d4ed8 });
     const pantsMat = new THREE.MeshLambertMaterial({ color: npc.pantsColor || 0x1e293b });
@@ -356,7 +437,6 @@ function buildCampusNpcGroup(npc) {
     rightEyeW.position.set(0.11, 1.57, 0.245);
     const rightPupil = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.04), eyeMat);
     rightPupil.position.set(0.11, 1.57, 0.25);
-
     group.add(leftEyeW, leftPupil, rightEyeW, rightPupil);
 
     const leftArmPivot = new THREE.Group();
@@ -377,22 +457,13 @@ function buildCampusNpcGroup(npc) {
     rightArmPivot.add(rightSleeve, rightHand);
 
     if (npc.prop === 'baton') {
-        const baton = new THREE.Mesh(
-            new THREE.BoxGeometry(0.04, 0.04, 0.45),
-            new THREE.MeshBasicMaterial({ color: 0xffffff })
-        );
+        const baton = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.45), new THREE.MeshBasicMaterial({ color: 0xffffff }));
         baton.position.set(0, -0.52, 0.22);
         rightArmPivot.add(baton);
     } else if (npc.prop === 'guitar') {
-        const guitarBody = new THREE.Mesh(
-            new THREE.BoxGeometry(0.12, 0.36, 0.44),
-            new THREE.MeshLambertMaterial({ color: 0xd97706 })
-        );
+        const guitarBody = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.44), new THREE.MeshLambertMaterial({ color: 0xd97706 }));
         guitarBody.position.set(0.08, -0.45, 0.22);
-        const guitarNeck = new THREE.Mesh(
-            new THREE.BoxGeometry(0.06, 0.08, 0.55),
-            new THREE.MeshLambertMaterial({ color: 0x78350f })
-        );
+        const guitarNeck = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.55), new THREE.MeshLambertMaterial({ color: 0x78350f }));
         guitarNeck.position.set(0.08, -0.35, 0.56);
         rightArmPivot.add(guitarBody, guitarNeck);
     }
@@ -426,9 +497,6 @@ function buildCampusNpcGroup(npc) {
     return { group, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot };
 }
 
-// ==========================================
-// 2. ARTICULATED CAMPUS ANIMALS
-// ==========================================
 function buildAnimalGroup(animal) {
     const group = new THREE.Group();
     const species = animal.species || 'dog';
@@ -500,41 +568,27 @@ function buildAnimalGroup(animal) {
         addBoxPart(group, 0.08, 0.22, 0.14, earCol, 0.22, 0.66, 0.44);
     }
 
-    const flLeg = new THREE.Group();
-    flLeg.position.set(-0.14, 0.30, 0.26);
+    const flLeg = new THREE.Group(); flLeg.position.set(-0.14, 0.30, 0.26);
     addBoxPart(flLeg, 0.12, 0.30, 0.12, bodyCol, 0, -0.15, 0);
-
-    const frLeg = new THREE.Group();
-    frLeg.position.set(0.14, 0.30, 0.26);
+    const frLeg = new THREE.Group(); frLeg.position.set(0.14, 0.30, 0.26);
     addBoxPart(frLeg, 0.12, 0.30, 0.12, bodyCol, 0, -0.15, 0);
-
-    const blLeg = new THREE.Group();
-    blLeg.position.set(-0.14, 0.30, -0.26);
+    const blLeg = new THREE.Group(); blLeg.position.set(-0.14, 0.30, -0.26);
     addBoxPart(blLeg, 0.12, 0.30, 0.12, bodyCol, 0, -0.15, 0);
-
-    const brLeg = new THREE.Group();
-    brLeg.position.set(0.14, 0.30, -0.26);
+    const brLeg = new THREE.Group(); brLeg.position.set(0.14, 0.30, -0.26);
     addBoxPart(brLeg, 0.12, 0.30, 0.12, bodyCol, 0, -0.15, 0);
-
     group.add(flLeg, frLeg, blLeg, brLeg);
 
     const tailPivot = new THREE.Group();
     tailPivot.position.set(0, 0.54, -0.38);
     addBoxPart(tailPivot, 0.14, 0.14, 0.44, bodyCol, 0, 0.06, -0.20);
-    if (isFox) {
-        addBoxPart(tailPivot, 0.15, 0.15, 0.16, 0xffffff, 0, 0.08, -0.44);
-    }
+    if (isFox) addBoxPart(tailPivot, 0.15, 0.15, 0.16, 0xffffff, 0, 0.08, -0.44);
     group.add(tailPivot);
 
     return { group, species, flLeg, frLeg, blLeg, brLeg, tailPivot };
 }
 
-// ==========================================
-// 3. ARTICULATED RIVER CROCODILES
-// ==========================================
 function buildCrocodileGroup(croc) {
     const group = new THREE.Group();
-
     const mainGreen = 0x15803d;
     const darkArmor = 0x14532d;
     const bellyTan = 0xa3e635;
@@ -563,7 +617,6 @@ function buildCrocodileGroup(croc) {
         addBoxPart(upperJaw, 0.05, 0.07, 0.05, 0xffffff, 0.18, -0.05, tz);
     }
     group.add(upperJaw);
-
     addBoxPart(group, 0.38, 0.10, 0.74, bellyTan, 0, 0.14, 1.40);
 
     const flLeg = addBoxPart(group, 0.34, 0.14, 0.22, darkArmor, -0.48, 0.14, 0.42);
@@ -592,9 +645,6 @@ function buildCrocodileGroup(croc) {
     return { group, upperJaw, tailBase, tailTip, flLeg, frLeg, blLeg, brLeg };
 }
 
-// ==========================================
-// 4. CAMPUS DRAGON
-// ==========================================
 function buildDragonGroup(name) {
     const group = new THREE.Group();
     const bodyMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
@@ -676,11 +726,7 @@ export function updateAvatarSprites(scene, dt = 0.016) {
             entry.avatar = cleanAvatar;
         }
 
-        entry.group.position.set(
-            Number(pData.x || 0),
-            Number(pData.y || 1),
-            Number(pData.z || 0)
-        );
+        entry.group.position.set(Number(pData.x || 0), Number(pData.y || 1), Number(pData.z || 0));
         entry.group.rotation.y = Number(pData.yaw || 0);
     }
 
@@ -850,6 +896,49 @@ export function updateAvatarSprites(scene, dt = 0.016) {
             if (j.rightArm) j.rightArm.rotation.x = stride * 0.8;
         }
     }
+
+    // 7. Tier 2: Villager Music Traders
+    const traders = Array.isArray(ncState.villagerTraders) ? ncState.villagerTraders : [];
+    const activeTraderIds = new Set(traders.map(t => t.id));
+    for (const [tid, tEntry] of villagerTraderMeshes.entries()) {
+        if (!activeTraderIds.has(tid)) {
+            disposeGroupResources(scene, tEntry.group);
+            villagerTraderMeshes.delete(tid);
+        }
+    }
+    for (const tr of traders) {
+        let tEntry = villagerTraderMeshes.get(tr.id);
+        if (!tEntry) {
+            tEntry = buildVillagerTraderGroup(tr);
+            scene.add(tEntry.group);
+            villagerTraderMeshes.set(tr.id, tEntry);
+        }
+        tEntry.group.position.set(tr.x, tr.y || 2, tr.z);
+        tEntry.group.rotation.y = tr.yaw || 0;
+    }
+
+    // 8. Tier 2: Hostile Night Raid Monsters
+    const monsters = Array.isArray(ncState.raidMonsters) ? ncState.raidMonsters : [];
+    const activeMonsterIds = new Set(monsters.map(m => m.id));
+    for (const [mid, mEntry] of raidMonsterMeshes.entries()) {
+        if (!activeMonsterIds.has(mid)) {
+            disposeGroupResources(scene, mEntry.group);
+            raidMonsterMeshes.delete(mid);
+        }
+    }
+    for (const m of monsters) {
+        let mEntry = raidMonsterMeshes.get(m.id);
+        if (!mEntry) {
+            mEntry = buildRaidMonsterGroup(m);
+            scene.add(mEntry.group);
+            raidMonsterMeshes.set(m.id, mEntry);
+        }
+        mEntry.group.position.set(m.x, m.y || 2, m.z);
+        mEntry.group.rotation.y = m.yaw || 0;
+        const stride = Math.sin(m.walkPhase || 0) * 0.55;
+        mEntry.leftLeg.rotation.x = stride;
+        mEntry.rightLeg.rotation.x = -stride;
+    }
 }
 
 export function disposeAvatarSprites(scene) {
@@ -870,4 +959,10 @@ export function disposeAvatarSprites(scene) {
 
     for (const csEntry of customSpriteMeshes.values()) disposeGroupResources(scene, csEntry.group);
     customSpriteMeshes.clear();
+
+    for (const tEntry of villagerTraderMeshes.values()) disposeGroupResources(scene, tEntry.group);
+    villagerTraderMeshes.clear();
+
+    for (const mEntry of raidMonsterMeshes.values()) disposeGroupResources(scene, mEntry.group);
+    raidMonsterMeshes.clear();
 }
