@@ -3,9 +3,121 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Barrel Break</title>
+  <title>Barrel Break — Standalone Test Harness</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #020617;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+    #toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      max-width: 1232px;
+      gap: 12px;
+    }
+    #status {
+      font-size: 14px;
+      font-weight: 700;
+      color: #38bdf8;
+    }
+    #waterfall-canvas {
+      width: 100%;
+      max-width: 1232px;
+      height: auto;
+      border-radius: 12px;
+      border: 2px solid #1e293b;
+      background: #0f172a;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7);
+    }
+    button.dev-btn {
+      background: #1e293b;
+      color: #facc15;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button.dev-btn:hover {
+      background: #334155;
+    }
+    #test-results-banner {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: #0f172a;
+      border: 3px solid #facc15;
+      border-radius: 16px;
+      padding: 24px 28px;
+      text-align: center;
+      z-index: 10000;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.9);
+      min-width: 300px;
+    }
+  </style>
 </head>
 <body>
-  <script type="module" src="index.js"></script>
+  <div id="toolbar">
+    <div id="status">Loading Barrel Break...</div>
+    <button id="btn-restart-harness" class="dev-btn" type="button">🔄 Restart Test</button>
+  </div>
+
+  <canvas id="waterfall-canvas" width="1232" height="380"></canvas>
+
+  <div id="test-results-banner">
+    <h2 style="margin: 0 0 10px; color: #38bdf8;">Heat Finished</h2>
+    <div id="test-results-body" style="margin-bottom: 16px; line-height: 1.6;"></div>
+    <button id="btn-play-again" class="dev-btn" type="button" style="font-size: 14px; padding: 10px 18px;">
+      🏄 Surf Again
+    </button>
+  </div>
+
+  <script type="module">
+    import { startBarrelBreak } from './index.js';
+
+    let activeGame = null;
+    const resultsBanner = document.getElementById('test-results-banner');
+    const resultsBody = document.getElementById('test-results-body');
+
+    const mockBridge = {
+      getActiveMiniGame: () => activeGame,
+      setActiveMiniGame: (name) => { activeGame = name; },
+      exitActiveMiniGame: () => { activeGame = null; },
+      resetGameStats: () => {},
+      highlightKey: () => {},
+      getState: () => ({ keyLayout: null }),
+      finishCustomMiniGame: (_title, _score, summaryHtml, replayFn) => {
+        resultsBody.innerHTML = summaryHtml;
+        resultsBanner.style.display = 'block';
+        document.getElementById('btn-play-again').onclick = () => {
+          resultsBanner.style.display = 'none';
+          replayFn();
+        };
+      }
+    };
+
+    const boot = () => {
+      resultsBanner.style.display = 'none';
+      startBarrelBreak(mockBridge);
+    };
+
+    document.getElementById('btn-restart-harness').onclick = boot;
+    boot();
+  </script>
 </body>
 </html>
