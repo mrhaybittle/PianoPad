@@ -34,7 +34,6 @@ jobs:
               } else if (entry.isDirectory()) {
                 const subDir = path.join(dir, entry.name);
                 const subFiles = fs.readdirSync(subDir).filter(f => f.endsWith(".js") && !f.startsWith("_"));
-                // Prefer index.js, then <folderName>.js, otherwise first non-underscore .js file
                 const entryFile =
                   subFiles.find(f => f === "index.js") ||
                   subFiles.find(f => f.toLowerCase() === `${entry.name.toLowerCase()}.js`) ||
