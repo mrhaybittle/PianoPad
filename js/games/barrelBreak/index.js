@@ -1,10 +1,10 @@
-import { initAudio, playErrorClackSound, audioCtx } from '../../audio.js';
-import { noteToPitch } from '../../musicTheory.js';
+import { initAudio, playErrorClackSound, playTone, audioCtx } from '../../audio.js';
+import { noteToPitch, getNoteFrequency } from '../../musicTheory.js';
 
 export const gameMeta = {
     title: 'Barrel Break',
     icon: '🏄',
-    subtitle: 'California-style wave carving, tubes & 360° airs'
+    subtitle: '3x speed wave carving, 360° airs & musical note power-ups'
 };
 
 let animFrameId = null;
@@ -21,11 +21,14 @@ let spriteCellW = 0;
 let spriteCellH = 0;
 
 function loadSurferSpriteSheet() {
-    const candidates = ['./sprites.png', './image_0.png'];
+    const candidates = ['./sprites.png', './sprites.jpg', './image_0.png', './image_0.jpg'];
     let idx = 0;
 
     const tryNext = () => {
-        if (idx >= candidates.length) return;
+        if (idx >= candidates.length) {
+            console.warn('Barrel Break: Could not find sprite image in js/games/barrelBreak/');
+            return;
+        }
         const img = new Image();
         img.src = new URL(candidates[idx++], import.meta.url).href;
         img.onload = () => {
@@ -35,21 +38,24 @@ function loadSurferSpriteSheet() {
             const octx = off.getContext('2d');
             octx.drawImage(img, 0, 0);
 
-            // Strip light-gray/white checkerboard background pixels
-            const imgData = octx.getImageData(0, 0, off.width, off.height);
-            const d = imgData.data;
-            for (let i = 0; i < d.length; i += 4) {
-                const r = d[i], g = d[i + 1], b = d[i + 2];
-                const isNeutralGrayOrWhite =
-                    Math.abs(r - g) < 14 &&
-                    Math.abs(g - b) < 14 &&
-                    Math.abs(r - b) < 14 &&
-                    r >= 170;
-                if (isNeutralGrayOrWhite) {
-                    d[i + 3] = 0;
+            try {
+                const imgData = octx.getImageData(0, 0, off.width, off.height);
+                const d = imgData.data;
+                for (let i = 0; i < d.length; i += 4) {
+                    const r = d[i], g = d[i + 1], b = d[i + 2];
+                    const isNeutralGrayOrWhite =
+                        Math.abs(r - g) < 16 &&
+                        Math.abs(g - b) < 16 &&
+                        Math.abs(r - b) < 16 &&
+                        r >= 165;
+                    if (isNeutralGrayOrWhite) {
+                        d[i + 3] = 0;
+                    }
                 }
+                octx.putImageData(imgData, 0, 0);
+            } catch (e) {
+                console.warn('Pixel transparency pass skipped:', e);
             }
-            octx.putImageData(imgData, 0, 0);
 
             cleanSpriteCanvas = off;
             spriteCellW = off.width / SPRITE_COLS;
@@ -76,6 +82,7 @@ const POSE_GRID = {
     wipeout:     [[1, 6], [2, 6], [3, 6], [4, 6], [5, 6]]
 };
 
+// Match & Heat State
 const HEAT_DURATION = 60.0;
 const MAX_LIVES = 3;
 let timeRemaining = HEAT_DURATION;
@@ -87,35 +94,58 @@ let wipeoutTimer = 0;
 let wipeoutReason = '';
 let judgeScores = [];
 
+// 3x Speed Surfer Physics State
 const surfer = {
-    x: 260,
+    x: 280,
     y: 220,
     vy: 0,
     angle: 0,
     targetAngle: 0,
-    speed: 220,
+    speed: 640,          // ~3x faster than original 220
     airborne: false,
     airRotation: 0,
     airTime: 0,
     inBarrel: false,
     barrelTime: 0,
     ducking: false,
-    comboMult: 1
+    comboMult: 1,
+    hasShield: false,
+    dashTarget: null,    // Power-up object surfer is rocketing toward
+    dashTimer: 0
 };
 
+// Wave, Power-Ups & Hazards State
 let wavePhase = 0;
 let foamX = 95;
 let particles = [];
 let seagulls = [];
 let sharks = [];
+let powerUps = [];
 let callouts = [];
 let hazardTimer = 0;
+let powerUpTimer = 0;
 let bridgeRef = null;
 
-// Direct QWERTY + Arrow key mapping (works even if main.js/miniGames.js is cached)
+const POWERUP_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const POWERUP_TYPES = [
+    { kind: 'TURBO',  label: '⚡ TURBO',  color: '#facc15', glow: '#f59e0b' },
+    { kind: 'MULTI',  label: '🔥 +1 MULT', color: '#ec4899', glow: '#db2777' },
+    { kind: 'SHIELD', label: '🛡️ SHIELD', color: '#38bdf8', glow: '#0284c7' }
+];
+
+// Direct QWERTY + Arrow key mapping
 const PIANO_KEY_ORDER = [
-    'z', 's', 'x', 'd', 'c', 'v', 'g', 'b', 'h', 'n', 'j', 'm', ',', 'l', '.',
-    'q', '2', 'w', '3', 'e', 'r', '5', 't', '6', 'y', '7', 'u', 'i', '9', 'o', '0', 'p'
+    { key: 'z', letter: 'C' }, { key: 's', letter: 'C#' }, { key: 'x', letter: 'D' },
+    { key: 'd', letter: 'D#' }, { key: 'c', letter: 'E' }, { key: 'v', letter: 'F' },
+    { key: 'g', letter: 'F#' }, { key: 'b', letter: 'G' }, { key: 'h', letter: 'G#' },
+    { key: 'n', letter: 'A' }, { key: 'j', letter: 'A#' }, { key: 'm', letter: 'B' },
+    { key: ',', letter: 'C' }, { key: 'l', letter: 'C#' }, { key: '.', letter: 'D' },
+    { key: 'q', letter: 'C' }, { key: '2', letter: 'C#' }, { key: 'w', letter: 'D' },
+    { key: '3', letter: 'D#' }, { key: 'e', letter: 'E' }, { key: 'r', letter: 'F' },
+    { key: '5', letter: 'F#' }, { key: 't', letter: 'G' }, { key: '6', letter: 'G#' },
+    { key: 'y', letter: 'A' }, { key: '7', letter: 'A#' }, { key: 'u', letter: 'B' },
+    { key: 'i', letter: 'C' }, { key: '9', letter: 'C#' }, { key: 'o', letter: 'D' },
+    { key: '0', letter: 'D#' }, { key: 'p', letter: 'E' }
 ];
 
 function handleDirectKeyDown(e) {
@@ -133,15 +163,18 @@ function handleDirectKeyDown(e) {
     }
     if (e.key === 'ArrowRight') {
         e.preventDefault();
-        surfer.speed = Math.min(400, surfer.speed + 24);
+        surfer.speed = Math.min(1080, surfer.speed + 65);
         return;
     }
 
     const k = (e.key || '').toLowerCase();
-    const idx = PIANO_KEY_ORDER.indexOf(k);
+    const idx = PIANO_KEY_ORDER.findIndex(item => item.key === k);
     if (idx !== -1) {
+        const entry = PIANO_KEY_ORDER[idx];
         const norm = idx / (PIANO_KEY_ORDER.length - 1);
-        applySteerNormalized(norm);
+        if (!tryLockOntoPowerUp(entry.letter)) {
+            applySteerNormalized(norm);
+        }
     }
 }
 
@@ -155,51 +188,64 @@ function playSurfSfx(type) {
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
             osc.type = 'sine';
-            osc.frequency.setValueAtTime(240, now);
-            osc.frequency.exponentialRampToValueAtTime(680, now + 0.22);
+            osc.frequency.setValueAtTime(280, now);
+            osc.frequency.exponentialRampToValueAtTime(760, now + 0.18);
             gain.gain.setValueAtTime(0.14, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
             osc.connect(gain);
             gain.connect(audioCtx.destination);
             osc.start(now);
-            osc.stop(now + 0.25);
+            osc.stop(now + 0.21);
         } else if (type === 'land') {
             [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
                 const osc = audioCtx.createOscillator();
                 const gain = audioCtx.createGain();
                 osc.type = 'triangle';
-                osc.frequency.setValueAtTime(freq, now + i * 0.045);
-                gain.gain.setValueAtTime(0.12, now + i * 0.045);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.22);
+                osc.frequency.setValueAtTime(freq, now + i * 0.035);
+                gain.gain.setValueAtTime(0.12, now + i * 0.035);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.035 + 0.18);
                 osc.connect(gain);
                 gain.connect(audioCtx.destination);
-                osc.start(now + i * 0.045);
-                osc.stop(now + i * 0.045 + 0.24);
+                osc.start(now + i * 0.035);
+                osc.stop(now + i * 0.035 + 0.2);
+            });
+        } else if (type === 'powerup') {
+            [587.33, 880, 1174.66].forEach((freq, i) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, now + i * 0.04);
+                gain.gain.setValueAtTime(0.15, now + i * 0.04);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.22);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now + i * 0.04);
+                osc.stop(now + i * 0.04 + 0.24);
             });
         } else if (type === 'barrel') {
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
             osc.type = 'triangle';
-            osc.frequency.setValueAtTime(330, now);
-            osc.frequency.exponentialRampToValueAtTime(495, now + 0.14);
+            osc.frequency.setValueAtTime(340, now);
+            osc.frequency.exponentialRampToValueAtTime(520, now + 0.12);
             gain.gain.setValueAtTime(0.08, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
             osc.connect(gain);
             gain.connect(audioCtx.destination);
             osc.start(now);
-            osc.stop(now + 0.16);
+            osc.stop(now + 0.14);
         } else if (type === 'wipeout') {
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
             osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(175, now);
-            osc.frequency.exponentialRampToValueAtTime(38, now + 0.42);
+            osc.frequency.setValueAtTime(185, now);
+            osc.frequency.exponentialRampToValueAtTime(38, now + 0.36);
             gain.gain.setValueAtTime(0.22, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
             osc.connect(gain);
             gain.connect(audioCtx.destination);
             osc.start(now);
-            osc.stop(now + 0.46);
+            osc.stop(now + 0.4);
         }
     } catch (e) {}
 }
@@ -244,6 +290,7 @@ export function startBarrelBreak(bridge) {
     particles = [];
     seagulls = [];
     sharks = [];
+    powerUps = [];
     callouts = [];
 
     gamePhase = 'instructions';
@@ -251,7 +298,7 @@ export function startBarrelBreak(bridge) {
 
     const statusEl = document.getElementById('status');
     if (statusEl) {
-        statusEl.textContent = '🏄 Barrel Break: Right keys / Up Arrow carve UP • Left keys / Down Arrow dive DOWN!';
+        statusEl.textContent = '🏄 Barrel Break (3x Turbo): Play the glowing note letters to dash straight to Power-Ups!';
     }
 }
 
@@ -265,20 +312,20 @@ function showInstructionsPopup(bridge) {
             background: linear-gradient(145deg, #0c4a6e, #0f172a);
             border: 3px solid #38bdf8; border-radius: 16px; padding: 22px 24px;
             color: #ffffff; font-family: -apple-system, sans-serif; z-index: 9999;
-            width: 92%; max-width: 450px; box-shadow: 0 22px 50px rgba(0,0,0,0.85);
+            width: 92%; max-width: 470px; box-shadow: 0 22px 50px rgba(0,0,0,0.85);
             text-align: center;
         `;
         document.body.appendChild(popup);
     }
 
     popup.innerHTML = `
-        <div style="font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #facc15; text-transform: uppercase;">California Classic Surf</div>
+        <div style="font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #facc15; text-transform: uppercase;">3x High-Speed California Surf</div>
         <h2 style="margin: 4px 0 12px 0; font-size: 30px; font-weight: 900; color: #38bdf8;">🏄 BARREL BREAK</h2>
         <div style="background: rgba(0,0,0,0.42); padding: 14px; border-radius: 10px; text-align: left; font-size: 13.5px; line-height: 1.55; margin-bottom: 16px; border: 1px solid rgba(255,255,255,0.12);">
-            <div style="margin-bottom: 6px;">🎹 <b>HIGH NOTES (Right side / Up Arrow):</b> Carve <b>UP</b> the wave face &amp; launch off the lip!</div>
-            <div style="margin-bottom: 6px;">🎹 <b>LOW NOTES (Left side / Down Arrow):</b> Dive <b>DOWN</b> into the trough for speed &amp; duck into the tube!</div>
-            <div style="margin-bottom: 6px;">🌀 <b>IN MID-AIR:</b> Tap high/low notes to spin <b>360° / 720°</b>! Land angled <b>DOWN</b> with the wave!</div>
-            <div>🦈 <b>HAZARDS:</b> Outrun the crashing foam &amp; dodge sharks!</div>
+            <div style="margin-bottom: 6px;">🎵 <b>NOTE POWER-UPS (C, D, E, F, G, A, B):</b> Play the matching note letter on your piano to <b>INSTANTLY ROCKET</b> straight to the power-up!</div>
+            <div style="margin-bottom: 6px;">🎹 <b>HIGH NOTES (Right side):</b> Carve <b>UP</b> the wave &amp; launch 360° airs!</div>
+            <div style="margin-bottom: 6px;">🎹 <b>LOW NOTES (Left side):</b> Dive <b>DOWN</b> into the trough &amp; barrel tube!</div>
+            <div>⚡ <b>REWARDS:</b> Grab <b>TURBO</b> boosts, <b>+1x COMBO</b> multipliers &amp; <b>SHARK SHIELDS</b>!</div>
         </div>
         <button id="btn-start-barrel-break" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; border: none; padding: 13px; font-size: 17px; font-weight: 900; border-radius: 10px; cursor: pointer; width: 100%; box-shadow: 0 4px 0 #9a3412; text-transform: uppercase;">
             🌊 Paddle Out!
@@ -302,12 +349,12 @@ function resetSurferRun() {
     const W = canvas ? canvas.width : 1232;
     const H = canvas ? canvas.height : 380;
 
-    surfer.x = Math.round(W * 0.28);
+    surfer.x = Math.round(W * 0.30);
     surfer.y = Math.round(H * 0.56);
     surfer.vy = 0;
-    surfer.angle = 0.15;
-    surfer.targetAngle = 0.15;
-    surfer.speed = 230;
+    surfer.angle = 0.12;
+    surfer.targetAngle = 0.12;
+    surfer.speed = 650;
     surfer.airborne = false;
     surfer.airRotation = 0;
     surfer.airTime = 0;
@@ -315,48 +362,113 @@ function resetSurferRun() {
     surfer.barrelTime = 0;
     surfer.ducking = false;
     surfer.comboMult = 1;
+    surfer.hasShield = false;
+    surfer.dashTarget = null;
+    surfer.dashTimer = 0;
 
     currentRideScore = 0;
     judgeScores = [];
     foamX = Math.round(W * 0.11);
     seagulls = [];
     sharks = [];
-    hazardTimer = 1.4;
+    powerUps = [];
+    hazardTimer = 0.85;
+    powerUpTimer = 0.4;
 }
 
 function addCallout(x, y, text, color = '#facc15') {
-    callouts.push({ x, y, text, color, life: 1.25 });
+    callouts.push({ x, y, text, color, life: 1.05 });
 }
 
-function spawnSpray(x, y, count = 8, color = '#ffffff', speedMult = 1) {
+function spawnSpray(x, y, count = 8, color = '#ffffff', speedMult = 1.6) {
     for (let i = 0; i < count; i++) {
         const ang = Math.PI + (Math.random() - 0.5) * 1.6;
-        const spd = (60 + Math.random() * 140) * speedMult;
+        const spd = (140 + Math.random() * 240) * speedMult;
         particles.push({
             x,
             y,
-            vx: Math.cos(ang) * spd - 60,
-            vy: Math.sin(ang) * spd - 40,
+            vx: Math.cos(ang) * spd - 160,
+            vy: Math.sin(ang) * spd - 60,
             size: 2.5 + Math.random() * 3.5,
             color,
-            life: 0.7 + Math.random() * 0.4
+            life: 0.45 + Math.random() * 0.3
         });
+    }
+}
+
+// Check if played note letter matches an active musical power-up on screen
+function tryLockOntoPowerUp(playedLetter) {
+    if (!playedLetter) return false;
+    const targetLetter = playedLetter.replace(/[^A-G]/gi, '').toUpperCase();
+    if (!targetLetter) return false;
+
+    // Pick closest active power-up matching the played letter
+    let best = null;
+    let bestDist = Infinity;
+    for (const p of powerUps) {
+        if (!p.collected && p.letter === targetLetter && p.x > foamX - 10) {
+            const d = Math.hypot(p.x - surfer.x, p.y - surfer.y);
+            if (d < bestDist) {
+                bestDist = d;
+                best = p;
+            }
+        }
+    }
+
+    if (best) {
+        best.locked = true;
+        surfer.dashTarget = best;
+        surfer.dashTimer = 0.45;
+        surfer.airborne = false;
+        surfer.vy = 0;
+        const freq = getNoteFrequency(`${targetLetter.toLowerCase()}2`);
+        if (freq) playTone(freq, 0.25, 0.9);
+        addCallout(surfer.x, surfer.y - 30, `🎵 ${targetLetter} LOCK-ON!`, best.color);
+        return true;
+    }
+    return false;
+}
+
+function collectPowerUp(p) {
+    if (p.collected) return;
+    p.collected = true;
+    surfer.dashTarget = null;
+    surfer.dashTimer = 0;
+
+    playSurfSfx('powerup');
+    spawnSpray(p.x, p.y, 20, p.color, 1.8);
+
+    if (p.kind === 'TURBO') {
+        const pts = 300 * surfer.comboMult;
+        currentRideScore += pts;
+        surfer.speed = Math.min(1120, surfer.speed + 260);
+        addCallout(p.x, p.y - 24, `⚡ ${p.letter} TURBO BOOST! +${pts}`, '#facc15');
+    } else if (p.kind === 'MULTI') {
+        surfer.comboMult = Math.min(8, surfer.comboMult + 1);
+        const pts = 350 * surfer.comboMult;
+        currentRideScore += pts;
+        addCallout(p.x, p.y - 24, `🔥 ${p.letter} COMBO x${surfer.comboMult}! +${pts}`, '#ec4899');
+    } else if (p.kind === 'SHIELD') {
+        surfer.hasShield = true;
+        const pts = 250 * surfer.comboMult;
+        currentRideScore += pts;
+        addCallout(p.x, p.y - 24, `🛡️ ${p.letter} WIPEOUT SHIELD! +${pts}`, '#38bdf8');
     }
 }
 
 function applySteerNormalized(norm) {
     if (surfer.airborne) {
         if (norm >= 0.5) {
-            surfer.targetAngle -= 0.78;
+            surfer.targetAngle -= 0.85;
         } else {
-            surfer.targetAngle += 0.78;
+            surfer.targetAngle += 0.85;
         }
     } else {
-        const steerAngle = (0.5 - norm) * 1.75;
-        surfer.targetAngle = Math.max(-0.92, Math.min(0.88, steerAngle));
+        const steerAngle = (0.5 - norm) * 1.8;
+        surfer.targetAngle = Math.max(-0.95, Math.min(0.90, steerAngle));
         surfer.ducking = norm < 0.28;
-        surfer.speed = Math.min(395, surfer.speed + 16);
-        spawnSpray(surfer.x - 16, surfer.y + 8, 6, '#e0f2fe', 0.9);
+        surfer.speed = Math.min(1080, surfer.speed + 42);
+        spawnSpray(surfer.x - 16, surfer.y + 8, 6, '#e0f2fe', 1.2);
     }
 }
 
@@ -364,6 +476,13 @@ export function handleBarrelBreakInput(noteStr, bridge) {
     if (gamePhase !== 'surfing') return;
 
     const cleanNote = (noteStr || '').toLowerCase().trim();
+    const letterMatch = cleanNote.match(/^([a-g])/i);
+    const playedLetter = letterMatch ? letterMatch[1].toUpperCase() : null;
+
+    // 1. Priority: If played note matches an on-screen musical power-up letter, rocket straight to it!
+    const matchedPowerUp = playedLetter ? tryLockOntoPowerUp(playedLetter) : false;
+
+    // 2. Also calculate keyboard position for normal carving if no power-up matched
     const state = bridge?.getState ? bridge.getState() : null;
     const layout = state?.keyLayout;
 
@@ -380,25 +499,29 @@ export function handleBarrelBreakInput(noteStr, bridge) {
         }
     } else {
         const pitchNum = noteToPitch(cleanNote);
-        if (pitchNum === null) return;
-        norm = Math.max(0, Math.min(1, (pitchNum - 12) / 36));
+        if (pitchNum !== null) {
+            norm = Math.max(0, Math.min(1, (pitchNum - 12) / 36));
+        }
     }
 
-    applySteerNormalized(norm);
+    if (!matchedPowerUp) {
+        applySteerNormalized(norm);
+    }
 
-    const keyColor = norm >= 0.55 ? '#38bdf8' : (norm <= 0.3 ? '#facc15' : '#22c55e');
+    const keyColor = matchedPowerUp ? '#facc15' : (norm >= 0.55 ? '#38bdf8' : (norm <= 0.3 ? '#facc15' : '#22c55e'));
     if (bridge?.highlightKey) bridge.highlightKey(noteStr, 220, keyColor);
 }
 
 function getWaveGeometry(x, W, H, t) {
-    const swell = Math.sin(t * 2.1 + x * 0.006) * 16 + Math.cos(t * 1.3 - x * 0.004) * 10;
+    // 3x faster wave oscillation
+    const swell = Math.sin(t * 5.8 + x * 0.007) * 16 + Math.cos(t * 3.6 - x * 0.005) * 10;
     const lipY = Math.round(H * 0.26 + swell);
-    const troughY = Math.round(H * 0.84 + Math.sin(t * 1.7 + x * 0.005) * 8);
+    const troughY = Math.round(H * 0.84 + Math.sin(t * 4.5 + x * 0.006) * 8);
     return { lipY, troughY };
 }
 
 function computeJudgeScores(ridePts, reason) {
-    const rawRating = Math.min(9.9, Math.max(1.2, (ridePts / 320) + (reason === 'HEAT COMPLETE!' ? 1.5 : 0)));
+    const rawRating = Math.min(9.9, Math.max(1.2, (ridePts / 650) + (reason === 'HEAT COMPLETE!' ? 1.5 : 0)));
     const scores = [];
     for (let i = 0; i < 5; i++) {
         const jitter = (Math.random() - 0.5) * 0.8;
@@ -410,14 +533,26 @@ function computeJudgeScores(ridePts, reason) {
 
 function triggerWipeout(reason) {
     if (gamePhase !== 'surfing') return;
+
+    // Shield absorbs wipeout!
+    if (surfer.hasShield) {
+        surfer.hasShield = false;
+        surfer.speed = 760;
+        surfer.x += 65;
+        playSurfSfx('powerup');
+        spawnSpray(surfer.x, surfer.y, 24, '#38bdf8', 1.8);
+        addCallout(surfer.x, surfer.y - 32, '🛡️ SHIELD SAVED YOU!', '#38bdf8');
+        return;
+    }
+
     gamePhase = 'wipeout';
-    wipeoutTimer = 2.3;
+    wipeoutTimer = 1.6; // Faster respawn for high-speed flow
     wipeoutReason = reason;
     lives--;
 
     playSurfSfx('wipeout');
     playErrorClackSound();
-    spawnSpray(surfer.x, surfer.y, 28, '#ffffff', 1.6);
+    spawnSpray(surfer.x, surfer.y, 30, '#ffffff', 1.9);
 
     const finalizedRide = Math.floor(currentRideScore);
     totalScore += finalizedRide;
@@ -444,7 +579,7 @@ function finishHeat(bridge) {
                 () => startBarrelBreak(bridge)
             );
         }
-    }, 1750);
+    }, 1200);
 }
 
 function gameLoop(now, bridge) {
@@ -468,13 +603,13 @@ function gameLoop(now, bridge) {
         const p = particles[i];
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vy += 260 * dt;
+        p.vy += 420 * dt;
         p.life -= dt;
         if (p.life <= 0) particles.splice(i, 1);
     }
     for (let i = callouts.length - 1; i >= 0; i--) {
         const c = callouts[i];
-        c.y -= 36 * dt;
+        c.y -= 55 * dt;
         c.life -= dt;
         if (c.life <= 0) callouts.splice(i, 1);
     }
@@ -487,115 +622,193 @@ function gameLoop(now, bridge) {
 
         const { lipY, troughY } = getWaveGeometry(surfer.x, W, H, wavePhase);
 
-        const prevAngle = surfer.angle;
-        surfer.angle += (surfer.targetAngle - surfer.angle) * Math.min(1, dt * 9.5);
+        // =====================================================================
+        // POWER-UP AUTO-DASH MAGNET MOVEMENT
+        // =====================================================================
+        if (surfer.dashTarget && !surfer.dashTarget.collected && surfer.dashTimer > 0) {
+            surfer.dashTimer -= dt;
+            const target = surfer.dashTarget;
+            const dx = target.x - surfer.x;
+            const dy = target.y - surfer.y;
+            const dist = Math.hypot(dx, dy);
 
-        if (surfer.airborne) {
-            surfer.airTime += dt;
-            surfer.airRotation += Math.abs(surfer.angle - prevAngle);
-            surfer.vy += 430 * dt;
-            surfer.y += surfer.vy * dt;
-            surfer.x += (surfer.speed - 210) * 0.45 * dt;
+            surfer.angle = Math.atan2(dy, Math.max(40, dx));
+            surfer.targetAngle = surfer.angle;
+            spawnSpray(surfer.x - 10, surfer.y, 2, target.color, 1.5);
 
-            if (surfer.y >= lipY + 6 && surfer.vy > 0) {
-                surfer.airborne = false;
-                surfer.y = lipY + 8;
-
-                let normAngle = surfer.angle % (Math.PI * 2);
-                if (normAngle > Math.PI) normAngle -= Math.PI * 2;
-                if (normAngle < -Math.PI) normAngle += Math.PI * 2;
-
-                if (normAngle >= -0.35 && normAngle <= 1.25) {
-                    const fullSpins = Math.floor((surfer.airRotation + 0.55) / (Math.PI * 2));
-                    const airPts = Math.round((150 + fullSpins * 350 + surfer.airTime * 120) * surfer.comboMult);
-                    currentRideScore += airPts;
-                    surfer.comboMult = Math.min(5, surfer.comboMult + 1);
-                    surfer.speed = Math.min(410, surfer.speed + 65);
-                    surfer.angle = Math.max(0.15, normAngle);
-                    surfer.targetAngle = surfer.angle;
-
-                    playSurfSfx('land');
-                    spawnSpray(surfer.x, surfer.y + 10, 18, '#ffffff', 1.3);
-                    const label = fullSpins >= 2
-                        ? `🔥 ${fullSpins * 360}° MEGA AIR! +${airPts}`
-                        : (fullSpins === 1 ? `🌀 360° AERIAL! +${airPts}` : `✈️ CLEAN RE-ENTRY! +${airPts}`);
-                    addCallout(surfer.x, surfer.y - 28, label, '#22c55e');
-                } else {
-                    triggerWipeout('BAD LANDING ANGLE!');
-                }
+            if (dist < 36) {
+                surfer.x = target.x;
+                surfer.y = target.y;
+                collectPowerUp(target);
+            } else {
+                const dashSpeed = 1650; // Lightning-fast snap to the power-up
+                surfer.x += (dx / dist) * dashSpeed * dt;
+                surfer.y += (dy / dist) * dashSpeed * dt;
             }
         } else {
-            const verticalVel = Math.sin(surfer.angle) * surfer.speed;
-            surfer.y += verticalVel * dt;
+            surfer.dashTarget = null;
 
-            surfer.speed += (Math.sin(surfer.angle) * 145 - 38) * dt;
-            surfer.speed = Math.max(135, Math.min(400, surfer.speed));
+            const prevAngle = surfer.angle;
+            surfer.angle += (surfer.targetAngle - surfer.angle) * Math.min(1, dt * 16.0);
 
-            const targetX = W * 0.16 + ((surfer.speed - 135) / 265) * (W * 0.44);
-            surfer.x += (targetX - surfer.x) * Math.min(1, dt * 2.4);
-            surfer.x = Math.max(foamX + 18, Math.min(W * 0.78, surfer.x));
+            if (surfer.airborne) {
+                surfer.airTime += dt;
+                surfer.airRotation += Math.abs(surfer.angle - prevAngle);
+                surfer.vy += 1180 * dt; // 3x snappier gravity arc
+                surfer.y += surfer.vy * dt;
+                surfer.x += (surfer.speed - 620) * 0.45 * dt;
 
-            if (surfer.y > troughY - 8) {
-                surfer.y = troughY - 8;
-                if (surfer.targetAngle > 0) surfer.targetAngle = 0;
-            }
+                if (surfer.y >= lipY + 6 && surfer.vy > 0) {
+                    surfer.airborne = false;
+                    surfer.y = lipY + 8;
 
-            if (surfer.y < lipY - 4) {
-                if (surfer.speed >= 215 && surfer.angle < -0.18) {
-                    surfer.airborne = true;
-                    surfer.airRotation = 0;
-                    surfer.airTime = 0;
-                    surfer.inBarrel = false;
-                    surfer.vy = -Math.max(210, Math.abs(verticalVel) * 1.15);
-                    playSurfSfx('launch');
-                    spawnSpray(surfer.x, lipY, 14, '#ffffff', 1.2);
-                    addCallout(surfer.x, lipY - 22, '🚀 LIP LAUNCH!', '#38bdf8');
-                } else {
-                    triggerWipeout('STALLED OVER THE LIP!');
-                }
-            }
+                    let normAngle = surfer.angle % (Math.PI * 2);
+                    if (normAngle > Math.PI) normAngle -= Math.PI * 2;
+                    if (normAngle < -Math.PI) normAngle += Math.PI * 2;
 
-            const barrelZoneY = lipY + (troughY - lipY) * 0.36;
-            const inPocketX = surfer.x < W * 0.36;
-            if (!surfer.airborne && surfer.y <= barrelZoneY && inPocketX) {
-                surfer.inBarrel = true;
-                surfer.barrelTime += dt;
-                const tickPts = 140 * dt * surfer.comboMult;
-                currentRideScore += tickPts;
-                if (Math.floor((surfer.barrelTime - dt) * 2) < Math.floor(surfer.barrelTime * 2)) {
-                    playSurfSfx('barrel');
-                    addCallout(surfer.x + 15, surfer.y - 24, `🌊 TUBE RIDE! x${surfer.comboMult}`, '#facc15');
+                    if (normAngle >= -0.45 && normAngle <= 1.35) {
+                        const fullSpins = Math.floor((surfer.airRotation + 0.55) / (Math.PI * 2));
+                        const airPts = Math.round((250 + fullSpins * 450 + surfer.airTime * 220) * surfer.comboMult);
+                        currentRideScore += airPts;
+                        surfer.comboMult = Math.min(8, surfer.comboMult + 1);
+                        surfer.speed = Math.min(1100, surfer.speed + 140);
+                        surfer.angle = Math.max(0.15, normAngle);
+                        surfer.targetAngle = surfer.angle;
+
+                        playSurfSfx('land');
+                        spawnSpray(surfer.x, surfer.y + 10, 20, '#ffffff', 1.7);
+                        const label = fullSpins >= 2
+                            ? `🔥 ${fullSpins * 360}° MEGA AIR! +${airPts}`
+                            : (fullSpins === 1 ? `🌀 360° AERIAL! +${airPts}` : `✈️ CLEAN RE-ENTRY! +${airPts}`);
+                        addCallout(surfer.x, surfer.y - 28, label, '#22c55e');
+                    } else {
+                        triggerWipeout('BAD LANDING ANGLE!');
+                    }
                 }
             } else {
-                if (surfer.inBarrel && surfer.barrelTime >= 1.2) {
-                    const exitBonus = Math.round(surfer.barrelTime * 150);
-                    currentRideScore += exitBonus;
-                    surfer.comboMult = Math.min(5, surfer.comboMult + 1);
-                    addCallout(surfer.x, surfer.y - 30, `🤙 CLEAN TUBE EXIT! +${exitBonus}`, '#4ade80');
-                }
-                surfer.inBarrel = false;
-                surfer.barrelTime = 0;
-            }
+                // 3x faster wave-face carving
+                const verticalVel = Math.sin(surfer.angle) * surfer.speed * 1.15;
+                surfer.y += verticalVel * dt;
 
-            if (Math.abs(surfer.angle) > 0.25 && Math.random() < 0.55) {
-                spawnSpray(surfer.x - 14, surfer.y + 8, 1, '#f8fafc', 0.65);
-                currentRideScore += 22 * dt;
+                surfer.speed += (Math.sin(surfer.angle) * 410 - 95) * dt;
+                surfer.speed = Math.max(380, Math.min(1080, surfer.speed));
+
+                const targetX = W * 0.16 + ((surfer.speed - 380) / 700) * (W * 0.48);
+                surfer.x += (targetX - surfer.x) * Math.min(1, dt * 4.5);
+                surfer.x = Math.max(foamX + 18, Math.min(W * 0.80, surfer.x));
+
+                if (surfer.y > troughY - 8) {
+                    surfer.y = troughY - 8;
+                    if (surfer.targetAngle > 0) surfer.targetAngle = 0;
+                }
+
+                // Launch off the top lip into an Aerial!
+                if (surfer.y < lipY - 4) {
+                    if (surfer.speed >= 560 && surfer.angle < -0.16) {
+                        surfer.airborne = true;
+                        surfer.airRotation = 0;
+                        surfer.airTime = 0;
+                        surfer.inBarrel = false;
+                        surfer.vy = -Math.max(460, Math.abs(verticalVel) * 0.95);
+                        playSurfSfx('launch');
+                        spawnSpray(surfer.x, lipY, 16, '#ffffff', 1.6);
+                        addCallout(surfer.x, lipY - 22, '🚀 LIP LAUNCH!', '#38bdf8');
+                    } else {
+                        triggerWipeout('STALLED OVER THE LIP!');
+                    }
+                }
+
+                // Tube / Barrel Ride
+                const barrelZoneY = lipY + (troughY - lipY) * 0.38;
+                const inPocketX = surfer.x < W * 0.38;
+                if (!surfer.airborne && surfer.y <= barrelZoneY && inPocketX) {
+                    surfer.inBarrel = true;
+                    surfer.barrelTime += dt;
+                    const tickPts = 280 * dt * surfer.comboMult;
+                    currentRideScore += tickPts;
+                    if (Math.floor((surfer.barrelTime - dt) * 2.5) < Math.floor(surfer.barrelTime * 2.5)) {
+                        playSurfSfx('barrel');
+                        addCallout(surfer.x + 15, surfer.y - 24, `🌊 TUBE RIDE! x${surfer.comboMult}`, '#facc15');
+                    }
+                } else {
+                    if (surfer.inBarrel && surfer.barrelTime >= 0.8) {
+                        const exitBonus = Math.round(surfer.barrelTime * 260);
+                        currentRideScore += exitBonus;
+                        surfer.comboMult = Math.min(8, surfer.comboMult + 1);
+                        addCallout(surfer.x, surfer.y - 30, `🤙 CLEAN TUBE EXIT! +${exitBonus}`, '#4ade80');
+                    }
+                    surfer.inBarrel = false;
+                    surfer.barrelTime = 0;
+                }
+
+                if (Math.abs(surfer.angle) > 0.22 && Math.random() < 0.75) {
+                    spawnSpray(surfer.x - 14, surfer.y + 8, 1, '#f8fafc', 1.1);
+                    currentRideScore += 55 * dt;
+                }
             }
         }
 
-        foamX = W * 0.11 + Math.sin(wavePhase * 2.4) * 16;
-        if (surfer.x <= foamX + 14 && !surfer.airborne) {
+        // Dynamic Whitewater Foam Wall
+        foamX = W * 0.11 + Math.sin(wavePhase * 6.0) * 16;
+        if (surfer.x <= foamX + 14 && !surfer.airborne && !surfer.dashTarget) {
             triggerWipeout('CAUGHT IN THE WHITEWATER!');
         }
 
+        // =====================================================================
+        // SPAWN & UPDATE MUSICAL NOTE POWER-UPS (3x SPEED)
+        // =====================================================================
+        powerUpTimer -= dt;
+        if (powerUpTimer <= 0) {
+            powerUpTimer = 1.45 + Math.random() * 0.85;
+            const letter = POWERUP_LETTERS[Math.floor(Math.random() * POWERUP_LETTERS.length)];
+            const pType = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+            const { lipY: spawnLip, troughY: spawnTrough } = getWaveGeometry(W, W, H, wavePhase);
+
+            // Spawn across wave face, barrel pocket, or lip
+            const yBand = Math.random();
+            const py = yBand < 0.25
+                ? Math.max(46, spawnLip - 26)
+                : Math.round(spawnLip + 28 + Math.random() * (spawnTrough - spawnLip - 52));
+
+            powerUps.push({
+                x: W + 36,
+                y: py,
+                vx: -(460 + Math.random() * 140), // 3x scroll speed
+                letter,
+                kind: pType.kind,
+                label: pType.label,
+                color: pType.color,
+                glow: pType.glow,
+                pulse: Math.random() * Math.PI * 2,
+                locked: false,
+                collected: false
+            });
+        }
+
+        for (let i = powerUps.length - 1; i >= 0; i--) {
+            const p = powerUps[i];
+            p.x += p.vx * dt;
+            p.pulse += dt * 9;
+
+            if (!p.collected && Math.hypot(surfer.x - p.x, surfer.y - p.y) < 38) {
+                collectPowerUp(p);
+            }
+            if (p.collected || p.x < -60) {
+                powerUps.splice(i, 1);
+            }
+        }
+
+        // =====================================================================
+        // SPAWN & UPDATE SEAGULLS & SHARKS (3x SPEED)
+        // =====================================================================
         hazardTimer -= dt;
         if (hazardTimer <= 0) {
-            hazardTimer = 2.6 + Math.random() * 1.8;
+            hazardTimer = 1.15 + Math.random() * 0.75;
             if (Math.random() < 0.52) {
                 seagulls.push({
                     x: W + 30,
                     y: Math.round(H * 0.14 + Math.random() * 45),
-                    vx: -(170 + Math.random() * 70),
+                    vx: -(490 + Math.random() * 160),
                     flap: Math.random() * Math.PI * 2,
                     hit: false
                 });
@@ -603,7 +816,7 @@ function gameLoop(now, bridge) {
                 sharks.push({
                     x: W + 30,
                     y: Math.round(H * 0.76 + Math.random() * 26),
-                    vx: -(195 + Math.random() * 75)
+                    vx: -(540 + Math.random() * 170)
                 });
             }
         }
@@ -611,10 +824,10 @@ function gameLoop(now, bridge) {
         for (let i = seagulls.length - 1; i >= 0; i--) {
             const g = seagulls[i];
             g.x += g.vx * dt;
-            g.flap += dt * 11;
-            if (!g.hit && Math.hypot(surfer.x - g.x, surfer.y - g.y) < 34) {
+            g.flap += dt * 22;
+            if (!g.hit && Math.hypot(surfer.x - g.x, surfer.y - g.y) < 36) {
                 g.hit = true;
-                const gullBonus = 250 * surfer.comboMult;
+                const gullBonus = 350 * surfer.comboMult;
                 currentRideScore += gullBonus;
                 playSurfSfx('land');
                 addCallout(g.x, g.y - 16, `🕊️ SEAGULL TAP! +${gullBonus}`, '#facc15');
@@ -625,7 +838,7 @@ function gameLoop(now, bridge) {
         for (let i = sharks.length - 1; i >= 0; i--) {
             const s = sharks[i];
             s.x += s.vx * dt;
-            if (!surfer.airborne && Math.hypot(surfer.x - s.x, surfer.y - s.y) < 28) {
+            if (!surfer.airborne && !surfer.dashTarget && Math.hypot(surfer.x - s.x, surfer.y - s.y) < 28) {
                 triggerWipeout('SHARK ENCOUNTER!');
                 break;
             }
@@ -643,7 +856,25 @@ function gameLoop(now, bridge) {
         }
     }
 
+    // =========================================================================
+    // RENDER SCENE, MUSICAL POWER-UPS, SURFER & HUD
+    // =========================================================================
     renderOceanScene(ctx, W, H, wavePhase);
+
+    // Draw golden lock-on beam when surfer is rocketing toward a power-up
+    if (surfer.dashTarget && !surfer.dashTarget.collected) {
+        ctx.save();
+        ctx.strokeStyle = surfer.dashTarget.color;
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(surfer.x, surfer.y);
+        ctx.lineTo(surfer.dashTarget.x, surfer.dashTarget.y);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    drawPowerUps(ctx, powerUps);
     drawSurferSprite(ctx, surfer, wavePhase, gamePhase === 'wipeout');
     drawCurlingBarrelLip(ctx, W, H, wavePhase, surfer.inBarrel);
 
@@ -660,7 +891,7 @@ function gameLoop(now, bridge) {
     callouts.forEach(c => {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life);
-        ctx.font = '900 15px -apple-system, sans-serif';
+        ctx.font = '900 16px -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#0f172a';
         ctx.fillText(c.text, c.x + 1.5, c.y + 1.5);
@@ -673,7 +904,7 @@ function gameLoop(now, bridge) {
 
     if (gamePhase === 'wipeout') {
         ctx.save();
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.76)';
         ctx.fillRect(W / 2 - 220, H * 0.28, 440, 145);
         ctx.strokeStyle = '#ef4444';
         ctx.lineWidth = 3;
@@ -709,6 +940,9 @@ function gameLoop(now, bridge) {
     }
 }
 
+// =========================================================================
+// SCENE, POWER-UP & SPRITE RENDERERS
+// =========================================================================
 function renderOceanScene(ctx, W, H, t) {
     const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.34);
     skyGrad.addColorStop(0, '#1e1b4b');
@@ -747,14 +981,15 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(224, 242, 254, 0.24)';
-    ctx.lineWidth = 2;
-    for (let row = 0; row < 5; row++) {
+    // 3x faster water speed streaks
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.30)';
+    ctx.lineWidth = 2.5;
+    for (let row = 0; row < 6; row++) {
         ctx.beginPath();
-        const yOffset = 34 + row * 48;
+        const yOffset = 28 + row * 42;
         for (let x = 0; x <= W; x += 32) {
             const { lipY } = getWaveGeometry(x, W, H, t);
-            const wy = lipY + yOffset + Math.sin(x * 0.02 + t * 6 + row) * 5;
+            const wy = lipY + yOffset + Math.sin(x * 0.025 + t * 18 + row) * 5;
             if (x === 0) ctx.moveTo(x, wy);
             else ctx.lineTo(x, wy);
         }
@@ -765,7 +1000,7 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.beginPath();
     ctx.moveTo(0, H * 0.22);
     for (let y = H * 0.22; y <= H; y += 16) {
-        const puff = Math.sin(y * 0.08 + t * 9) * 14 + Math.cos(y * 0.04 - t * 5) * 10;
+        const puff = Math.sin(y * 0.08 + t * 22) * 14 + Math.cos(y * 0.04 - t * 14) * 10;
         ctx.lineTo(foamX + puff, y);
     }
     ctx.lineTo(0, H);
@@ -807,6 +1042,45 @@ function renderOceanScene(ctx, W, H, t) {
     });
 }
 
+function drawPowerUps(ctx, list) {
+    list.forEach(p => {
+        if (p.collected) return;
+        const r = 21 + Math.sin(p.pulse) * 2.5;
+
+        ctx.save();
+        ctx.translate(p.x, p.y);
+
+        // Outer glowing ring
+        ctx.shadowColor = p.glow;
+        ctx.shadowBlur = p.locked ? 24 : 14;
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.locked ? 4 : 3;
+        ctx.stroke();
+
+        // Bold Musical Note Letter inside orb
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = p.color;
+        ctx.font = '900 20px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.letter, 0, 1);
+
+        // Mini badge underneath showing power-up type
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.fillRect(-32, r + 4, 64, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 9px -apple-system, sans-serif';
+        ctx.fillText(p.label, 0, r + 11);
+
+        ctx.restore();
+    });
+}
+
 function drawCurlingBarrelLip(ctx, W, H, t, isSurferInside) {
     const barrelSpan = W * 0.38;
     const { lipY } = getWaveGeometry(barrelSpan * 0.5, W, H, t);
@@ -829,9 +1103,9 @@ function drawCurlingBarrelLip(ctx, W, H, t, isSurferInside) {
 }
 
 function selectPoseCell(s, t, isWipeout) {
-    const tick = Math.floor(t * 10);
+    const tick = Math.floor(t * 24); // 3x faster animation frame rate
     if (isWipeout) {
-        const idx = Math.min(POSE_GRID.wipeout.length - 1, Math.floor((2.3 - wipeoutTimer) * 2.5));
+        const idx = Math.min(POSE_GRID.wipeout.length - 1, Math.floor((1.6 - wipeoutTimer) * 3.5));
         return POSE_GRID.wipeout[Math.max(0, idx)];
     }
     if (s.airborne) {
@@ -840,7 +1114,7 @@ function selectPoseCell(s, t, isWipeout) {
         return list[spinIdx];
     }
     if (s.inBarrel) {
-        const list = s.barrelTime > 1.0 ? POSE_GRID.deepTube : POSE_GRID.tube;
+        const list = s.barrelTime > 0.7 ? POSE_GRID.deepTube : POSE_GRID.tube;
         return list[tick % list.length];
     }
     if (s.ducking) {
@@ -858,6 +1132,19 @@ function selectPoseCell(s, t, isWipeout) {
 function drawSurferSprite(ctx, s, t, isWipeout) {
     ctx.save();
     ctx.translate(s.x, s.y);
+
+    // Shield Aura
+    if (s.hasShield && !isWipeout) {
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, -6, 36, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+    }
 
     if (!s.airborne && !isWipeout) {
         ctx.rotate(s.angle * 0.45);
@@ -892,7 +1179,7 @@ function renderSurfHUD(ctx, W, H) {
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.beginPath();
-    ctx.roundRect(12, 10, 260, 48, 10);
+    ctx.roundRect(12, 10, 275, 48, 10);
     ctx.fill();
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 1.5;
@@ -905,7 +1192,8 @@ function renderSurfHUD(ctx, W, H) {
 
     ctx.fillStyle = '#38bdf8';
     ctx.font = '800 11px -apple-system, sans-serif';
-    ctx.fillText(`WAVE: +${Math.floor(currentRideScore)}  (x${surfer.comboMult} COMBO)`, 22, 47);
+    const shieldTag = surfer.hasShield ? ' • 🛡️ SHIELD' : '';
+    ctx.fillText(`WAVE: +${Math.floor(currentRideScore)} (x${surfer.comboMult})${shieldTag}`, 22, 47);
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.beginPath();
@@ -921,12 +1209,12 @@ function renderSurfHUD(ctx, W, H) {
     ctx.font = '13px sans-serif';
     ctx.fillText(`BOARDS: ${boardsDisplay}`, W - 22, 48);
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.fillRect(W / 2 - 235, H - 24, 470, 20);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(W / 2 - 275, H - 24, 550, 20);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e0f2fe';
     ctx.font = '800 11px -apple-system, sans-serif';
-    ctx.fillText('HIGH KEYS = CARVE UP & 360° AIR   •   LOW KEYS = DIVE & BARREL TUBE', W / 2, H - 10);
+    ctx.fillText('PLAY GLOWING NOTE LETTERS TO ROCKET TO POWER-UPS  •  HIGH = UP  •  LOW = DOWN', W / 2, H - 10);
 
     ctx.restore();
 }
