@@ -20,37 +20,48 @@ let cleanSpriteCanvas = null;
 let spriteCellW = 0;
 let spriteCellH = 0;
 
-const rawSpriteImg = new Image();
-rawSpriteImg.src = new URL('./sprites.png', import.meta.url).href;
-rawSpriteImg.onload = () => {
-    const off = document.createElement('canvas');
-    off.width = rawSpriteImg.naturalWidth;
-    off.height = rawSpriteImg.naturalHeight;
-    const octx = off.getContext('2d');
-    octx.drawImage(rawSpriteImg, 0, 0);
+function loadSurferSpriteSheet() {
+    const candidates = ['./sprites.png', './image_0.png'];
+    let idx = 0;
 
-    // Strip light-gray/white checkerboard background pixels so sprites blend cleanly
-    const imgData = octx.getImageData(0, 0, off.width, off.height);
-    const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], g = d[i + 1], b = d[i + 2];
-        const isNeutralGrayOrWhite =
-            Math.abs(r - g) < 12 &&
-            Math.abs(g - b) < 12 &&
-            Math.abs(r - b) < 12 &&
-            r >= 175;
-        if (isNeutralGrayOrWhite) {
-            d[i + 3] = 0;
-        }
-    }
-    octx.putImageData(imgData, 0, 0);
+    const tryNext = () => {
+        if (idx >= candidates.length) return;
+        const img = new Image();
+        img.src = new URL(candidates[idx++], import.meta.url).href;
+        img.onload = () => {
+            const off = document.createElement('canvas');
+            off.width = img.naturalWidth;
+            off.height = img.naturalHeight;
+            const octx = off.getContext('2d');
+            octx.drawImage(img, 0, 0);
 
-    cleanSpriteCanvas = off;
-    spriteCellW = off.width / SPRITE_COLS;
-    spriteCellH = off.height / SPRITE_ROWS;
-};
+            // Strip light-gray/white checkerboard background pixels
+            const imgData = octx.getImageData(0, 0, off.width, off.height);
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+                const r = d[i], g = d[i + 1], b = d[i + 2];
+                const isNeutralGrayOrWhite =
+                    Math.abs(r - g) < 14 &&
+                    Math.abs(g - b) < 14 &&
+                    Math.abs(r - b) < 14 &&
+                    r >= 170;
+                if (isNeutralGrayOrWhite) {
+                    d[i + 3] = 0;
+                }
+            }
+            octx.putImageData(imgData, 0, 0);
 
-// Grid coordinates (col, row) mapped from the 12x7 sprite sheet
+            cleanSpriteCanvas = off;
+            spriteCellW = off.width / SPRITE_COLS;
+            spriteCellH = off.height / SPRITE_ROWS;
+        };
+        img.onerror = tryNext;
+    };
+
+    tryNext();
+}
+loadSurferSpriteSheet();
+
 const POSE_GRID = {
     cruising:    [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [5, 0]],
     carveUp:     [[6, 0], [7, 0], [8, 0], [9, 0], [10, 0]],
@@ -65,7 +76,6 @@ const POSE_GRID = {
     wipeout:     [[1, 6], [2, 6], [3, 6], [4, 6], [5, 6]]
 };
 
-// Match & Heat State
 const HEAT_DURATION = 60.0;
 const MAX_LIVES = 3;
 let timeRemaining = HEAT_DURATION;
@@ -77,7 +87,6 @@ let wipeoutTimer = 0;
 let wipeoutReason = '';
 let judgeScores = [];
 
-// Surfer Physics State
 const surfer = {
     x: 260,
     y: 220,
@@ -94,7 +103,6 @@ const surfer = {
     comboMult: 1
 };
 
-// Wave & Hazards State
 let wavePhase = 0;
 let foamX = 95;
 let particles = [];
@@ -104,7 +112,39 @@ let callouts = [];
 let hazardTimer = 0;
 let bridgeRef = null;
 
-// --- PROCEDURAL SURF AUDIO ---
+// Direct QWERTY + Arrow key mapping (works even if main.js/miniGames.js is cached)
+const PIANO_KEY_ORDER = [
+    'z', 's', 'x', 'd', 'c', 'v', 'g', 'b', 'h', 'n', 'j', 'm', ',', 'l', '.',
+    'q', '2', 'w', '3', 'e', 'r', '5', 't', '6', 'y', '7', 'u', 'i', '9', 'o', '0', 'p'
+];
+
+function handleDirectKeyDown(e) {
+    if (gamePhase !== 'surfing') return;
+
+    if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        applySteerNormalized(0.92);
+        return;
+    }
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        applySteerNormalized(0.08);
+        return;
+    }
+    if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        surfer.speed = Math.min(400, surfer.speed + 24);
+        return;
+    }
+
+    const k = (e.key || '').toLowerCase();
+    const idx = PIANO_KEY_ORDER.indexOf(k);
+    if (idx !== -1) {
+        const norm = idx / (PIANO_KEY_ORDER.length - 1);
+        applySteerNormalized(norm);
+    }
+}
+
 function playSurfSfx(type) {
     try {
         initAudio();
@@ -170,6 +210,7 @@ export function stopBarrelBreak() {
         animFrameId = null;
     }
     gamePhase = 'gameover';
+    window.removeEventListener('keydown', handleDirectKeyDown, { capture: true });
 
     const popup = document.getElementById('barrel-break-popup');
     if (popup) popup.style.display = 'none';
@@ -192,6 +233,8 @@ export function startBarrelBreak(bridge) {
     bridge.setActiveMiniGame('barrelBreak');
     bridge.resetGameStats();
 
+    window.addEventListener('keydown', handleDirectKeyDown, { capture: true });
+
     timeRemaining = HEAT_DURATION;
     lives = MAX_LIVES;
     totalScore = 0;
@@ -208,7 +251,7 @@ export function startBarrelBreak(bridge) {
 
     const statusEl = document.getElementById('status');
     if (statusEl) {
-        statusEl.textContent = '🏄 Barrel Break: High notes carve UP for 360° airs • Low notes dive DOWN for speed & barrels!';
+        statusEl.textContent = '🏄 Barrel Break: Right keys / Up Arrow carve UP • Left keys / Down Arrow dive DOWN!';
     }
 }
 
@@ -232,9 +275,9 @@ function showInstructionsPopup(bridge) {
         <div style="font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #facc15; text-transform: uppercase;">California Classic Surf</div>
         <h2 style="margin: 4px 0 12px 0; font-size: 30px; font-weight: 900; color: #38bdf8;">🏄 BARREL BREAK</h2>
         <div style="background: rgba(0,0,0,0.42); padding: 14px; border-radius: 10px; text-align: left; font-size: 13.5px; line-height: 1.55; margin-bottom: 16px; border: 1px solid rgba(255,255,255,0.12);">
-            <div style="margin-bottom: 6px;">🎹 <b>HIGH NOTES (G1–C3):</b> Carve <b>UP</b> the wave face &amp; launch off the lip!</div>
-            <div style="margin-bottom: 6px;">🎹 <b>LOW NOTES (C1–F1):</b> Dive <b>DOWN</b> into the trough for speed &amp; duck into the hollow tube!</div>
-            <div style="margin-bottom: 6px;">🌀 <b>IN MID-AIR:</b> Tap high/low notes to spin <b>360° / 720°</b>! Land angled <b>DOWN</b> with the wave—landing flat wipes out!</div>
+            <div style="margin-bottom: 6px;">🎹 <b>HIGH NOTES (Right side / Up Arrow):</b> Carve <b>UP</b> the wave face &amp; launch off the lip!</div>
+            <div style="margin-bottom: 6px;">🎹 <b>LOW NOTES (Left side / Down Arrow):</b> Dive <b>DOWN</b> into the trough for speed &amp; duck into the tube!</div>
+            <div style="margin-bottom: 6px;">🌀 <b>IN MID-AIR:</b> Tap high/low notes to spin <b>360° / 720°</b>! Land angled <b>DOWN</b> with the wave!</div>
             <div>🦈 <b>HAZARDS:</b> Outrun the crashing foam &amp; dodge sharks!</div>
         </div>
         <button id="btn-start-barrel-break" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; border: none; padding: 13px; font-size: 17px; font-weight: 900; border-radius: 10px; cursor: pointer; width: 100%; box-shadow: 0 4px 0 #9a3412; text-transform: uppercase;">
@@ -301,33 +344,50 @@ function spawnSpray(x, y, count = 8, color = '#ffffff', speedMult = 1) {
     }
 }
 
-export function handleBarrelBreakInput(noteStr, bridge) {
-    if (gamePhase !== 'surfing') return;
-
-    const pitchNum = noteToPitch(noteStr);
-    if (pitchNum === null) return;
-
-    const norm = Math.max(0, Math.min(1, (pitchNum - 12) / 36));
-
+function applySteerNormalized(norm) {
     if (surfer.airborne) {
         if (norm >= 0.5) {
-            surfer.targetAngle -= 0.75;
-            bridge.highlightKey(noteStr, 200, '#38bdf8');
+            surfer.targetAngle -= 0.78;
         } else {
-            surfer.targetAngle += 0.75;
-            bridge.highlightKey(noteStr, 200, '#22c55e');
+            surfer.targetAngle += 0.78;
         }
     } else {
         const steerAngle = (0.5 - norm) * 1.75;
         surfer.targetAngle = Math.max(-0.92, Math.min(0.88, steerAngle));
-        surfer.ducking = norm < 0.25;
-
-        surfer.speed = Math.min(390, surfer.speed + 14);
+        surfer.ducking = norm < 0.28;
+        surfer.speed = Math.min(395, surfer.speed + 16);
         spawnSpray(surfer.x - 16, surfer.y + 8, 6, '#e0f2fe', 0.9);
-
-        const keyColor = norm >= 0.55 ? '#38bdf8' : (norm <= 0.3 ? '#facc15' : '#22c55e');
-        bridge.highlightKey(noteStr, 220, keyColor);
     }
+}
+
+export function handleBarrelBreakInput(noteStr, bridge) {
+    if (gamePhase !== 'surfing') return;
+
+    const cleanNote = (noteStr || '').toLowerCase().trim();
+    const state = bridge?.getState ? bridge.getState() : null;
+    const layout = state?.keyLayout;
+
+    let norm = 0.5;
+    if (Array.isArray(layout) && layout.length > 1) {
+        const idx = layout.findIndex(k => (k.note || '').toLowerCase().trim() === cleanNote);
+        if (idx !== -1) {
+            norm = idx / (layout.length - 1);
+        } else {
+            const p = noteToPitch(cleanNote);
+            const firstP = noteToPitch(layout[0].note) ?? 12;
+            const lastP = noteToPitch(layout[layout.length - 1].note) ?? 48;
+            norm = p !== null ? Math.max(0, Math.min(1, (p - firstP) / Math.max(1, lastP - firstP))) : 0.5;
+        }
+    } else {
+        const pitchNum = noteToPitch(cleanNote);
+        if (pitchNum === null) return;
+        norm = Math.max(0, Math.min(1, (pitchNum - 12) / 36));
+    }
+
+    applySteerNormalized(norm);
+
+    const keyColor = norm >= 0.55 ? '#38bdf8' : (norm <= 0.3 ? '#facc15' : '#22c55e');
+    if (bridge?.highlightKey) bridge.highlightKey(noteStr, 220, keyColor);
 }
 
 function getWaveGeometry(x, W, H, t) {
@@ -583,17 +643,10 @@ function gameLoop(now, bridge) {
         }
     }
 
-    // =========================================================================
-    // RENDER CALIFORNIA GAMES RETRO SUNSET & CURLING BARREL WAVE
-    // =========================================================================
     renderOceanScene(ctx, W, H, wavePhase);
-
     drawSurferSprite(ctx, surfer, wavePhase, gamePhase === 'wipeout');
-
-    // Translucent Curling Barrel Lip Overlay
     drawCurlingBarrelLip(ctx, W, H, wavePhase, surfer.inBarrel);
 
-    // Spray & Splash Particles
     particles.forEach(p => {
         ctx.save();
         ctx.globalAlpha = Math.max(0, p.life);
@@ -604,7 +657,6 @@ function gameLoop(now, bridge) {
         ctx.restore();
     });
 
-    // Floating Score Callouts
     callouts.forEach(c => {
         ctx.save();
         ctx.globalAlpha = Math.min(1, c.life);
@@ -657,9 +709,6 @@ function gameLoop(now, bridge) {
     }
 }
 
-// =========================================================================
-// SCENE & SPRITE RENDERERS
-// =========================================================================
 function renderOceanScene(ctx, W, H, t) {
     const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.34);
     skyGrad.addColorStop(0, '#1e1b4b');
@@ -810,14 +859,12 @@ function drawSurferSprite(ctx, s, t, isWipeout) {
     ctx.save();
     ctx.translate(s.x, s.y);
 
-    // Apply subtle tilt only when not using pre-angled aerial sprites
     if (!s.airborne && !isWipeout) {
         ctx.rotate(s.angle * 0.45);
     }
 
     if (cleanSpriteCanvas && spriteCellW > 0 && spriteCellH > 0) {
         const [col, row] = selectPoseCell(s, t, isWipeout);
-        // Crop off top 22% of each grid cell to exclude the number label
         const labelCropTop = spriteCellH * 0.22;
         const sx = col * spriteCellW + 2;
         const sy = row * spriteCellH + labelCropTop;
@@ -829,7 +876,6 @@ function drawSurferSprite(ctx, s, t, isWipeout) {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(cleanSpriteCanvas, sx, sy, sw, sh, -drawW / 2, -drawH * 0.72, drawW, drawH);
     } else {
-        // Vector fallback while sprites.png loads
         ctx.fillStyle = '#facc15';
         ctx.beginPath();
         ctx.ellipse(0, 6, 26, 5.5, 0, 0, Math.PI * 2);
@@ -880,7 +926,7 @@ function renderSurfHUD(ctx, W, H) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e0f2fe';
     ctx.font = '800 11px -apple-system, sans-serif';
-    ctx.fillText('HIGH NOTES = CARVE UP & 360° AIR   •   LOW NOTES = DIVE & BARREL TUBE', W / 2, H - 10);
+    ctx.fillText('HIGH KEYS = CARVE UP & 360° AIR   •   LOW KEYS = DIVE & BARREL TUBE', W / 2, H - 10);
 
     ctx.restore();
 }
