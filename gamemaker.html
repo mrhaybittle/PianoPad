@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PianoPad Mini-Game Prompt Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #0b0f19;
+            color: #f8fafc;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+        /* Custom sleek scrollbar for prompt output */
+        textarea::-webkit-scrollbar,
+        pre::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        textarea::-webkit-scrollbar-track,
+        pre::-webkit-scrollbar-track {
+            background: #0b0f19;
+            border-radius: 8px;
+        }
+        textarea::-webkit-scrollbar-thumb,
+        pre::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 8px;
+        }
+        textarea::-webkit-scrollbar-thumb:hover,
+        pre::-webkit-scrollbar-thumb:hover {
+            background: #4f46e5;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-indigo-500 selection:text-white">
+
+    <!-- Top Header -->
+    <header class="border-b border-gray-800 bg-[#111827]/90 backdrop-blur sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+                <div class="flex items-center gap-2.5">
+                    <span class="text-2xl sm:text-3xl">🎹</span>
+                    <h1 class="text-xl sm:text-2xl font-black tracking-tight text-white">
+                        PianoPad <span class="text-[#facc15]">Mini-Game</span> Prompt Generator
+                    </h1>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-300 mt-1">
+                    Fill in your game idea below, copy the generated prompt into <strong class="text-indigo-400">Google Gemini</strong>, and save the code as a <code class="mono text-[#facc15] bg-black/40 px-1.5 py-0.5 rounded">.js</code> file.
+                </p>
+            </div>
+
+            <!-- Quick Example Presets -->
+            <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-400 mr-1">Inspire Me:</span>
+                <button type="button" onclick="applyPreset('pong')" class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-[#1f2937] hover:bg-[#4f46e5] border border-gray-700 text-slate-200 transition">
+                    🏓 Piano Pong
+                </button>
+                <button type="button" onclick="applyPreset('invaders')" class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-[#1f2937] hover:bg-[#4f46e5] border border-gray-700 text-slate-200 transition">
+                    👾 Note Blaster
+                </button>
+                <button type="button" onclick="applyPreset('runner')" class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-[#1f2937] hover:bg-[#4f46e5] border border-gray-700 text-slate-200 transition">
+                    🏃 Rhythm Runner
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Grid -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 flex-grow">
+
+        <!-- Left Column: Student Design Form (6 cols) -->
+        <section class="lg:col-span-6 flex flex-col gap-5">
+            <div class="bg-[#1f2937] border border-gray-700/80 rounded-2xl p-5 sm:p-6 shadow-xl">
+                <h2 class="text-base sm:text-lg font-extrabold text-white flex items-center gap-2 border-b border-gray-700 pb-3 mb-4">
+                    <span class="w-6 h-6 rounded-full bg-[#4f46e5] text-white text-xs font-black flex items-center justify-center">1</span>
+                    Design Your Mini-Game
+                </h2>
+
+                <div class="space-y-4">
+                    <!-- Game Title + Auto Filename Preview -->
+                    <div>
+                        <label for="game-title" class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                            Game Title
+                        </label>
+                        <input type="text" id="game-title" value="Piano Pong" maxlength="36"
+                               placeholder="e.g. Piano Pong, Note Blaster, Chord Racer..."
+                               class="w-full px-3.5 py-2.5 rounded-xl bg-[#0b0f19] border border-gray-700 focus:border-[#4f46e5] focus:ring-2 focus:ring-[#4f46e5]/40 text-white font-semibold text-sm outline-none transition">
+
+                        <!-- Live Identifier Badges -->
+                        <div class="mt-2.5 flex flex-wrap items-center gap-2 bg-[#0b0f19]/80 border border-gray-800 rounded-xl p-2.5 text-xs">
+                            <span class="text-slate-400 font-semibold">Auto-Generated Names:</span>
+                            <span class="mono bg-indigo-950/90 text-[#facc15] border border-indigo-700/60 px-2 py-0.5 rounded-md font-bold" id="preview-filename" title="Save your file with this exact name">
+                                pianoPong.js
+                            </span>
+                            <span class="mono bg-slate-800 text-sky-300 border border-slate-700 px-2 py-0.5 rounded-md" id="preview-func" title="Main start function">
+                                startPianoPong()
+                            </span>
+                            <span class="mono bg-slate-800 text-emerald-300 border border-slate-700 px-2 py-0.5 rounded-md" id="preview-mode" title="Active game mode ID">
+                                mode: 'pianoPong'
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Icon & Short Tagline Row -->
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                        <div class="sm:col-span-4">
+                            <label for="game-icon" class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                                Arcade Icon
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <input type="text" id="game-icon" value="🏓" maxlength="4"
+                                       class="w-14 text-center text-xl py-2 rounded-xl bg-[#0b0f19] border border-gray-700 focus:border-[#4f46e5] outline-none">
+                                <select id="icon-preset-select" aria-label="Choose preset emoji"
+                                        class="flex-1 px-2.5 py-2.5 rounded-xl bg-[#0b0f19] border border-gray-700 focus:border-[#4f46e5] text-sm text-white outline-none cursor-pointer">
+                                    <option value="🏓">🏓 Paddle</option>
+                                    <option value="👾">👾 Alien</option>
+                                    <option value="🚀">🚀 Rocket</option>
+                                    <option value="🐉">🐉 Dragon</option>
+                                    <option value="🎸">🎸 Guitar</option>
+                                    <option value="🏀">🏀 Hoops</option>
+                                    <option value="🎯">🎯 Target</option>
+                                    <option value="🧩">🧩 Puzzle</option>
+                                    <option value="🛸">🛸 UFO</option>
+                                    <option value="🏎️">🏎️ Racer</option>
+                                    <option value="🎹">🎹 Piano</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="sm:col-span-8">
+                            <div class="flex justify-between items-center mb-1.5">
+                                <label for="game-subtitle" class="text-xs font-bold uppercase tracking-wider text-slate-300">
+                                    Short Tagline (Arcade Button)
+                                </label>
+                                <span id="subtitle-counter" class="text-[11px] font-semibold text-slate-400">33/45</span>
+                            </div>
+                            <input type="text" id="game-subtitle" value="Rally the ball with pitch heights" maxlength="45"
+                                   placeholder="e.g. Blast falling notes before they land"
+                                   class="w-full px-3.5 py-2.5 rounded-xl bg-[#0b0f19] border border-gray-700 focus:border-[#4f46e5] focus:ring-2 focus:ring-[#4f46e5]/40 text-white text-sm outline-none transition">
+                        </div>
+                    </div>
+
+                    <!-- Musical Mechanic Selector -->
+                    <div>
+                        <label for="game-mechanic" class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                            Musical Mechanic / Piano Controls
+                        </label>
+                        <select id="game-mechanic"
+                                class="w-full px-3.5 py-2.5 rounded-xl bg-[#0b0f19] border border-gray-700 focus:border-[#4f46e5] text-white font-medium text-sm outline-none cursor-pointer">
+                            <option value="Pitch Height (Low notes move down/left, high notes move up/right)">Pitch Height (Low vs High notes steer or move)</option>
+                            <option value="Note Letter Matching (Read a note name or treble staff note and play the matching piano key)">Note Letter Matching (Play C, D, E, etc. shown on screen)</option>
+                            <option value="Rhythm & Timing (Tap any key or target note right when beats reach the hit zone)">Rhythm &amp; Timing (Tap notes on the beat)</option>
+                            <option value="Chords & Intervals (Play 2 or 3 notes together to trigger actions or shields)">Chords &amp; Intervals (Play 2–3 notes together)</option>
+                            <option value="Speed & Alternating Keys (Alternate two keys rapidly to run, climb, or charge power)">Speed &amp; Alternating Keys (Tap fast to sprint or charge)</option>
+                            <option value="Custom Mechanic (Described in the gameplay box below)">Custom / Describe Below</option>
+                        </select>
+                    </div>
+
+                    <!-- Gameplay Description -->
+                    <div>
+                        <label for="game-description" class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                            Game Theme &amp; Gameplay Rules
+                        </label>
+                        <textarea id="game-description" rows="4"
+                                  placeholder="Describe how to score points, how the player loses a life or finishes the game, and what the background looks like..."
+                                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#0b0f19] border border-gray-700 focus:border-[#4f46e5] focus:ring-2 focus:ring-[#4f46e5]/40 text-white text-sm leading-relaxed outline-none transition">A neon retro table-tennis game against a CPU paddle. Playing lower notes moves my paddle down and higher notes move my paddle up. Each rally speeds up the ball, and the first player to 7 points wins!</textarea>
+                    </div>
+
+                    <!-- Optional Features Checkboxes -->
+                    <div>
+                        <span class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                            Extra Features to Include
+                        </span>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b0f19] border border-gray-800 hover:border-indigo-500/50 cursor-pointer transition">
+                                <input type="checkbox" id="opt-sfx" checked class="w-4 h-4 accent-[#4f46e5] rounded cursor-pointer">
+                                <span class="text-xs font-semibold text-slate-200">🔊 Web Audio sound effects</span>
+                            </label>
+                            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b0f19] border border-gray-800 hover:border-indigo-500/50 cursor-pointer transition">
+                                <input type="checkbox" id="opt-confetti" checked class="w-4 h-4 accent-[#4f46e5] rounded cursor-pointer">
+                                <span class="text-xs font-semibold text-slate-200">🎉 Particles &amp; confetti bursts</span>
+                            </label>
+                            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b0f19] border border-gray-800 hover:border-indigo-500/50 cursor-pointer transition">
+                                <input type="checkbox" id="opt-levels" checked class="w-4 h-4 accent-[#4f46e5] rounded cursor-pointer">
+                                <span class="text-xs font-semibold text-slate-200">📈 Increasing speed / levels</span>
+                            </label>
+                            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b0f19] border border-gray-800 hover:border-indigo-500/50 cursor-pointer transition">
+                                <input type="checkbox" id="opt-release" class="w-4 h-4 accent-[#4f46e5] rounded cursor-pointer">
+                                <span class="text-xs font-semibold text-slate-200">✋ Key-release (hold &amp; release)</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Column: Live Prompt Output & Actions (6 cols) -->
+        <section class="lg:col-span-6 flex flex-col gap-5">
+            <div class="bg-[#1f2937] border border-gray-700/80 rounded-2xl p-5 sm:p-6 shadow-xl flex flex-col flex-grow">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-700 pb-3 mb-4">
+                    <h2 class="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-full bg-[#22c55e] text-[#052e16] text-xs font-black flex items-center justify-center">2</span>
+                        Generated Gemini Prompt
+                    </h2>
+                    <span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-700/60">
+                        Auto-Wired for PianoPad
+                    </span>
+                </div>
+
+                <!-- Read-only Prompt Box -->
+                <div class="relative flex-grow flex flex-col">
+                    <textarea id="generated-prompt" readonly
+                              class="mono w-full flex-grow min-h-[300px] lg:min-h-[340px] p-4 rounded-xl bg-[#0b0f19] border border-gray-700 text-slate-200 text-xs leading-relaxed resize-none outline-none"></textarea>
+                </div>
+
+                <!-- Primary Action Buttons -->
+                <div class="mt-4 flex flex-col sm:flex-row gap-3">
+                    <button type="button" id="btn-copy-prompt"
+                            class="flex-1 py-3 px-5 rounded-xl bg-[#22c55e] hover:bg-emerald-400 active:scale-[0.99] text-[#052e16] font-black text-sm shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2 transition cursor-pointer">
+                        <span id="copy-icon">📋</span>
+                        <span id="copy-label">Copy Prompt for Gemini</span>
+                    </button>
+
+                    <button type="button" id="btn-download-skeleton"
+                            class="py-3 px-4 rounded-xl bg-[#4f46e5] hover:bg-indigo-500 active:scale-[0.99] text-white font-bold text-sm shadow-lg shadow-indigo-950/50 flex items-center justify-center gap-2 transition cursor-pointer"
+                            title="Download a working starter .js template with your exact function names">
+                        <span>📥</span>
+                        <span id="download-label">Download pianoPong.js</span>
+                    </button>
+                </div>
+
+                <!-- Inline Toast Notification -->
+                <div id="toast-banner" class="hidden mt-3 px-3.5 py-2 rounded-xl bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 text-xs font-bold text-center">
+                    ✅ Prompt copied! Paste it directly into Google Gemini.
+                </div>
+            </div>
+
+            <!-- Compact 3-Step Student Checklist -->
+            <div class="bg-[#1f2937]/90 border border-indigo-500/30 rounded-2xl p-4 sm:p-5 shadow-lg">
+                <h3 class="text-xs font-black uppercase tracking-wider text-[#facc15] mb-3 flex items-center gap-1.5">
+                    <span>🚀</span> Quick Student Checklist
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div class="bg-[#0b0f19]/90 border border-gray-800 rounded-xl p-3">
+                        <div class="font-black text-indigo-400 mb-1">Step 1: Generate</div>
+                        <p class="text-slate-300 leading-snug">Click <strong>Copy Prompt</strong> and paste it into Google Gemini.</p>
+                    </div>
+                    <div class="bg-[#0b0f19]/90 border border-gray-800 rounded-xl p-3">
+                        <div class="font-black text-[#facc15] mb-1">Step 2: Save File</div>
+                        <p class="text-slate-300 leading-snug">Save Gemini's code as <code id="checklist-filename" class="mono text-[#facc15] font-bold">pianoPong.js</code>.</p>
+                    </div>
+                    <div class="bg-[#0b0f19]/90 border border-gray-800 rounded-xl p-3">
+                        <div class="font-black text-emerald-400 mb-1">Step 3: Submit</div>
+                        <p class="text-slate-300 leading-snug">Upload your <code class="mono text-emerald-300">.js</code> file to your teacher to add to PianoPad!</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-gray-800/80 py-3 px-4 text-center text-xs text-slate-500">
+        PianoPad 26 Arcade Builder • Drop-in <code class="mono text-slate-400">js/games/</code> Module Generator
+    </footer>
+
+    <script>
+        // Presets for instant student inspiration
+        const PRESETS = {
+            pong: {
+                title: 'Piano Pong',
+                icon: '🏓',
+                subtitle: 'Rally the ball with pitch heights',
+                mechanic: 'Pitch Height (Low notes move down/left, high notes move up/right)',
+                description: 'A neon retro table-tennis game against a CPU paddle. Playing lower notes moves my paddle down and higher notes move my paddle up. Each rally speeds up the ball, and the first player to 7 points wins!',
+                sfx: true,
+                confetti: true,
+                levels: true,
+                release: false
+            },
+            invaders: {
+                title: 'Note Blaster',
+                icon: '👾',
+                subtitle: 'Blast alien ships by playing their note',
+                mechanic: 'Note Letter Matching (Read a note name or treble staff note and play the matching piano key)',
+                description: 'Space alien ships descend from the top of the screen, each labeled with a musical note letter (C, D, E, F, G, A, B). Playing the matching key on the piano fires a laser beam that destroys the lowest matching alien ship before it reaches the bottom.',
+                sfx: true,
+                confetti: true,
+                levels: true,
+                release: false
+            },
+            runner: {
+                title: 'Rhythm Runner',
+                icon: '🏃',
+                subtitle: 'Jump obstacles on the beat',
+                mechanic: 'Rhythm & Timing (Tap any key or target note right when beats reach the hit zone)',
+                description: 'An endless side-scrolling runner where a musician sprints across a glowing rooftop. Musical hurdles approach in rhythm—press the displayed piano key just as the runner reaches the glowing jump zone to leap over barriers and build a combo multiplier!',
+                sfx: true,
+                confetti: true,
+                levels: true,
+                release: false
+            }
+        };
+
+        // DOM Elements
+        const titleInput = document.getElementById('game-title');
+        const iconInput = document.getElementById('game-icon');
+        const iconSelect = document.getElementById('icon-preset-select');
+        const subtitleInput = document.getElementById('game-subtitle');
+        const subtitleCounter = document.getElementById('subtitle-counter');
+        const mechanicSelect = document.getElementById('game-mechanic');
+        const descInput = document.getElementById('game-description');
+        const optSfx = document.getElementById('opt-sfx');
+        const optConfetti = document.getElementById('opt-confetti');
+        const optLevels = document.getElementById('opt-levels');
+        const optRelease = document.getElementById('opt-release');
+
+        const previewFilename = document.getElementById('preview-filename');
+        const previewFunc = document.getElementById('preview-func');
+        const previewMode = document.getElementById('preview-mode');
+        const checklistFilename = document.getElementById('checklist-filename');
+        const downloadLabel = document.getElementById('download-label');
+        const promptOutput = document.getElementById('generated-prompt');
+
+        // Convert any user title into safe camelCase & PascalCase JS identifiers
+        function deriveIdentifiers(rawTitle) {
+            const cleaned = (rawTitle || '')
+                .replace(/[^a-zA-Z0-9\s]/g, ' ')
+                .trim();
+
+            const words = cleaned.split(/\s+/).filter(Boolean);
+            if (words.length === 0) {
+                return {
+                    displayTitle: 'My Mini Game',
+                    camelName: 'myMiniGame',
+                    pascalName: 'MyMiniGame',
+                    fileName: 'myMiniGame.js'
+                };
+            }
+
+            const pascalWords = words.map((w, idx) => {
+                // Ensure first character of identifier isn't a digit
+                let word = w;
+                if (idx === 0 && /^[0-9]/.test(word)) {
+                    word = 'Game' + word;
+                }
+                return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+            });
+
+            const pascalName = pascalWords.join('');
+            const camelName = pascalName.charAt(0).toLowerCase() + pascalName.slice(1);
+
+            return {
+                displayTitle: rawTitle.trim() || 'My Mini Game',
+                camelName,
+                pascalName,
+                fileName: `${camelName}.js`
+            };
+        }
+
+        function escapeSingleQuotes(str) {
+            return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        }
+
+        function updatePrompt() {
+            const { displayTitle, camelName, pascalName, fileName } = deriveIdentifiers(titleInput.value);
+            const icon = (iconInput.value || '🎮').trim();
+            const subtitle = (subtitleInput.value || 'PianoPad Arcade Mini-Game').trim();
+            const mechanic = mechanicSelect.value;
+            const description = (descInput.value || 'Create a fun, playable arcade mini-game controlled by the piano keyboard.').trim();
+
+            // Update live badges & counters
+            previewFilename.textContent = fileName;
+            previewFunc.textContent = `start${pascalName}()`;
+            previewMode.textContent = `mode: '${camelName}'`;
+            checklistFilename.textContent = fileName;
+            downloadLabel.textContent = `Download ${fileName}`;
+            subtitleCounter.textContent = `${subtitleInput.value.length}/45`;
+
+            // Build optional requirements bullets
+            const extras = [];
+            if (optSfx.checked) {
+                extras.push('- Include synthesized Web Audio sound effects using `playTone(freq, duration, volume)` or `audioCtx` (no external MP3/WAV URLs).');
+            }
+            if (optConfetti.checked) {
+                extras.push('- Trigger visual particle bursts and `bridge.spawnConfetti(x, y, color)` when the player scores or hits combos.');
+            }
+            if (optLevels.checked) {
+                extras.push('- Include progressive difficulty (speed increases or higher levels as the player scores more points).');
+            }
+            if (optRelease.checked) {
+                extras.push(`- Export \`handle${pascalName}Release(noteStr)\` to support hold-and-release or sustained-note mechanics.`);
+            }
+
+            const releaseExportLine = optRelease.checked
+                ? `   export function handle${pascalName}Release(noteStr) { ... }\n`
+                : '';
+
+            const promptText =
+`Build a complete, self-contained, single-file JavaScript mini-game for PianoPad named \`${fileName}\`.
+Output ONLY the complete JavaScript code for \`${fileName}\` (no extra files, no HTML/CSS files).
+
+Follow these exact PianoPad technical rules so it auto-loads without editing any other files:
+
+1. Imports (use relative paths from \`js/games/\`, only import what you use):
+   import { initAudio, playTone, playErrorClackSound, audioCtx } from '../audio.js';
+   import { getNoteFrequency, noteToPitch, pitchToNote } from '../musicTheory.js';
+
+2. Required Exports (keep these exact names):
+   export const gameMeta = {
+       title: '${escapeSingleQuotes(displayTitle)}',
+       icon: '${escapeSingleQuotes(icon)}',
+       subtitle: '${escapeSingleQuotes(subtitle)}'
+   };
+   export function start${pascalName}(bridge) { ... }
+   export function handle${pascalName}Input(noteStr, bridge) { ... }
+${releaseExportLine}   export function stop${pascalName}() { ... }
+
+3. Inside \`start${pascalName}(bridge)\`:
+   - Call \`initAudio(); stop${pascalName}(); bridge.exitActiveMiniGame();\`
+   - Hide modals: \`document.getElementById('game-results-modal')?.classList.remove('open');\` and \`document.getElementById('arcade-hub')?.classList.remove('open');\`
+   - Register active mode: \`bridge.setActiveMiniGame('${camelName}'); bridge.resetGameStats();\`
+   - Render all graphics using 2D Canvas on \`document.getElementById('waterfall-canvas')\` (width: 1232, height: 380).
+   - Update \`document.getElementById('status').textContent\` with clear live instructions and score.
+
+4. Piano Note Input (\`noteStr\` arrives like \`'c1'\`, \`'f#2'\`, \`'g3'\`):
+   - Parse pitch class, octave, or MIDI pitch number using \`noteToPitch(noteStr)\` or regex.
+   - Light up played keys using \`bridge.highlightKey(noteStr, 250, '#22c55e')\`.
+
+5. Game Over, Replay & Cleanup:
+   - Inside \`stop${pascalName}()\`, cancel \`requestAnimationFrame\`, remove any window event listeners, and clear \`#waterfall-canvas\`.
+   - When the game finishes, call \`stop${pascalName}()\` and then:
+     \`bridge.finishCustomMiniGame('${escapeSingleQuotes(displayTitle)}', finalScore, summaryHtml, () => start${pascalName}(bridge));\`
+
+6. Game Design & Controls:
+   - Musical Control Mechanic: ${mechanic}
+   - Theme & Gameplay: ${description}
+${extras.length > 0 ? '\n7. Additional Polish:\n' + extras.join('\n') : ''}`;
+
+            promptOutput.value = promptText;
+        }
+
+        // Apply one-click preset
+        window.applyPreset = function(key) {
+            const p = PRESETS[key];
+            if (!p) return;
+            titleInput.value = p.title;
+            iconInput.value = p.icon;
+            iconSelect.value = p.icon;
+            subtitleInput.value = p.subtitle;
+            mechanicSelect.value = p.mechanic;
+            descInput.value = p.description;
+            optSfx.checked = p.sfx;
+            optConfetti.checked = p.confetti;
+            optLevels.checked = p.levels;
+            optRelease.checked = p.release;
+            updatePrompt();
+        };
+
+        // Sync emoji dropdown with text input
+        iconSelect.addEventListener('change', () => {
+            iconInput.value = iconSelect.value;
+            updatePrompt();
+        });
+
+        // Attach live update listeners
+        [titleInput, iconInput, subtitleInput, mechanicSelect, descInput, optSfx, optConfetti, optLevels, optRelease].forEach(el => {
+            el.addEventListener('input', updatePrompt);
+            el.addEventListener('change', updatePrompt);
+        });
+
+        // Clipboard Copy Handler (using execCommand fallback for iFrame safety)
+        const copyBtn = document.getElementById('btn-copy-prompt');
+        const copyIcon = document.getElementById('copy-icon');
+        const copyLabel = document.getElementById('copy-label');
+        const toastBanner = document.getElementById('toast-banner');
+
+        copyBtn.addEventListener('click', () => {
+            promptOutput.select();
+            promptOutput.setSelectionRange(0, 99999);
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (e) {
+                copied = false;
+            }
+
+            if (!copied && navigator.clipboard) {
+                navigator.clipboard.writeText(promptOutput.value).catch(() => {});
+            }
+
+            copyIcon.textContent = '✅';
+            copyLabel.textContent = 'Copied to Clipboard!';
+            toastBanner.classList.remove('hidden');
+
+            setTimeout(() => {
+                copyIcon.textContent = '📋';
+                copyLabel.textContent = 'Copy Prompt for Gemini';
+                toastBanner.classList.add('hidden');
+            }, 2600);
+        });
+
+        // Download Starter .js Skeleton File
+        document.getElementById('btn-download-skeleton').addEventListener('click', () => {
+            const { displayTitle, camelName, pascalName, fileName } = deriveIdentifiers(titleInput.value);
+            const icon = (iconInput.value || '🎮').trim();
+            const subtitle = (subtitleInput.value || 'PianoPad Arcade Mini-Game').trim();
+
+            const skeletonCode = `import { initAudio, playTone, playErrorClackSound } from '../audio.js';
+import { getNoteFrequency, noteToPitch } from '../musicTheory.js';
+
+export const gameMeta = {
+    title: '${escapeSingleQuotes(displayTitle)}',
+    icon: '${escapeSingleQuotes(icon)}',
+    subtitle: '${escapeSingleQuotes(subtitle)}'
+};
+
+let animFrameId = null;
+let isRunning = false;
+let score = 0;
+let bridgeRef = null;
+
+export function stop${pascalName}() {
+    isRunning = false;
+    if (animFrameId !== null) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+    }
+    const canvas = document.getElementById('waterfall-canvas');
+    if (canvas) {
+        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    }
+}
+
+export function start${pascalName}(bridge) {
+    initAudio();
+    stop${pascalName}();
+    bridgeRef = bridge;
+
+    bridge.exitActiveMiniGame();
+    document.getElementById('game-results-modal')?.classList.remove('open');
+    document.getElementById('arcade-hub')?.classList.remove('open');
+
+    bridge.setActiveMiniGame('${camelName}');
+    bridge.resetGameStats();
+
+    score = 0;
+    isRunning = true;
+
+    const statusEl = document.getElementById('status');
+    if (statusEl) {
+        statusEl.textContent = '${escapeSingleQuotes(icon)} ${escapeSingleQuotes(displayTitle)}: Play piano keys to begin!';
+    }
+
+    animFrameId = requestAnimationFrame(gameLoop);
+}
+
+export function handle${pascalName}Input(noteStr, bridge) {
+    if (!isRunning) return;
+    const midi = noteToPitch(noteStr);
+    const freq = getNoteFrequency(noteStr);
+    if (freq) playTone(freq, 0.25, 0.8);
+
+    score += 10;
+    bridge.highlightKey(noteStr, 250, '#22c55e');
+
+    // Example end condition (replace with your game rules)
+    if (score >= 100) {
+        const finalScore = score;
+        stop${pascalName}();
+        bridge.finishCustomMiniGame(
+            '${escapeSingleQuotes(displayTitle)}',
+            finalScore,
+            \`Final Score: <span style="color:#22c55e; font-size:1.4rem; font-weight:800;">\${finalScore}</span>\`,
+            () => start${pascalName}(bridge)
+        );
+    }
+}
+${optRelease.checked ? `
+export function handle${pascalName}Release(noteStr) {
+    // Handle key release here if needed
+}
+` : ''}
+function gameLoop() {
+    if (!isRunning) return;
+    const canvas = document.getElementById('waterfall-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 24px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(\`${escapeSingleQuotes(icon)} ${escapeSingleQuotes(displayTitle)} — Score: \${score}\`, canvas.width / 2, canvas.height / 2);
+
+    animFrameId = requestAnimationFrame(gameLoop);
+}
+`;
+
+            const blob = new Blob([skeletonCode], { type: 'application/javascript;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        });
+
+        // Initialize on load
+        updatePrompt();
+    </script>
+</body>
+</html>
