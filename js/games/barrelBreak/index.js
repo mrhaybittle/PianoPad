@@ -4,12 +4,19 @@ import { noteToPitch, getNoteFrequency } from '../../musicTheory.js';
 export const gameMeta = {
     title: 'Barrel Break',
     icon: '🏄',
-    subtitle: '3x speed wave carving, 360° airs & musical note power-ups'
+    subtitle: 'California surf rock, custom MIDI keys & note power-ups'
 };
 
 let animFrameId = null;
 let lastFrameTime = 0;
 let gamePhase = 'instructions'; // 'instructions' | 'surfing' | 'wipeout' | 'gameover'
+
+// ============================================================================
+// ASSIGNABLE MIDI / KEYBOARD CALIBRATION STATE
+// ============================================================================
+let assignedUpNote = localStorage.getItem('barrelBreak_upNote') || null;
+let assignedDownNote = localStorage.getItem('barrelBreak_downNote') || null;
+let listeningForCalibration = null; // 'up' | 'down' | null
 
 // ============================================================================
 // SPRITE SHEET LOADER & CHECKERBOARD TRANSPARENCY CLEANER (12 cols x 7 rows)
@@ -135,20 +142,194 @@ const POWERUP_TYPES = [
 
 // Direct QWERTY + Arrow key mapping
 const PIANO_KEY_ORDER = [
-    { key: 'z', letter: 'C' }, { key: 's', letter: 'C#' }, { key: 'x', letter: 'D' },
-    { key: 'd', letter: 'D#' }, { key: 'c', letter: 'E' }, { key: 'v', letter: 'F' },
-    { key: 'g', letter: 'F#' }, { key: 'b', letter: 'G' }, { key: 'h', letter: 'G#' },
-    { key: 'n', letter: 'A' }, { key: 'j', letter: 'A#' }, { key: 'm', letter: 'B' },
-    { key: ',', letter: 'C' }, { key: 'l', letter: 'C#' }, { key: '.', letter: 'D' },
-    { key: 'q', letter: 'C' }, { key: '2', letter: 'C#' }, { key: 'w', letter: 'D' },
-    { key: '3', letter: 'D#' }, { key: 'e', letter: 'E' }, { key: 'r', letter: 'F' },
-    { key: '5', letter: 'F#' }, { key: 't', letter: 'G' }, { key: '6', letter: 'G#' },
-    { key: 'y', letter: 'A' }, { key: '7', letter: 'A#' }, { key: 'u', letter: 'B' },
-    { key: 'i', letter: 'C' }, { key: '9', letter: 'C#' }, { key: 'o', letter: 'D' },
-    { key: '0', letter: 'D#' }, { key: 'p', letter: 'E' }
+    { key: 'z', note: 'c1', letter: 'C' }, { key: 's', note: 'c#1', letter: 'C#' }, { key: 'x', note: 'd1', letter: 'D' },
+    { key: 'd', note: 'd#1', letter: 'D#' }, { key: 'c', note: 'e1', letter: 'E' }, { key: 'v', note: 'f1', letter: 'F' },
+    { key: 'g', note: 'f#1', letter: 'F#' }, { key: 'b', note: 'g1', letter: 'G' }, { key: 'h', note: 'g#1', letter: 'G#' },
+    { key: 'n', note: 'a1', letter: 'A' }, { key: 'j', note: 'a#1', letter: 'A#' }, { key: 'm', note: 'b1', letter: 'B' },
+    { key: ',', note: 'c2', letter: 'C' }, { key: 'l', note: 'c#2', letter: 'C#' }, { key: '.', note: 'd2', letter: 'D' },
+    { key: 'q', note: 'c2', letter: 'C' }, { key: '2', note: 'c#2', letter: 'C#' }, { key: 'w', note: 'd2', letter: 'D' },
+    { key: '3', note: 'd#2', letter: 'D#' }, { key: 'e', note: 'e2', letter: 'E' }, { key: 'r', note: 'f2', letter: 'F' },
+    { key: '5', note: 'f#2', letter: 'F#' }, { key: 't', note: 'g2', letter: 'G' }, { key: '6', note: 'g#2', letter: 'G#' },
+    { key: 'y', note: 'a2', letter: 'A' }, { key: '7', note: 'a#2', letter: 'A#' }, { key: 'u', note: 'b2', letter: 'B' },
+    { key: 'i', note: 'c3', letter: 'C' }, { key: '9', note: 'c#3', letter: 'C#' }, { key: 'o', note: 'd3', letter: 'D' },
+    { key: '0', note: 'd#3', letter: 'D#' }, { key: 'p', note: 'e3', letter: 'E' }
 ];
 
+// ============================================================================
+// RETRO CALIFORNIA GAMES FAST-PACED SURF ROCK CHIPTUNE ENGINE
+// ============================================================================
+let surfMusicTimer = null;
+let surfMusicStep = 0;
+let surfMusicMuted = false;
+
+// Classic 16th-note double-picked California surf guitar riff (E Phrygian Dominant / Misirlou-inspired)
+const SURF_LEAD_FREQS = [
+    164.81, 164.81, 174.61, 207.65,  220.00, 220.00, 246.94, 261.63,
+    311.13, 311.13, 261.63, 246.94,  220.00, 207.65, 174.61, 164.81,
+    164.81, 164.81, 246.94, 261.63,  311.13, 329.63, 349.23, 329.63,
+    311.13, 261.63, 246.94, 220.00,  207.65, 174.61, 164.81, 164.81
+];
+
+const SURF_BASS_FREQS = [
+    82.41, 0, 82.41, 123.47,  110.00, 0, 110.00, 130.81,
+    123.47, 0, 123.47, 155.56, 110.00, 103.83, 87.31, 82.41
+];
+
+function startSurfMusic() {
+    stopSurfMusic();
+    if (surfMusicMuted) return;
+
+    try {
+        initAudio();
+        if (!audioCtx) return;
+        surfMusicStep = 0;
+
+        // Fast 165 BPM 16th-note surf groove (~92 ms per step)
+        surfMusicTimer = setInterval(() => {
+            if (surfMusicMuted || gamePhase !== 'surfing' || !audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            const now = audioCtx.currentTime;
+            const step = surfMusicStep % 32;
+
+            // 1. Twangy Surf Guitar Lead (sawtooth + bandpass filter)
+            const leadFreq = SURF_LEAD_FREQS[step];
+            if (leadFreq > 0) {
+                const osc = audioCtx.createOscillator();
+                const filter = audioCtx.createBiquadFilter();
+                const gain = audioCtx.createGain();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(leadFreq * 2, now);
+
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1450, now);
+                filter.Q.setValueAtTime(2.2, now);
+
+                gain.gain.setValueAtTime(0.055, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            // 2. Driving Surf Bass on eighth notes
+            if (step % 2 === 0) {
+                const bassFreq = SURF_BASS_FREQS[(step / 2) % 16];
+                if (bassFreq > 0) {
+                    const bOsc = audioCtx.createOscillator();
+                    const bGain = audioCtx.createGain();
+                    bOsc.type = 'triangle';
+                    bOsc.frequency.setValueAtTime(bassFreq, now);
+
+                    bGain.gain.setValueAtTime(0.09, now);
+                    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+                    bOsc.connect(bGain);
+                    bGain.connect(audioCtx.destination);
+                    bOsc.start(now);
+                    bOsc.stop(now + 0.17);
+                }
+            }
+
+            // 3. Retro Chiptune Snare / Ride Click on backbeats
+            if (step % 4 === 2) {
+                const nOsc = audioCtx.createOscillator();
+                const nGain = audioCtx.createGain();
+                nOsc.type = 'square';
+                nOsc.frequency.setValueAtTime(920, now);
+                nOsc.frequency.exponentialRampToValueAtTime(190, now + 0.05);
+
+                nGain.gain.setValueAtTime(0.03, now);
+                nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+                nOsc.connect(nGain);
+                nGain.connect(audioCtx.destination);
+                nOsc.start(now);
+                nOsc.stop(now + 0.06);
+            }
+
+            surfMusicStep++;
+        }, 92);
+    } catch (e) {}
+}
+
+function stopSurfMusic() {
+    if (surfMusicTimer !== null) {
+        clearInterval(surfMusicTimer);
+        surfMusicTimer = null;
+    }
+}
+
+// ============================================================================
+// KEYBOARD & MIDI CALIBRATION INPUT HANDLERS
+// ============================================================================
+function captureCalibrationNote(rawNote) {
+    if (!listeningForCalibration) return false;
+    const clean = (rawNote || '').toLowerCase().trim();
+    if (!clean) return false;
+
+    if (listeningForCalibration === 'up') {
+        assignedUpNote = clean;
+        localStorage.setItem('barrelBreak_upNote', clean);
+    } else if (listeningForCalibration === 'down') {
+        assignedDownNote = clean;
+        localStorage.setItem('barrelBreak_downNote', clean);
+    }
+    listeningForCalibration = null;
+    updateCalibrationButtonsUI();
+
+    const freq = getNoteFrequency(clean);
+    if (freq) playTone(freq, 0.25, 0.9);
+    return true;
+}
+
+function updateCalibrationButtonsUI() {
+    const upBtn = document.getElementById('btn-calib-up-key');
+    const downBtn = document.getElementById('btn-calib-down-key');
+    if (upBtn) {
+        if (listeningForCalibration === 'up') {
+            upBtn.textContent = '🎹 Press any MIDI / Piano key...';
+            upBtn.style.background = '#0284c7';
+            upBtn.style.borderColor = '#facc15';
+        } else {
+            upBtn.textContent = assignedUpNote ? `⬆️ UP Key: ${assignedUpNote.toUpperCase()}` : '⬆️ Assign UP Key (Auto: Right Keys)';
+            upBtn.style.background = assignedUpNote ? '#0369a1' : 'rgba(255,255,255,0.1)';
+            upBtn.style.borderColor = '#38bdf8';
+        }
+    }
+    if (downBtn) {
+        if (listeningForCalibration === 'down') {
+            downBtn.textContent = '🎹 Press any MIDI / Piano key...';
+            downBtn.style.background = '#b45309';
+            downBtn.style.borderColor = '#facc15';
+        } else {
+            downBtn.textContent = assignedDownNote ? `⬇️ DOWN Key: ${assignedDownNote.toUpperCase()}` : '⬇️ Assign DOWN Key (Auto: Left Keys)';
+            downBtn.style.background = assignedDownNote ? '#92400e' : 'rgba(255,255,255,0.1)';
+            downBtn.style.borderColor = '#facc15';
+        }
+    }
+}
+
 function handleDirectKeyDown(e) {
+    if (listeningForCalibration && gamePhase === 'instructions') {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            captureCalibrationNote(e.key);
+            return;
+        }
+        const k = (e.key || '').toLowerCase();
+        const found = PIANO_KEY_ORDER.find(item => item.key === k);
+        if (found) {
+            e.preventDefault();
+            captureCalibrationNote(found.note);
+            return;
+        }
+    }
+
     if (gamePhase !== 'surfing') return;
 
     if (e.key === 'ArrowUp') {
@@ -255,6 +436,8 @@ export function stopBarrelBreak() {
         cancelAnimationFrame(animFrameId);
         animFrameId = null;
     }
+    stopSurfMusic();
+    listeningForCalibration = null;
     gamePhase = 'gameover';
     window.removeEventListener('keydown', handleDirectKeyDown, { capture: true });
 
@@ -298,7 +481,7 @@ export function startBarrelBreak(bridge) {
 
     const statusEl = document.getElementById('status');
     if (statusEl) {
-        statusEl.textContent = '🏄 Barrel Break (3x Turbo): Play the glowing note letters to dash straight to Power-Ups!';
+        statusEl.textContent = '🏄 Barrel Break: Assign your UP/DOWN MIDI keys or Paddle Out!';
     }
 }
 
@@ -310,33 +493,75 @@ function showInstructionsPopup(bridge) {
         popup.style.cssText = `
             position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
             background: linear-gradient(145deg, #0c4a6e, #0f172a);
-            border: 3px solid #38bdf8; border-radius: 16px; padding: 22px 24px;
+            border: 3px solid #38bdf8; border-radius: 16px; padding: 20px 24px;
             color: #ffffff; font-family: -apple-system, sans-serif; z-index: 9999;
-            width: 92%; max-width: 470px; box-shadow: 0 22px 50px rgba(0,0,0,0.85);
+            width: 92%; max-width: 490px; box-shadow: 0 22px 50px rgba(0,0,0,0.85);
             text-align: center;
         `;
         document.body.appendChild(popup);
     }
 
     popup.innerHTML = `
-        <div style="font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #facc15; text-transform: uppercase;">3x High-Speed California Surf</div>
-        <h2 style="margin: 4px 0 12px 0; font-size: 30px; font-weight: 900; color: #38bdf8;">🏄 BARREL BREAK</h2>
-        <div style="background: rgba(0,0,0,0.42); padding: 14px; border-radius: 10px; text-align: left; font-size: 13.5px; line-height: 1.55; margin-bottom: 16px; border: 1px solid rgba(255,255,255,0.12);">
-            <div style="margin-bottom: 6px;">🎵 <b>NOTE POWER-UPS (C, D, E, F, G, A, B):</b> Play the matching note letter on your piano to <b>INSTANTLY ROCKET</b> straight to the power-up!</div>
-            <div style="margin-bottom: 6px;">🎹 <b>HIGH NOTES (Right side):</b> Carve <b>UP</b> the wave &amp; launch 360° airs!</div>
-            <div style="margin-bottom: 6px;">🎹 <b>LOW NOTES (Left side):</b> Dive <b>DOWN</b> into the trough &amp; barrel tube!</div>
-            <div>⚡ <b>REWARDS:</b> Grab <b>TURBO</b> boosts, <b>+1x COMBO</b> multipliers &amp; <b>SHARK SHIELDS</b>!</div>
+        <div style="font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #facc15; text-transform: uppercase;">California Classic Surf</div>
+        <h2 style="margin: 4px 0 10px 0; font-size: 28px; font-weight: 900; color: #38bdf8;">🏄 BARREL BREAK</h2>
+        <div style="background: rgba(0,0,0,0.42); padding: 12px 14px; border-radius: 10px; text-align: left; font-size: 13px; line-height: 1.5; margin-bottom: 12px; border: 1px solid rgba(255,255,255,0.12);">
+            <div style="margin-bottom: 5px;">🎵 <b>NOTE POWER-UPS (C, D, E, F, G, A, B):</b> Play the matching note letter to glide straight to the power-up!</div>
+            <div style="margin-bottom: 5px;">🎹 <b>CARVE UP &amp; AIR:</b> Launch off the lip, spin <b>360°</b>, and land flat or nose-down!</div>
+            <div>🌊 <b>TUBE RIDES:</b> Tuck inside the curling barrel for massive combo points!</div>
         </div>
+
+        <div style="background: rgba(15, 23, 42, 0.75); padding: 11px; border-radius: 10px; margin-bottom: 14px; border: 1px solid rgba(56, 189, 248, 0.35);">
+            <div style="font-size: 11px; font-weight: 900; letter-spacing: 1px; color: #94a3b8; text-transform: uppercase; margin-bottom: 8px;">
+                🎹 Optional MIDI / Piano Key Calibration
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px;">
+                <button id="btn-calib-up-key" type="button" style="padding: 9px 8px; border-radius: 8px; border: 2px solid #38bdf8; color: #ffffff; font-size: 12px; font-weight: 800; cursor: pointer;"></button>
+                <button id="btn-calib-down-key" type="button" style="padding: 9px 8px; border-radius: 8px; border: 2px solid #facc15; color: #ffffff; font-size: 12px; font-weight: 800; cursor: pointer;"></button>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #cbd5e1;">
+                <button id="btn-toggle-surf-music" type="button" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2); color: #facc15; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 800; cursor: pointer;">
+                    ${surfMusicMuted ? '🔇 Surf Music: OFF' : '🎸 Surf Music: ON'}
+                </button>
+                <button id="btn-reset-calib-keys" type="button" style="background: transparent; border: none; color: #94a3b8; text-decoration: underline; font-size: 11px; cursor: pointer;">
+                    Reset Keys
+                </button>
+            </div>
+        </div>
+
         <button id="btn-start-barrel-break" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; border: none; padding: 13px; font-size: 17px; font-weight: 900; border-radius: 10px; cursor: pointer; width: 100%; box-shadow: 0 4px 0 #9a3412; text-transform: uppercase;">
             🌊 Paddle Out!
         </button>
     `;
     popup.style.display = 'block';
+    updateCalibrationButtonsUI();
+
+    document.getElementById('btn-calib-up-key').onclick = () => {
+        listeningForCalibration = listeningForCalibration === 'up' ? null : 'up';
+        updateCalibrationButtonsUI();
+    };
+    document.getElementById('btn-calib-down-key').onclick = () => {
+        listeningForCalibration = listeningForCalibration === 'down' ? null : 'down';
+        updateCalibrationButtonsUI();
+    };
+    document.getElementById('btn-reset-calib-keys').onclick = () => {
+        assignedUpNote = null;
+        assignedDownNote = null;
+        listeningForCalibration = null;
+        localStorage.removeItem('barrelBreak_upNote');
+        localStorage.removeItem('barrelBreak_downNote');
+        updateCalibrationButtonsUI();
+    };
+    document.getElementById('btn-toggle-surf-music').onclick = (e) => {
+        surfMusicMuted = !surfMusicMuted;
+        e.target.textContent = surfMusicMuted ? '🔇 Surf Music: OFF' : '🎸 Surf Music: ON';
+    };
 
     document.getElementById('btn-start-barrel-break').onclick = () => {
+        listeningForCalibration = null;
         popup.style.display = 'none';
         resetSurferRun();
         gamePhase = 'surfing';
+        startSurfMusic();
         lastFrameTime = performance.now();
         if (animFrameId === null) {
             animFrameId = requestAnimationFrame((now) => gameLoop(now, bridge));
@@ -416,7 +641,7 @@ function tryLockOntoPowerUp(playedLetter) {
     if (best) {
         best.locked = true;
         surfer.dashTarget = best;
-        surfer.dashTimer = 0.45;
+        surfer.dashTimer = 0.90; // Halved transition speed (smooth 0.9s glide)
         surfer.airborne = false;
         surfer.vy = 0;
         const freq = getNoteFrequency(`${targetLetter.toLowerCase()}2`);
@@ -471,32 +696,56 @@ function applySteerNormalized(norm) {
 }
 
 export function handleBarrelBreakInput(noteStr, bridge) {
+    const cleanNote = (noteStr || '').toLowerCase().trim();
+
+    // 1. If startup calibration modal is listening for a key assignment, capture it
+    if (gamePhase === 'instructions' && listeningForCalibration) {
+        captureCalibrationNote(cleanNote);
+        if (bridge?.highlightKey) bridge.highlightKey(noteStr, 250, '#38bdf8');
+        return;
+    }
+
     if (gamePhase !== 'surfing') return;
 
-    const cleanNote = (noteStr || '').toLowerCase().trim();
     const letterMatch = cleanNote.match(/^([a-g])/i);
     const playedLetter = letterMatch ? letterMatch[1].toUpperCase() : null;
 
+    // 2. Check if played note matches an active musical power-up letter
     const matchedPowerUp = playedLetter ? tryLockOntoPowerUp(playedLetter) : false;
 
-    const state = bridge?.getState ? bridge.getState() : null;
-    const layout = state?.keyLayout;
-
+    // 3. Check custom assigned UP / DOWN MIDI keys first, then fall back to keyboard layout
     let norm = 0.5;
-    if (Array.isArray(layout) && layout.length > 1) {
-        const idx = layout.findIndex(k => (k.note || '').toLowerCase().trim() === cleanNote);
-        if (idx !== -1) {
-            norm = idx / (layout.length - 1);
-        } else {
-            const p = noteToPitch(cleanNote);
-            const firstP = noteToPitch(layout[0].note) ?? 12;
-            const lastP = noteToPitch(layout[layout.length - 1].note) ?? 48;
-            norm = p !== null ? Math.max(0, Math.min(1, (p - firstP) / Math.max(1, lastP - firstP))) : 0.5;
+    if (assignedUpNote && cleanNote === assignedUpNote) {
+        norm = 0.94;
+    } else if (assignedDownNote && cleanNote === assignedDownNote) {
+        norm = 0.06;
+    } else if (assignedUpNote && assignedDownNote) {
+        // Interpolate smoothly between the student's calibrated Down and Up MIDI pitches
+        const p = noteToPitch(cleanNote);
+        const pDown = noteToPitch(assignedDownNote);
+        const pUp = noteToPitch(assignedUpNote);
+        if (p !== null && pDown !== null && pUp !== null && pUp !== pDown) {
+            norm = Math.max(0, Math.min(1, (p - pDown) / (pUp - pDown)));
         }
     } else {
-        const pitchNum = noteToPitch(cleanNote);
-        if (pitchNum !== null) {
-            norm = Math.max(0, Math.min(1, (pitchNum - 12) / 36));
+        const state = bridge?.getState ? bridge.getState() : null;
+        const layout = state?.keyLayout;
+
+        if (Array.isArray(layout) && layout.length > 1) {
+            const idx = layout.findIndex(k => (k.note || '').toLowerCase().trim() === cleanNote);
+            if (idx !== -1) {
+                norm = idx / (layout.length - 1);
+            } else {
+                const p = noteToPitch(cleanNote);
+                const firstP = noteToPitch(layout[0].note) ?? 12;
+                const lastP = noteToPitch(layout[layout.length - 1].note) ?? 48;
+                norm = p !== null ? Math.max(0, Math.min(1, (p - firstP) / Math.max(1, lastP - firstP))) : 0.5;
+            }
+        } else {
+            const pitchNum = noteToPitch(cleanNote);
+            if (pitchNum !== null) {
+                norm = Math.max(0, Math.min(1, (pitchNum - 12) / 36));
+            }
         }
     }
 
@@ -509,7 +758,6 @@ export function handleBarrelBreakInput(noteStr, bridge) {
 }
 
 function getWaveGeometry(x, W, H, t) {
-    // Organic rolling crest that peaks near the barrel curl and tapers smoothly to the right
     const barrelPeak = Math.exp(-Math.pow((x - W * 0.24) / (W * 0.28), 2)) * 22;
     const swell = Math.sin(t * 4.2 + x * 0.0055) * 11 + Math.cos(t * 2.8 - x * 0.004) * 7;
     const lipY = Math.round(H * 0.26 - barrelPeak + swell);
@@ -542,6 +790,7 @@ function triggerWipeout(reason) {
     }
 
     gamePhase = 'wipeout';
+    stopSurfMusic();
     wipeoutTimer = 1.6;
     wipeoutReason = reason;
     lives--;
@@ -558,6 +807,7 @@ function triggerWipeout(reason) {
 
 function finishHeat(bridge) {
     gamePhase = 'gameover';
+    stopSurfMusic();
     const finalizedRide = Math.floor(currentRideScore);
     totalScore += finalizedRide;
     bestRideScore = Math.max(bestRideScore, finalizedRide);
@@ -618,6 +868,7 @@ function gameLoop(now, bridge) {
 
         const { lipY, troughY } = getWaveGeometry(surfer.x, W, H, wavePhase);
 
+        // Smooth halved-speed glide toward locked-on musical note power-up
         if (surfer.dashTarget && !surfer.dashTarget.collected && surfer.dashTimer > 0) {
             surfer.dashTimer -= dt;
             const target = surfer.dashTarget;
@@ -629,12 +880,12 @@ function gameLoop(now, bridge) {
             surfer.targetAngle = surfer.angle;
             spawnSpray(surfer.x - 10, surfer.y, 2, target.color, 1.5);
 
-            if (dist < 36) {
+            if (dist < 38) {
                 surfer.x = target.x;
                 surfer.y = target.y;
                 collectPowerUp(target);
             } else {
-                const dashSpeed = 1650;
+                const dashSpeed = 820; // Halved from 1650 for smooth, readable glide
                 surfer.x += (dx / dist) * dashSpeed * dt;
                 surfer.y += (dy / dist) * dashSpeed * dt;
             }
@@ -659,13 +910,14 @@ function gameLoop(now, bridge) {
                     if (normAngle > Math.PI) normAngle -= Math.PI * 2;
                     if (normAngle < -Math.PI) normAngle += Math.PI * 2;
 
-                    if (normAngle >= -0.45 && normAngle <= 1.35) {
+                    // Forgiving landing: any straight flat (-0.22 rad) or downward angle (+2.45 rad) lands cleanly!
+                    if (normAngle >= -0.22 && normAngle <= 2.45) {
                         const fullSpins = Math.floor((surfer.airRotation + 0.55) / (Math.PI * 2));
                         const airPts = Math.round((250 + fullSpins * 450 + surfer.airTime * 220) * surfer.comboMult);
                         currentRideScore += airPts;
                         surfer.comboMult = Math.min(8, surfer.comboMult + 1);
                         surfer.speed = Math.min(1100, surfer.speed + 140);
-                        surfer.angle = Math.max(0.15, normAngle);
+                        surfer.angle = Math.max(0.12, Math.min(0.65, normAngle));
                         surfer.targetAngle = surfer.angle;
 
                         playSurfSfx('land');
@@ -834,6 +1086,7 @@ function gameLoop(now, bridge) {
             } else {
                 resetSurferRun();
                 gamePhase = 'surfing';
+                startSurfMusic();
             }
         }
     }
@@ -857,8 +1110,6 @@ function gameLoop(now, bridge) {
 
     drawPowerUps(ctx, powerUps);
     drawSurferSprite(ctx, surfer, wavePhase, gamePhase === 'wipeout');
-
-    // Foreground Curling Barrel Lip & Foam Curtain (renders in front of surfer inside tube!)
     drawCurlingBarrelForeground(ctx, W, H, wavePhase, surfer.inBarrel);
 
     particles.forEach(p => {
@@ -927,7 +1178,6 @@ function gameLoop(now, bridge) {
 // MULTI-LAYERED CURLING WAVE & SCENE RENDERERS
 // =========================================================================
 function renderOceanScene(ctx, W, H, t) {
-    // 1. California Sunset Sky with Horizon Glow & Distant Ocean Swell
     const skyGrad = ctx.createLinearGradient(0, 0, 0, H * 0.34);
     skyGrad.addColorStop(0, '#0f172a');
     skyGrad.addColorStop(0.38, '#701a75');
@@ -936,7 +1186,6 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, H * 0.36);
 
-    // Retro Striped Setting Sun + Water Reflection
     const sunX = W * 0.78;
     const sunY = H * 0.19;
     ctx.save();
@@ -950,17 +1199,15 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.fillRect(sunX - 46, sunY + 29, 92, 6);
     ctx.restore();
 
-    // Distant Deep-Ocean Horizon Band
     ctx.fillStyle = '#0c4a6e';
     ctx.fillRect(0, H * 0.25, W, H * 0.08);
 
-    // 2. Main Sculpted Wave Wall (Rich Turquoise -> Cobalt -> Deep Teal)
     const waveGrad = ctx.createLinearGradient(0, H * 0.18, 0, H);
-    waveGrad.addColorStop(0, '#5eead4');   // Translucent sunlit seafoam crest
-    waveGrad.addColorStop(0.18, '#06b6d4'); // Bright tropical turquoise upper face
-    waveGrad.addColorStop(0.55, '#0284c7'); // Rich Pacific blue mid-wall
-    waveGrad.addColorStop(0.88, '#0369a1'); // Deep trough water
-    waveGrad.addColorStop(1, '#082f49');    // Shadowed trough base
+    waveGrad.addColorStop(0, '#5eead4');
+    waveGrad.addColorStop(0.18, '#06b6d4');
+    waveGrad.addColorStop(0.55, '#0284c7');
+    waveGrad.addColorStop(0.88, '#0369a1');
+    waveGrad.addColorStop(1, '#082f49');
 
     ctx.fillStyle = waveGrad;
     ctx.beginPath();
@@ -973,7 +1220,6 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.closePath();
     ctx.fill();
 
-    // 3. Sunlit Back-Glow Band Along Top Crest Edge
     ctx.save();
     ctx.strokeStyle = 'rgba(204, 251, 241, 0.75)';
     ctx.lineWidth = 4;
@@ -986,7 +1232,6 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.stroke();
     ctx.restore();
 
-    // 4. Hollow Curling Barrel Cavern (Darker Curved Interior Pocket on Left)
     const barrelWidth = W * 0.38;
     const { lipY: pocketLipY, troughY: pocketTroughY } = getWaveGeometry(barrelWidth * 0.45, W, H, t);
 
@@ -1005,7 +1250,6 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.fill();
     ctx.restore();
 
-    // 5. Sweeping Concave Wave-Face Flow Lines (Curving Up Toward the Lip)
     ctx.save();
     for (let row = 0; row < 7; row++) {
         const frac = (row + 1) / 8;
@@ -1015,7 +1259,6 @@ function renderOceanScene(ctx, W, H, t) {
         for (let x = foamX; x <= W; x += 24) {
             const { lipY, troughY } = getWaveGeometry(x, W, H, t);
             const wallH = troughY - lipY;
-            // Curves upward near the barrel pocket to show concave water suction
             const suctionLift = Math.exp(-Math.pow((x - W * 0.28) / (W * 0.24), 2)) * (18 * (1 - frac));
             const ripple = Math.sin(x * 0.024 + t * 18 + row * 1.4) * 3.5;
             const wy = lipY + wallH * frac - suctionLift + ripple;
@@ -1026,7 +1269,6 @@ function renderOceanScene(ctx, W, H, t) {
     }
     ctx.restore();
 
-    // 6. Trough Bottom Whitewater & Shore-Break Foam Fringe
     ctx.save();
     ctx.fillStyle = 'rgba(240, 249, 255, 0.35)';
     ctx.beginPath();
@@ -1041,7 +1283,6 @@ function renderOceanScene(ctx, W, H, t) {
     ctx.fill();
     ctx.restore();
 
-    // 7. Seagulls
     seagulls.forEach(g => {
         if (g.hit) return;
         ctx.save();
@@ -1057,7 +1298,6 @@ function renderOceanScene(ctx, W, H, t) {
         ctx.restore();
     });
 
-    // 8. Shark Dorsal Fins
     sharks.forEach(s => {
         ctx.save();
         ctx.translate(s.x, s.y);
@@ -1084,7 +1324,6 @@ function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
 
     ctx.save();
 
-    // 1. Translucent Overhanging Curling Lip Hood (Arching forward over the surfer)
     ctx.globalAlpha = isSurferInside ? 0.56 : 0.90;
     const hoodGrad = ctx.createLinearGradient(foamX, lipY - 14, barrelSpan, lipY + 62);
     hoodGrad.addColorStop(0, '#f0fdfa');
@@ -1108,7 +1347,6 @@ function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
     ctx.closePath();
     ctx.fill();
 
-    // Frothy White Lip Edge Along the Curling Tip
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 3.5;
     ctx.beginPath();
@@ -1116,10 +1354,8 @@ function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
     ctx.quadraticCurveTo(barrelSpan * 0.65, lipY - 12, barrelSpan, lipY + 46);
     ctx.stroke();
 
-    // 2. Multi-Layered Billowing Whitewater Explosion on the Left
     ctx.globalAlpha = 1.0;
 
-    // Back shadow foam layer (cool ice-blue)
     ctx.fillStyle = '#bae6fd';
     ctx.beginPath();
     ctx.moveTo(0, lipY - 12);
@@ -1131,7 +1367,6 @@ function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
     ctx.closePath();
     ctx.fill();
 
-    // Mid crisp white foam layer
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
     ctx.moveTo(0, lipY - 6);
@@ -1143,7 +1378,6 @@ function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
     ctx.closePath();
     ctx.fill();
 
-    // Billowing circular seafoam puffs along the boiling edge
     for (let y = lipY + 6; y < H - 10; y += 22) {
         const puffX = foamX + 8 + Math.sin(y * 0.13 + t * 22) * 14;
         const radius = 12 + Math.cos(y * 0.2 + t * 18) * 4;
@@ -1299,11 +1533,13 @@ function renderSurfHUD(ctx, W, H) {
     ctx.fillText(`BOARDS: ${boardsDisplay}`, W - 22, 48);
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-    ctx.fillRect(W / 2 - 275, H - 24, 550, 20);
+    ctx.fillRect(W / 2 - 285, H - 24, 570, 20);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e0f2fe';
     ctx.font = '800 11px -apple-system, sans-serif';
-    ctx.fillText('PLAY GLOWING NOTE LETTERS TO ROCKET TO POWER-UPS  •  HIGH = UP  •  LOW = DOWN', W / 2, H - 10);
+    const upLabel = assignedUpNote ? assignedUpNote.toUpperCase() : 'HIGH';
+    const downLabel = assignedDownNote ? assignedDownNote.toUpperCase() : 'LOW';
+    ctx.fillText(`NOTE LETTERS = POWER-UP GLIDE  •  ${upLabel} = UP  •  ${downLabel} = DOWN`, W / 2, H - 10);
 
     ctx.restore();
 }
