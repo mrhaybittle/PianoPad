@@ -835,4 +835,34 @@ function renderSurfHUD(ctx, W, H) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#facc15';
     ctx.font = '900 15px monospace';
+    ctx.fillText(`HEAT PTS: ${String(totalScore + Math.floor(currentRideScore)).padStart(5, '0')}`, 22, 29);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '800 11px -apple-system, sans-serif';
+    ctx.fillText(`WAVE: +${Math.floor(currentRideScore)}  (x${surfer.comboMult} COMBO)`, 22, 47);
+
+    // Top-Right Timer & Surfboards (Lives)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    ctx.beginPath();
+    ctx.roundRect(W - 215, 10, 203, 48, 10);
+    ctx.fill();
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = timeRemaining <= 10 ? '#ef4444' : '#ffffff';
+    ctx.font = '900 15px monospace';
+    ctx.fillText(`TIME: ${timeRemaining.toFixed(1)}s`, W - 22, 29);
+
+    const boardsDisplay = '🏄'.repeat(Math.max(0, lives)) + '✖️'.repeat(Math.max(0, MAX_LIVES - lives));
+    ctx.font = '13px sans-serif';
+    ctx.fillText(`BOARDS: ${boardsDisplay}`, W - 22, 48);
+
+    // Bottom Control Hint Pill
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(W / 2 - 235, H - 24, 470, 20);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = '800 11px -apple-system, sans-serif';
+    ctx.fillText('HIGH NOTES = CARVE UP & 360° AIR   •   LOW NOTES = DIVE & BARREL TUBE', W / 2, H - 10);
+
+    ctx.restore();
 }
