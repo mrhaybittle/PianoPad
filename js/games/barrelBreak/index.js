@@ -4,7 +4,7 @@ import { noteToPitch, getNoteFrequency } from '../../musicTheory.js';
 export const gameMeta = {
     title: 'Barrel Break',
     icon: '🏄',
-    subtitle: 'Bidirectional barrel surfing, MIDI keys & note power-ups'
+    subtitle: 'Bidirectional barrel surfing, Boomwhacker notes & MIDI keys'
 };
 
 let animFrameId = null;
@@ -140,11 +140,22 @@ let hazardTimer = 0;
 let powerUpTimer = 0;
 let bridgeRef = null;
 
+// Standard Chroma-Notes / Boomwhacker Colour Scale
+const BOOMWHACKER_COLORS = {
+    C: { color: '#ef4444', glow: '#dc2626' }, // Red
+    D: { color: '#f97316', glow: '#ea580c' }, // Orange
+    E: { color: '#facc15', glow: '#eab308' }, // Yellow
+    F: { color: '#4ade80', glow: '#22c55e' }, // Light Green
+    G: { color: '#0d9488', glow: '#0f766e' }, // Dark Green / Teal
+    A: { color: '#8b5cf6', glow: '#7c3aed' }, // Violet / Purple
+    B: { color: '#ec4899', glow: '#db2777' }  // Magenta / Pink
+};
+
 const POWERUP_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const POWERUP_TYPES = [
-    { kind: 'TURBO',  label: '⚡ TURBO',  color: '#facc15', glow: '#f59e0b' },
-    { kind: 'MULTI',  label: '🔥 +1 MULT', color: '#ec4899', glow: '#db2777' },
-    { kind: 'SHIELD', label: '🛡️ SHIELD', color: '#38bdf8', glow: '#0284c7' }
+    { kind: 'TURBO',  label: '⚡ TURBO' },
+    { kind: 'MULTI',  label: '🔥 +1 MULT' },
+    { kind: 'SHIELD', label: '🛡️ SHIELD' }
 ];
 
 const PIANO_KEY_ORDER = [
@@ -339,7 +350,7 @@ function handleDirectKeyDown(e) {
 
     if (isArrow) {
         e.preventDefault();
-        e.stopImmediatePropagation(); // Prevents main.js from triggering song-mode shortcuts!
+        e.stopImmediatePropagation();
     }
 
     const k = (e.key || '').toLowerCase();
@@ -356,11 +367,11 @@ function handleDirectKeyDown(e) {
         return;
     }
     if (e.key === 'ArrowLeft') {
-        turnSurferDirection(-1); // Surf backwards into the barrel!
+        turnSurferDirection(-1);
         return;
     }
     if (e.key === 'ArrowRight') {
-        turnSurferDirection(1);  // Cut back forward out of the barrel!
+        turnSurferDirection(1);
         surfer.speed = Math.min(1080, surfer.speed + 55);
         return;
     }
@@ -535,7 +546,7 @@ function showInstructionsPopup(bridge) {
         <div style="font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #facc15; text-transform: uppercase;">California Classic Surf</div>
         <h2 style="margin: 4px 0 10px 0; font-size: 28px; font-weight: 900; color: #38bdf8;">🏄 BARREL BREAK</h2>
         <div style="background: rgba(0,0,0,0.42); padding: 12px 14px; border-radius: 10px; text-align: left; font-size: 13px; line-height: 1.5; margin-bottom: 12px; border: 1px solid rgba(255,255,255,0.12);">
-            <div style="margin-bottom: 5px;">🎵 <b>NOTE POWER-UPS (C, D, E, F, G, A, B):</b> Play the matching note letter to glide straight to the power-up!</div>
+            <div style="margin-bottom: 5px;">🎵 <b>BOOMWHACKER NOTE POWER-UPS:</b> Play the matching note letter (<span style="color:#ef4444;font-weight:900;">C</span> <span style="color:#f97316;font-weight:900;">D</span> <span style="color:#facc15;font-weight:900;">E</span> <span style="color:#4ade80;font-weight:900;">F</span> <span style="color:#0d9488;font-weight:900;">G</span> <span style="color:#8b5cf6;font-weight:900;">A</span> <span style="color:#ec4899;font-weight:900;">B</span>) to glide smoothly toward the power-up!</div>
             <div style="margin-bottom: 5px;">🔄 <b>SURF BACKWARDS INTO BARREL:</b> Press low keys (or <b>Left Arrow</b>) to turn left into the hollow tube, and high keys (or <b>Right Arrow</b>) to cut back out!</div>
             <div>🌀 <b>360° AERIALS:</b> Launch off the lip, spin, and land flat or nose-down!</div>
         </div>
@@ -665,7 +676,7 @@ function turnSurferDirection(dir) {
         }
     }
     if (dir === -1) {
-        surfer.reverseHoldTimer = 0.65; // Sustain backwards glide into the barrel
+        surfer.reverseHoldTimer = 0.65;
     } else {
         surfer.reverseHoldTimer = 0;
     }
@@ -691,9 +702,8 @@ function tryLockOntoPowerUp(playedLetter) {
     if (best) {
         best.locked = true;
         surfer.dashTarget = best;
-        surfer.dashTimer = 1.85; // Halved again (~410 px/s gentle glide)
+        surfer.dashTimer = 3.6; // Halved again (~205 px/s gentle glide)
         surfer.airborne = false;
-        // Face toward the target power-up naturally!
         surfer.facing = best.x < surfer.x - 12 ? -1 : 1;
         const freq = getNoteFrequency(`${targetLetter.toLowerCase()}2`);
         if (freq) playTone(freq, 0.25, 0.9);
@@ -719,17 +729,17 @@ function collectPowerUp(p) {
         const pts = 300 * surfer.comboMult;
         currentRideScore += pts;
         surfer.speed = Math.min(1120, surfer.speed + 220);
-        addCallout(p.x, p.y - 24, `⚡ ${p.letter} TURBO BOOST! +${pts}`, '#facc15');
+        addCallout(p.x, p.y - 24, `⚡ ${p.letter} TURBO BOOST! +${pts}`, p.color);
     } else if (p.kind === 'MULTI') {
         surfer.comboMult = Math.min(8, surfer.comboMult + 1);
         const pts = 350 * surfer.comboMult;
         currentRideScore += pts;
-        addCallout(p.x, p.y - 24, `🔥 ${p.letter} COMBO x${surfer.comboMult}! +${pts}`, '#ec4899');
+        addCallout(p.x, p.y - 24, `🔥 ${p.letter} COMBO x${surfer.comboMult}! +${pts}`, p.color);
     } else if (p.kind === 'SHIELD') {
         surfer.hasShield = true;
         const pts = 250 * surfer.comboMult;
         currentRideScore += pts;
-        addCallout(p.x, p.y - 24, `🛡️ ${p.letter} WIPEOUT SHIELD! +${pts}`, '#38bdf8');
+        addCallout(p.x, p.y - 24, `🛡️ ${p.letter} WIPEOUT SHIELD! +${pts}`, p.color);
     }
 }
 
@@ -741,8 +751,6 @@ function applySteerNormalized(norm) {
             surfer.angularVel = Math.min(9.5, surfer.angularVel + 5.2);
         }
     } else {
-        // Very low notes (< 0.22) turn the surfer backwards (-1) so they can surf back into the barrel!
-        // High notes (> 0.65) turn the surfer forward (+1) to carve up or exit the barrel!
         if (norm <= 0.22) {
             turnSurferDirection(-1);
         } else if (norm >= 0.62) {
@@ -812,7 +820,9 @@ export function handleBarrelBreakInput(noteStr, bridge) {
         applySteerNormalized(norm);
     }
 
-    const keyColor = matchedPowerUp ? '#facc15' : (norm >= 0.55 ? '#38bdf8' : (norm <= 0.3 ? '#facc15' : '#22c55e'));
+    // Highlight piano key in its Boomwhacker colour when matched, or directional colour
+    const boomColor = playedLetter && BOOMWHACKER_COLORS[playedLetter] ? BOOMWHACKER_COLORS[playedLetter].color : null;
+    const keyColor = matchedPowerUp && boomColor ? boomColor : (norm >= 0.55 ? '#38bdf8' : (norm <= 0.3 ? '#facc15' : '#22c55e'));
     if (bridge?.highlightKey) bridge.highlightKey(noteStr, 220, keyColor);
 }
 
@@ -926,7 +936,6 @@ function gameLoop(now, bridge) {
             finishHeat(bridge);
         }
 
-        // Continuous held-key support
         if (heldKeys.has('arrowup')) {
             surfer.targetAngle = Math.max(-0.82, surfer.targetAngle - 2.6 * dt);
             surfer.carveHoldTimer = 0.15;
@@ -946,7 +955,7 @@ function gameLoop(now, bridge) {
         const { lipY, troughY } = getWaveGeometry(surfer.x, W, H, wavePhase);
 
         // =====================================================================
-        // 1. HALVED-AGAIN SMOOTH GLIDE TO LOCKED-ON MUSICAL POWER-UP (~410 px/s)
+        // 1. HALVED-AGAIN GENTLE GLIDE TO BOOMWHACKER POWER-UP (~205 px/s)
         // =====================================================================
         if (surfer.dashTarget && !surfer.dashTarget.collected && surfer.dashTimer > 0) {
             surfer.dashTimer -= dt;
@@ -966,11 +975,11 @@ function gameLoop(now, bridge) {
                 surfer.y = target.y;
                 collectPowerUp(target);
             } else {
-                const glideSpeed = 410; // Halved again from 820 for smooth, natural progression
+                const glideSpeed = 205; // Halved again from 410 for slow, readable progression
                 const desiredVx = (dx / dist) * glideSpeed;
                 const desiredVy = (dy / dist) * glideSpeed;
-                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 9);
-                surfer.vy += (desiredVy - surfer.vy) * Math.min(1, dt * 9);
+                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 8);
+                surfer.vy += (desiredVy - surfer.vy) * Math.min(1, dt * 8);
                 surfer.x += surfer.vx * dt;
                 surfer.y += surfer.vy * dt;
             }
@@ -1031,12 +1040,10 @@ function gameLoop(now, bridge) {
                     surfer.ducking = false;
                 }
 
-                // Manage backwards/switch-stance duration
                 if (surfer.facing === -1) {
                     if (surfer.reverseHoldTimer > 0) {
                         surfer.reverseHoldTimer -= dt;
                     } else if (!heldKeys.has('arrowleft')) {
-                        // Wave push gradually turns surfer back forward unless inside the barrel pocket
                         if (!surfer.inBarrel) {
                             surfer.facing = 1;
                         }
@@ -1052,12 +1059,9 @@ function gameLoop(now, bridge) {
                 surfer.speed += (Math.sin(surfer.angle) * 360 - 70) * dt;
                 surfer.speed = Math.max(400, Math.min(1080, surfer.speed));
 
-                // Horizontal target:
-                // When facing = -1 (backwards), surfer actively carves LEFT right into the barrel pocket!
-                // When facing = 1 (forwards), surfer accelerates RIGHT across the wave face!
                 let targetX;
                 if (surfer.facing === -1) {
-                    targetX = W * 0.22; // Deep inside the hollow barrel tube!
+                    targetX = W * 0.22;
                 } else {
                     targetX = W * 0.24 + ((surfer.speed - 400) / 680) * (W * 0.48);
                 }
@@ -1067,7 +1071,6 @@ function gameLoop(now, bridge) {
                 surfer.x += surfer.vx * dt;
                 surfer.x = Math.max(foamX + 8, Math.min(W * 0.82, surfer.x));
 
-                // Smooth bottom trough cushion
                 if (surfer.y > troughY - 12) {
                     const depth = surfer.y - (troughY - 12);
                     surfer.vy -= depth * 28 * dt;
@@ -1078,7 +1081,6 @@ function gameLoop(now, bridge) {
                     if (surfer.vy > 0) surfer.vy = 0;
                 }
 
-                // Launch off the top lip into an Aerial!
                 if (surfer.y < lipY - 4) {
                     if (surfer.speed >= 520 && surfer.angle < -0.14) {
                         surfer.airborne = true;
@@ -1095,7 +1097,6 @@ function gameLoop(now, bridge) {
                     }
                 }
 
-                // Tube / Barrel Ride (generous pocket zone so surfing backwards into the barrel locks in easily!)
                 const barrelZoneY = lipY + (troughY - lipY) * 0.48;
                 const inPocketX = surfer.x < W * 0.42;
                 if (!surfer.airborne && surfer.y <= barrelZoneY && inPocketX) {
@@ -1127,20 +1128,20 @@ function gameLoop(now, bridge) {
             }
         }
 
-        // Whitewater Foam Wall (forgiving cushion when tucked inside the barrel!)
         foamX = W * 0.11 + Math.sin(wavePhase * 4.8) * 12;
         if (surfer.x <= foamX + 4 && !surfer.airborne && !surfer.dashTarget && !surfer.inBarrel) {
             triggerWipeout('CAUGHT IN THE WHITEWATER!');
         }
 
         // =====================================================================
-        // SPAWN & UPDATE MUSICAL NOTE POWER-UPS
+        // SPAWN & UPDATE BOOMWHACKER MUSICAL NOTE POWER-UPS
         // =====================================================================
         powerUpTimer -= dt;
         if (powerUpTimer <= 0) {
             powerUpTimer = 1.65 + Math.random() * 0.85;
             const letter = POWERUP_LETTERS[Math.floor(Math.random() * POWERUP_LETTERS.length)];
             const pType = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+            const boom = BOOMWHACKER_COLORS[letter];
             const { lipY: spawnLip, troughY: spawnTrough } = getWaveGeometry(W, W, H, wavePhase);
 
             const yBand = Math.random();
@@ -1155,8 +1156,8 @@ function gameLoop(now, bridge) {
                 letter,
                 kind: pType.kind,
                 label: pType.label,
-                color: pType.color,
-                glow: pType.glow,
+                color: boom.color,
+                glow: boom.glow,
                 pulse: Math.random() * Math.PI * 2,
                 locked: false,
                 collected: false
@@ -1177,11 +1178,11 @@ function gameLoop(now, bridge) {
         }
 
         // =====================================================================
-        // SPAWN & UPDATE SEAGULLS & SHARKS (MORE FORGIVING SPACING & HITBOXES)
+        // SPAWN & UPDATE SEAGULLS & SHARKS
         // =====================================================================
         hazardTimer -= dt;
         if (hazardTimer <= 0) {
-            hazardTimer = 2.15 + Math.random() * 1.25; // Nearly 2x more breathing room between hazards
+            hazardTimer = 2.15 + Math.random() * 1.25;
             if (Math.random() < 0.55) {
                 seagulls.push({
                     x: W + 30,
@@ -1216,7 +1217,6 @@ function gameLoop(now, bridge) {
         for (let i = sharks.length - 1; i >= 0; i--) {
             const s = sharks[i];
             s.x += s.vx * dt;
-            // Tighter, fairer shark fin hitbox (19px) so close dodges feel rewarding
             if (!surfer.airborne && !surfer.dashTarget && Math.hypot(surfer.x - s.x, surfer.y - s.y) < 19) {
                 triggerWipeout('SHARK ENCOUNTER!');
                 break;
@@ -1543,27 +1543,30 @@ function drawPowerUps(ctx, list) {
         ctx.save();
         ctx.translate(p.x, p.y);
 
+        // Boomwhacker coloured orb fill + crisp white inner contrast ring
         ctx.shadowColor = p.glow;
         ctx.shadowBlur = p.locked ? 24 : 14;
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = p.locked ? 4 : 3;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = p.locked ? 3.5 : 2.5;
         ctx.stroke();
 
+        // High-contrast bold Boomwhacker note letter inside orb
         ctx.shadowBlur = 0;
-        ctx.fillStyle = p.color;
+        ctx.fillStyle = p.letter === 'E' ? '#0f172a' : '#ffffff';
         ctx.font = '900 20px -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(p.letter, 0, 1);
 
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        // Mini badge underneath showing power-up reward
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
         ctx.fillRect(-32, r + 4, 64, 14);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = p.color;
         ctx.font = '900 9px -apple-system, sans-serif';
         ctx.fillText(p.label, 0, r + 11);
 
@@ -1614,7 +1617,6 @@ function drawSurferSprite(ctx, s, t, isWipeout) {
         ctx.restore();
     }
 
-    // Flip sprite horizontally when surfing backwards (switch-stance) into the barrel!
     if (s.facing === -1) {
         ctx.scale(-1, 1);
     }
@@ -1690,7 +1692,7 @@ function renderSurfHUD(ctx, W, H) {
     ctx.font = '800 11px -apple-system, sans-serif';
     const upLabel = assignedUpNote ? assignedUpNote.toUpperCase() : 'HIGH';
     const downLabel = assignedDownNote ? assignedDownNote.toUpperCase() : 'LOW';
-    ctx.fillText(`NOTE LETTERS = POWER-UP GLIDE  •  ${upLabel} = UP/FWD  •  ${downLabel} = DOWN/BARREL`, W / 2, H - 10);
+    ctx.fillText(`BOOMWHACKER NOTES = POWER-UP GLIDE  •  ${upLabel} = UP/FWD  •  ${downLabel} = DOWN/BARREL`, W / 2, H - 10);
 
     ctx.restore();
 }
