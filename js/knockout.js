@@ -31,6 +31,7 @@ const KEYBOARD_KNOCKOUT_MODES = ['solo', 'house', 'sides', 'rooms'];
 export const koState = {
     isClassKnockout: false,
     isKnockoutHost: false,
+    hostCompeting: false,
     knockoutRoomCode: "",
     activeSabotageType: null,
     activeSabotageUntil: 0,
@@ -40,6 +41,7 @@ export const koState = {
 let knockoutUnsubscribe = null;
 let knockoutLastRoundStarted = 0;
 let knockoutLastRoundFinished = 0;
+let knockoutStudentRoundResultsShown = 0;
 let knockoutNotecraftLaunchedRound = 0;
 let knockoutFinaleShown = false;
 let knockoutDataCache = null;
@@ -143,6 +145,90 @@ export function promptKnockoutCalibration(force = false) {
         const startCalibBtn = document.getElementById('btn-start-calib');
         if (startCalibBtn) startCalibBtn.click();
     }
+}
+
+// ==========================================
+// HOST COMPETE REGISTRATION & TEAM PICKER
+// ==========================================
+async function syncHostPlayerRegistration(shouldCompete) {
+    if (!koState.isKnockoutHost || !koState.knockoutRoomCode || !window.firebaseDb) return;
+    const { localStudentId, sessionStudentName, sessionStudentAvatar, currentRoom } = bridge.getState();
+    const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
+    const roomRef = window.firebaseRef(window.firebaseDb, `pianopad_tournaments/${koState.knockoutRoomCode}`);
+
+    if (!shouldCompete) {
+        await update(roomRef, { [`players/${localStudentId}`]: null });
+        return;
+    }
+
+    const teacherName = window.pianoPadUser?.fullName || sessionStudentName || 'Teacher';
+    const teacherAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || './assets/images/my-head.png';
+    const savedHouse = localStorage.getItem('pianopad_house') || 'Crown';
+    const savedSide = localStorage.getItem('pianopad_side') || 'North';
+    const rawRoom = currentRoom || localStorage.getItem('pianopad_room') || 'G1';
+    const defaultRoom = CLASS_ROOMS[rawRoom] ? rawRoom : 'G1';
+
+    koMyHouse = savedHouse;
+    koMySide = savedSide;
+    koMyRoom = defaultRoom;
+
+    await update(roomRef, {
+        [`players/${localStudentId}`]: {
+            id: localStudentId,
+            name: teacherName,
+            avatar: teacherAvatar,
+            studentClass: 'Teacher',
+            house: savedHouse,
+            side: savedSide,
+            roomTeam: defaultRoom,
+            wins: 0,
+            losses: 0,
+            winStreak: 0,
+            totalAcc: 0,
+            roundsPlayed: 0,
+            opponents: [],
+            currentScore: 0,
+            finishedRound: 0,
+            nttCorrect: null,
+            nttTimeSec: 0,
+            lastStats: { perfect: 0, earlyLate: 0, miss: 0 },
+            incomingSabotage: null,
+            activeEmote: null
+        }
+    });
+}
+
+function updateHostTeamPickerVisibility() {
+    let hostTeamBar = document.getElementById('ko-host-team-bar');
+    if (!hostTeamBar) {
+        hostTeamBar = document.createElement('div');
+        hostTeamBar.id = 'ko-host-team-bar';
+        hostTeamBar.style.cssText = 'display:none; flex-wrap:wrap; gap:8px; align-items:center; background:#0f172a; padding:8px 12px; border-radius:8px; border:1px solid #475569;';
+        const statusBanner = document.getElementById('ko-status-banner');
+        statusBanner?.parentNode?.insertBefore(hostTeamBar, statusBanner);
+    }
+
+    const mode = document.getElementById('ko-mode-select')?.value || 'solo';
+    const nttHouses = document.getElementById('ko-ntt-house-toggle')?.checked ?? true;
+    const needsTeam = koState.hostCompeting && (
+        mode === 'house' || mode === 'sides' || mode === 'rooms' || (mode === 'namethattune' && nttHouses)
+    );
+
+    if (!needsTeam) {
+        hostTeamBar.style.display = 'none';
+        return;
+    }
+
+    hostTeamBar.style.display = 'flex';
+    const dict = mode === 'rooms' ? CLASS_ROOMS : (mode === 'sides' ? ROOM_SIDES : ER_HOUSES);
+    const activeVal = mode === 'rooms' ? koMyRoom : (mode === 'sides' ? koMySide : koMyHouse);
+    const teamArg = mode === 'rooms' ? 'rooms' : (mode === 'sides' ? 'sides' : 'house');
+
+    hostTeamBar.innerHTML = `<span style="font-size:0.76rem; font-weight:800; color:#facc15;">YOUR TEAM:</span>` +
+        Object.values(dict).map(t => {
+            const sel = activeVal === t.name;
+            return `<button type="button" onclick="selectKnockoutTeam('${teamArg}', '${t.name}'); updateHostTeamPickerVisibility();" style="background:${sel ? t.color : '#1f2937'}; color:${sel ? t.textColor : '#fff'}; border:1px solid ${t.color}; border-radius:6px; padding:4px 10px; font-size:0.76rem; font-weight:800; cursor:pointer;">${t.icon} ${t.label || t.name}</button>`;
+        }).join('');
 }
 
 // ==========================================
@@ -423,7 +509,7 @@ function launchStudentNameThatTuneRound(data, houseBadgeHtml, onAnswerSubmit) {
                 }
             });
 
-            document.getElementById('ntt-answered-count').textContent = 'Answer locked! Waiting for classmates to finish...';
+            document.getElementById('ntt-answered-count').textContent = 'Answer locked! Waiting for other players to finish...';
 
             if (onAnswerSubmit) {
                 onAnswerSubmit({
@@ -443,7 +529,7 @@ function launchStudentNameThatTuneRound(data, houseBadgeHtml, onAnswerSubmit) {
 function updateNameThatTuneProgressText(answeredCount, totalCount) {
     const el = document.getElementById('ntt-answered-count');
     if (el && nttHasAnsweredRound) {
-        el.textContent = `⏳ ${answeredCount} of ${totalCount} students have answered...`;
+        el.textContent = `⏳ ${answeredCount} of ${totalCount} players have answered...`;
     }
 }
 
@@ -521,6 +607,7 @@ function updateTeacherNttControlsVisibility(modeVal) {
             ? '🎵 Name That Tune • 8-Choice Audio Quiz • No Piano Keyboard Needed • Individual or House Scoring'
             : 'Swiss Placement Ladder • Zero Elimination • Everyone plays every round';
     }
+    updateHostTeamPickerVisibility();
 }
 
 export function initSwissTournamentUI() {
@@ -568,6 +655,10 @@ export function initSwissTournamentUI() {
                             <select id="ko-song-select" style="width:100%; max-width:100%; background:#000; color:#fff;"></select>
                         </div>
                         <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                            <label id="ko-host-compete-label" title="Join the player roster and compete alongside students in all challenges" style="display:inline-flex; align-items:center; gap:6px; background:#1f2937; border:1px solid #4b5563; color:#38bdf8; padding:7px 10px; border-radius:6px; font-size:0.8rem; font-weight:800; cursor:pointer; user-select:none;">
+                                <input type="checkbox" id="ko-host-compete-toggle" style="accent-color:#38bdf8; width:15px; height:15px; cursor:pointer; margin:0;">
+                                <span>🧑‍🏫 Compete</span>
+                            </label>
                             <label id="ko-auto-next-label" title="Automatically advance to the next song and start the next round 15 seconds after a round ends" style="display:inline-flex; align-items:center; gap:6px; background:#1f2937; border:1px solid #4b5563; color:#facc15; padding:7px 10px; border-radius:6px; font-size:0.8rem; font-weight:800; cursor:pointer; user-select:none;">
                                 <input type="checkbox" id="ko-auto-next-toggle" style="accent-color:#22c55e; width:15px; height:15px; cursor:pointer; margin:0;">
                                 <span>⏱️ Auto-Next (15s)</span>
@@ -643,8 +734,19 @@ export function initSwissTournamentUI() {
         `;
         document.body.appendChild(koModal);
         document.getElementById('btn-ko-student-keybinds')?.addEventListener('click', () => {
-    openLaserTagKeybindModal();
-});
+            openLaserTagKeybindModal();
+        });
+
+        document.getElementById('ko-host-compete-toggle').addEventListener('change', async (e) => {
+            koState.hostCompeting = e.target.checked;
+            const label = document.getElementById('ko-host-compete-label');
+            if (label) {
+                label.style.borderColor = e.target.checked ? '#38bdf8' : '#4b5563';
+                label.style.background = e.target.checked ? '#0c4a6e' : '#1f2937';
+            }
+            await syncHostPlayerRegistration(e.target.checked);
+            updateHostTeamPickerVisibility();
+        });
 
         document.getElementById('ko-mode-select').addEventListener('change', async (e) => {
             const modeVal = e.target.value;
@@ -659,6 +761,7 @@ export function initSwissTournamentUI() {
         });
 
         document.getElementById('ko-ntt-house-toggle').addEventListener('change', async (e) => {
+            updateHostTeamPickerVisibility();
             if (!koState.isKnockoutHost || !koState.knockoutRoomCode || !window.firebaseDb) return;
             const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
             await update(window.firebaseRef(window.firebaseDb, `pianopad_tournaments/${koState.knockoutRoomCode}`), {
@@ -1013,7 +1116,7 @@ export function updateTugOfWarHUD(myAcc, oppAcc) {
     const isTeamMode = (mode === 'house' || mode === 'sides' || mode === 'rooms');
     hud.style.display = 'flex';
 
-    let leftLabel = sessionStudentName || 'You';
+    let leftLabel = (koState.isKnockoutHost && window.pianoPadUser?.fullName) ? window.pianoPadUser.fullName : (sessionStudentName || 'You');
     let leftAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
     let leftScore = myAcc;
     let leftColor = '#22c55e';
@@ -1091,13 +1194,16 @@ export async function triggerStreakSabotage(streakVal) {
     ];
     const chosen = sabTypes[Math.floor(Math.random() * sabTypes.length)];
     const sabId = `${localStudentId}_${Date.now()}`;
+    const senderName = (koState.isKnockoutHost && window.pianoPadUser?.fullName)
+        ? window.pianoPadUser.fullName
+        : (sessionStudentName || 'Opponent');
 
     const { update } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js");
     await update(window.firebaseRef(window.firebaseDb, `pianopad_tournaments/${koState.knockoutRoomCode}/players/${koOpponentId}`), {
         incomingSabotage: {
             id: sabId,
             type: chosen.type,
-            fromName: sessionStudentName || 'Opponent',
+            fromName: senderName,
             timestamp: Date.now()
         }
     });
@@ -1162,12 +1268,22 @@ export async function openTeacherKnockoutSetup() {
 
     koState.isClassKnockout = true;
     koState.isKnockoutHost = true;
+    koState.hostCompeting = false;
     bridge.setIsSongBattle(false);
     knockoutLastRoundStarted = 0;
     knockoutLastRoundFinished = 0;
+    knockoutStudentRoundResultsShown = 0;
     knockoutNotecraftLaunchedRound = 0;
     knockoutFinaleShown = false;
     koState.knockoutRoomCode = '' + Math.floor(100 + Math.random() * 900);
+
+    const competeToggle = document.getElementById('ko-host-compete-toggle');
+    const competeLabel = document.getElementById('ko-host-compete-label');
+    if (competeToggle) competeToggle.checked = false;
+    if (competeLabel) {
+        competeLabel.style.borderColor = '#4b5563';
+        competeLabel.style.background = '#1f2937';
+    }
 
     const modeSelect = document.getElementById('ko-mode-select');
     if (modeSelect) modeSelect.value = 'solo';
@@ -1223,10 +1339,12 @@ export async function joinClassKnockoutStudent(studentName, roomCode) {
     initSwissTournamentUI();
     koState.isClassKnockout = true;
     koState.isKnockoutHost = false;
+    koState.hostCompeting = false;
     bridge.setIsSongBattle(false);
     koState.knockoutRoomCode = roomCode;
     knockoutLastRoundStarted = 0;
     knockoutLastRoundFinished = 0;
+    knockoutStudentRoundResultsShown = 0;
     knockoutNotecraftLaunchedRound = 0;
     knockoutFinaleShown = false;
     bridge.setStudentName(studentName);
@@ -1296,6 +1414,9 @@ async function attachKnockoutListener(roomCode) {
         knockoutDataCache = data;
         if (koState.isKnockoutHost) {
             handleKnockoutHostUpdate(data);
+            if (koState.hostCompeting) {
+                handleKnockoutStudentUpdate(data);
+            }
         } else {
             handleKnockoutStudentUpdate(data);
         }
@@ -1367,7 +1488,7 @@ function buildTeamStandingsHTML(playersObj, mode) {
 
 function buildStandingsHTML(rankedPlayers, mode = 'solo', playersObj = {}, nttGroupHouses = true) {
     if (rankedPlayers.length === 0) {
-        return `<div style="color:#9ca3af; font-size:0.8rem; text-align:center; padding:8px;">No students joined yet...</div>`;
+        return `<div style="color:#9ca3af; font-size:0.8rem; text-align:center; padding:8px;">No players joined yet...</div>`;
     }
     const { localStudentId } = bridge.getState();
     const isTeamMode = (mode === 'house' || mode === 'sides' || mode === 'rooms' || (mode === 'namethattune' && nttGroupHouses));
@@ -1378,6 +1499,9 @@ function buildStandingsHTML(rankedPlayers, mode = 'solo', playersObj = {}, nttGr
         const rankBadge = idx === 0 ? '🥇 1st' : idx === 1 ? '🥈 2nd' : idx === 2 ? '🥉 3rd' : `#${idx + 1}`;
         const avgAcc = p.roundsPlayed > 0 ? (p.totalAcc / p.roundsPlayed).toFixed(1) : '0.0';
         const teamBadge = isTeamMode ? getTeamBadgeHTML(p, mode, nttGroupHouses) : '';
+        const hostTag = p.studentClass === 'Teacher'
+            ? ` <span style="background:#38bdf8; color:#0f172a; font-size:0.65rem; padding:1px 5px; border-radius:4px; font-weight:900; margin-left:4px;">🧑‍🏫 HOST</span>`
+            : '';
         const bountyTag = (idx === 0 && (p.roundsPlayed || 0) > 0)
             ? ` <span style="background:#ef4444; color:#fff; font-size:0.65rem; padding:1px 5px; border-radius:4px; font-weight:900; margin-left:4px;">🎯 LEADER</span>`
             : '';
@@ -1393,7 +1517,7 @@ function buildStandingsHTML(rankedPlayers, mode = 'solo', playersObj = {}, nttGr
         return `
             <tr style="${p.id === localStudentId ? 'background:rgba(56,189,248,0.15);' : ''}">
                 <td style="font-weight:800; color:#facc15;">${rankBadge}</td>
-                <td style="font-weight:700;">${renderAvatarHtml(p.avatar || '🏃', 20)} ${p.name}${teamBadge}${bountyTag}${streakTag}${kickBtn}</td>
+                <td style="font-weight:700;">${renderAvatarHtml(p.avatar || '🏃', 20)} ${p.name}${hostTag}${teamBadge}${bountyTag}${streakTag}${kickBtn}</td>
                 <td style="color:#22c55e; font-weight:800;">${p.wins || 0}W - ${p.losses || 0}L</td>
                 <td style="color:#38bdf8; font-weight:700;">${avgAcc}% avg</td>
             </tr>
@@ -1402,10 +1526,10 @@ function buildStandingsHTML(rankedPlayers, mode = 'solo', playersObj = {}, nttGr
 
     return `
         ${teamTable}
-        <div style="font-size:0.75rem; font-weight:800; color:#facc15; margin-bottom:6px; text-transform:uppercase;">Live Individual Standings (${rankedPlayers.length} Players)</div>
+        <div style="font-size:0.75rem; font-weight:800; color:#facc15; margin-bottom:6px; text-transform:uppercase;">Live Standings (${rankedPlayers.length} Players)</div>
         <table class="race-results-table" style="margin-top:0;">
             <thead>
-                <tr><th>Place</th><th>Student</th><th>Record</th><th>Avg Score</th></tr>
+                <tr><th>Place</th><th>Player</th><th>Record</th><th>Avg Score</th></tr>
             </thead>
             <tbody>${rows}</tbody>
         </table>
@@ -1487,16 +1611,23 @@ async function startNextKnockoutRound() {
     if (!koState.isKnockoutHost || !knockoutDataCache) return;
     clearKnockoutAutoNextTimer();
 
+    if (koState.hostCompeting) {
+        await syncHostPlayerRegistration(true);
+    }
+
     const playersObj = knockoutDataCache.players || {};
-    const playerIds = Object.keys(playersObj);
+    const { localStudentId } = bridge.getState();
+    const effectiveIds = new Set(Object.keys(playersObj));
+    if (koState.hostCompeting) effectiveIds.add(localStudentId);
+
     const modeSel = document.getElementById('ko-mode-select');
     const modeVal = modeSel ? modeSel.value : 'solo';
 
     const minPlayers = (modeVal === 'notecraft' || modeVal === 'lasertag')
         ? 0
         : (modeVal === 'namethattune' ? 1 : 2);
-    if (playerIds.length < minPlayers) {
-        alert(`At least ${minPlayers} student(s) must join the room before starting Round 1!`);
+    if (effectiveIds.size < minPlayers) {
+        alert(`At least ${minPlayers} player(s) must join the room before starting Round 1!`);
         return;
     }
 
@@ -1531,7 +1662,7 @@ async function startNextKnockoutRound() {
         nttData: nttPayload
     };
 
-    playerIds.forEach(pid => {
+    Object.keys(playersObj).forEach(pid => {
         updates[`players/${pid}/currentScore`] = 0;
         updates[`players/${pid}/finishedRound`] = 0;
         updates[`players/${pid}/nttCorrect`] = null;
@@ -1551,12 +1682,31 @@ function formatBracketEmoteBadge(playerObj) {
     return `<span class="ko-bracket-emote-tag">${playerObj.activeEmote.text}</span>`;
 }
 
+function updateFloatingHostControlsButton(isVisible) {
+    let floatBtn = document.getElementById('btn-ko-reopen-host');
+    if (isVisible) {
+        if (!floatBtn) {
+            floatBtn = document.createElement('button');
+            floatBtn.id = 'btn-ko-reopen-host';
+            floatBtn.type = 'button';
+            floatBtn.textContent = '🏆 Host Controls';
+            floatBtn.style.cssText = 'position:fixed; top:12px; right:12px; z-index:9500; background:#ef4444; color:#fff; border:2px solid #fff; border-radius:8px; padding:8px 14px; font-weight:900; font-size:0.82rem; cursor:pointer; box-shadow:0 4px 16px rgba(0,0,0,0.6);';
+            floatBtn.onclick = () => document.getElementById('knockout-modal')?.classList.add('open');
+            document.body.appendChild(floatBtn);
+        }
+        floatBtn.style.display = 'block';
+    } else if (floatBtn) {
+        floatBtn.style.display = 'none';
+    }
+}
+
 function handleKnockoutHostUpdate(data) {
     const playersObj = data.players || {};
     const mode = data.tournamentMode || 'solo';
     const nttGroupHouses = data.nttGroupHouses !== false;
     const isTeamMode = (mode === 'house' || mode === 'sides' || mode === 'rooms' || (mode === 'namethattune' && nttGroupHouses));
     const ranked = getRankedKnockoutPlayers(playersObj);
+    const { localStudentId } = bridge.getState();
     document.getElementById('ko-standings-container').innerHTML = buildStandingsHTML(ranked, mode, playersObj, nttGroupHouses);
 
     const bracketDiv = document.getElementById('ko-bracket-container');
@@ -1564,6 +1714,8 @@ function handleKnockoutHostUpdate(data) {
     const btnStart = document.getElementById('btn-ko-start-round');
     const btnForce = document.getElementById('btn-ko-force-end');
     const btnFinish = document.getElementById('btn-ko-finish-tourney');
+
+    updateFloatingHostControlsButton(koState.hostCompeting && data.status === 'playing');
 
     if (data.status !== 'round_results') {
         clearKnockoutAutoNextTimer();
@@ -1575,22 +1727,22 @@ function handleKnockoutHostUpdate(data) {
         btnFinish.style.display = 'none';
 
         if (mode === 'namethattune') {
-            statusBanner.textContent = `🎵 Name That Tune Lobby (${ranked.length} students connected). Pick a song & note count, then click Start!`;
+            statusBanner.textContent = `🎵 Name That Tune Lobby (${ranked.length} players connected). Pick a song & note count, then click Start!`;
         } else if (mode === 'rooms') {
-            statusBanner.textContent = `🏫 Room Battle Lobby Open (${ranked.length} students connected). G1 vs. G2 vs. G3 ready!`;
+            statusBanner.textContent = `🏫 Room Battle Lobby Open (${ranked.length} players connected). G1 vs. G2 vs. G3 ready!`;
         } else if (mode === 'sides') {
-            statusBanner.textContent = `🧭 North vs. South Lobby Open (${ranked.length} students connected). Students are choosing North or South!`;
+            statusBanner.textContent = `🧭 North vs. South Lobby Open (${ranked.length} players connected). Players are choosing North or South!`;
         } else if (mode === 'house') {
-            statusBanner.textContent = `🏰 House Relay Lobby Open (${ranked.length} students connected). Students are choosing their Houses!`;
+            statusBanner.textContent = `🏰 House Relay Lobby Open (${ranked.length} players connected). Players are choosing their Houses!`;
         } else {
-            statusBanner.textContent = `Lobby Open (${ranked.length} students connected). Select Round 1 song & click Start!`;
+            statusBanner.textContent = `Lobby Open (${ranked.length} players connected). Select Round 1 song & click Start!`;
         }
         
         bracketDiv.innerHTML = ranked.map(p => `
             <div class="lobby-player-card" style="position:relative;">
                 <span>${renderAvatarHtml(p.avatar || '🏃', 22)}</span>
                 <span>${p.name} (${p.studentClass || 'Class'})${isTeamMode ? getTeamBadgeHTML(p, mode, nttGroupHouses) : ''}</span>
-                <button type="button" onclick="kickKnockoutPlayer('${p.id}', '${p.name.replace(/'/g, "\\'")}')" style="position:absolute; top:4px; right:4px; background:#ef4444; color:#fff; border:none; border-radius:4px; width:20px; height:20px; font-size:0.7rem; cursor:pointer; display:flex; align-items:center; justify-content:center;" title="Remove Student">✖</button>
+                ${p.id !== localStudentId ? `<button type="button" onclick="kickKnockoutPlayer('${p.id}', '${p.name.replace(/'/g, "\\'")}')" style="position:absolute; top:4px; right:4px; background:#ef4444; color:#fff; border:none; border-radius:4px; width:20px; height:20px; font-size:0.7rem; cursor:pointer; display:flex; align-items:center; justify-content:center;" title="Remove Player">✖</button>` : ''}
             </div>
         `).join('');
         return;
@@ -1630,7 +1782,7 @@ function handleKnockoutHostUpdate(data) {
             }).join('');
 
             const noteCnt = data.nttData?.noteCount || 5;
-            statusBanner.textContent = `🎵 Round ${data.round}: "${data.songTitle}" (${noteCnt} notes) — ${answeredCount}/${allPlayers.length} students answered...`;
+            statusBanner.textContent = `🎵 Round ${data.round}: "${data.songTitle}" (${noteCnt} notes) — ${answeredCount}/${allPlayers.length} players answered...`;
 
             if (allDone && knockoutLastRoundFinished !== data.round) {
                 knockoutLastRoundFinished = data.round;
@@ -1677,7 +1829,7 @@ function handleKnockoutHostUpdate(data) {
                 bracketDiv.innerHTML = `
                     <div style="grid-column: 1 / -1; padding: 20px; background: #141824; border: 1px solid #22c55e; border-radius: 10px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px;">
                         <div style="font-size: 1.1rem; color: #22c55e; font-weight: 900;">
-                            🏫 NoteCraft 3D School World is Live! Students are building the campus together.
+                            🏫 NoteCraft 3D School World is Live! Players are building the campus together.
                         </div>
                         <button type="button" id="btn-host-enter-notecraft" class="btn-success" style="padding: 10px 20px; font-size: 0.95rem; font-weight: 800; box-shadow: 0 0 15px rgba(34,197,94,0.4);">
                             🚶 Enter 3D Campus (Inspect / Build)
@@ -2061,10 +2213,12 @@ function handleKnockoutStudentUpdate(data) {
     const { localStudentId, sessionStudentName, sessionStudentAvatar } = bridge.getState();
     const playersObj = data.players || {};
     
-    // Kick Handler for Students
+    // Kick Handler for Students (skip if host is toggling compete mode)
     if (!playersObj[localStudentId]) {
-        alert("You have been removed from the tournament by the teacher.");
-        leaveClassKnockout();
+        if (!koState.isKnockoutHost) {
+            alert("You have been removed from the tournament by the teacher.");
+            leaveClassKnockout();
+        }
         return;
     }
 
@@ -2072,7 +2226,7 @@ function handleKnockoutStudentUpdate(data) {
     const nttGroupHouses = data.nttGroupHouses !== false;
     const me = playersObj[localStudentId];
 
-    // Keep player's tournament avatar synced if their photo gets approved mid-tournament (or defaults to emoji if unapproved)
+    // Keep player's tournament avatar synced
     const latestLocalAvatar = sessionStudentAvatar || localStorage.getItem('pianopad_avatar') || '🏃';
     if (me && me.avatar !== latestLocalAvatar && window.firebaseUpdate && window.firebaseRef && window.firebaseDb) {
         window.firebaseUpdate(
@@ -2089,25 +2243,27 @@ function handleKnockoutStudentUpdate(data) {
     if (me && me.side) koMySide = me.side;
     if (me && me.roomTeam) koMyRoom = me.roomTeam;
 
-    // Trigger keyboard calibration once per session whenever entering/switching to a keyboard mode in lobby or between rounds
-    if ((data.status === 'lobby' || data.status === 'round_results') && KEYBOARD_KNOCKOUT_MODES.includes(mode)) {
-        promptKnockoutCalibration(false);
-    }
-
-    const teamBox = document.getElementById('ko-team-picker-box');
-    if (teamBox) {
-        if (mode === 'rooms') {
-            renderStudentTeamPicker('rooms', koMyRoom || 'G1');
-        } else if (mode === 'sides') {
-            renderStudentTeamPicker('sides', koMySide || 'North');
-        } else if (mode === 'house' || (mode === 'namethattune' && nttGroupHouses)) {
-            renderStudentTeamPicker(mode, koMyHouse || 'Crown');
-        } else {
-            teamBox.style.display = 'none';
+    if (!koState.isKnockoutHost) {
+        // Trigger keyboard calibration once per session whenever entering/switching to a keyboard mode in lobby or between rounds
+        if ((data.status === 'lobby' || data.status === 'round_results') && KEYBOARD_KNOCKOUT_MODES.includes(mode)) {
+            promptKnockoutCalibration(false);
         }
-    }
 
-    document.getElementById('ko-student-standings').innerHTML = buildStandingsHTML(ranked, mode, playersObj, nttGroupHouses);
+        const teamBox = document.getElementById('ko-team-picker-box');
+        if (teamBox) {
+            if (mode === 'rooms') {
+                renderStudentTeamPicker('rooms', koMyRoom || 'G1');
+            } else if (mode === 'sides') {
+                renderStudentTeamPicker('sides', koMySide || 'North');
+            } else if (mode === 'house' || (mode === 'namethattune' && nttGroupHouses)) {
+                renderStudentTeamPicker(mode, koMyHouse || 'Crown');
+            } else {
+                teamBox.style.display = 'none';
+            }
+        }
+
+        document.getElementById('ko-student-standings').innerHTML = buildStandingsHTML(ranked, mode, playersObj, nttGroupHouses);
+    }
 
     if (data.status === 'playing' && mode === 'namethattune') {
         const allArr = Object.values(playersObj);
@@ -2140,12 +2296,14 @@ function handleKnockoutStudentUpdate(data) {
     }
 
     if (data.status === 'playing' && mode === 'notecraft' && arcadeState.activeMiniGame !== 'noteCraft') {
-        document.getElementById('ko-student-status').textContent = `🏫 NoteCraft Round ${data.round} in progress — You exited the 3D world.`;
-        document.getElementById('ko-student-pairing-box').innerHTML = `
-            <button type="button" class="btn-success" style="padding:8px 16px; font-weight:800;" onclick="reenterKnockoutNoteCraft()">
-                🚶 Re-Enter NoteCraft Campus
-            </button>
-        `;
+        if (!koState.isKnockoutHost) {
+            document.getElementById('ko-student-status').textContent = `🏫 NoteCraft Round ${data.round} in progress — You exited the 3D world.`;
+            document.getElementById('ko-student-pairing-box').innerHTML = `
+                <button type="button" class="btn-success" style="padding:8px 16px; font-weight:800;" onclick="reenterKnockoutNoteCraft()">
+                    🚶 Re-Enter NoteCraft Campus
+                </button>
+            `;
+        }
         document.getElementById('knockout-modal')?.classList.add('open');
         return;
     }
@@ -2170,7 +2328,11 @@ function handleKnockoutStudentUpdate(data) {
             const tugHud = document.getElementById('tug-of-war-hud');
             if (tugHud) tugHud.style.display = 'none';
 
-            if (window.launchLaserTag) window.launchLaserTag(koState.knockoutRoomCode, false);
+            if (typeof window.launchLaserTag === 'function') {
+                window.launchLaserTag(koState.knockoutRoomCode, koState.isKnockoutHost);
+            } else {
+                startLaserTag(bridge, koState.knockoutRoomCode, koState.isKnockoutHost);
+            }
             return;
         }
 
@@ -2266,6 +2428,9 @@ function handleKnockoutStudentUpdate(data) {
         const myTeamMeta = mode === 'rooms'
             ? CLASS_ROOMS[koMyRoom]
             : (mode === 'sides' ? ROOM_SIDES[koMySide] : (mode === 'house' ? ER_HOUSES[koMyHouse] : null));
+        const myDisplayName = (koState.isKnockoutHost && window.pianoPadUser?.fullName)
+            ? window.pianoPadUser.fullName
+            : (sessionStudentName || 'You');
 
         document.getElementById('ko-vs-round-label').textContent = mode === 'rooms'
             ? `🏫 ROOM BATTLE • ROUND ${data.round}`
@@ -2273,7 +2438,7 @@ function handleKnockoutStudentUpdate(data) {
                 ? `🧭 NORTH VS. SOUTH • ROUND ${data.round}`
                 : (mode === 'house' ? `🏰 HOUSE RELAY • ROUND ${data.round}` : `ROUND ${data.round} MATCHUP`));
         document.getElementById('ko-vs-p1-avatar').innerHTML = renderAvatarHtml(latestLocalAvatar, 54);
-        document.getElementById('ko-vs-p1-name').textContent = sessionStudentName || 'You';
+        document.getElementById('ko-vs-p1-name').textContent = myDisplayName;
         document.getElementById('ko-vs-p1-rank').textContent = myTeamMeta
             ? `${myTeamMeta.icon} ${myTeamMeta.label || myTeamMeta.name}`
             : (myIsBounty ? `👑 #1 DEFENDING BOUNTY` : myPlaceText);
@@ -2317,15 +2482,17 @@ function handleKnockoutStudentUpdate(data) {
         
         resetKnockoutRoundEffects();
 
-        if (me && me.lastMatchResult && me.lastMatchResult.round === data.round && knockoutLastRoundFinished !== data.round) {
-            knockoutLastRoundFinished = data.round;
+        if (me && me.lastMatchResult && me.lastMatchResult.round === data.round && knockoutStudentRoundResultsShown !== data.round) {
+            knockoutStudentRoundResultsShown = data.round;
 
             if (me.lastMatchResult.isNameThatTune) {
                 const res = me.lastMatchResult;
-                document.getElementById('ko-student-status').innerHTML = res.won
-                    ? `🎉 Round ${data.round} Correct! "${res.songTitle}" (+${Number(res.myScore).toFixed(1)}% in ${res.responseSec.toFixed(1)}s)`
-                    : `❌ Round ${data.round} Complete — The song was "${res.songTitle}"`;
-                document.getElementById('ko-student-pairing-box').textContent = `Waiting for Teacher to start Round ${data.round + 1}...`;
+                if (!koState.isKnockoutHost) {
+                    document.getElementById('ko-student-status').innerHTML = res.won
+                        ? `🎉 Round ${data.round} Correct! "${res.songTitle}" (+${Number(res.myScore).toFixed(1)}% in ${res.responseSec.toFixed(1)}s)`
+                        : `❌ Round ${data.round} Complete — The song was "${res.songTitle}"`;
+                    document.getElementById('ko-student-pairing-box').textContent = `Waiting for Teacher to start Round ${data.round + 1}...`;
+                }
                 document.getElementById('knockout-modal').classList.add('open');
             } else {
                 renderKnockoutPostRoundComparison(me, me.lastMatchResult, myPlaceText);
@@ -2357,7 +2524,7 @@ function handleKnockoutStudentUpdate(data) {
                     : (mode === 'sides'
                         ? `🧭 North vs. South Showdown Complete!`
                         : (mode === 'house' ? `🏰 House Relay Championship Complete!` : `🏆 Class Knockout Complete!`)));
-            bridge.showGrandFinale(standings, false, finaleTitle);
+            bridge.showGrandFinale(standings, koState.isKnockoutHost, finaleTitle);
         }
     }
 }
@@ -2369,6 +2536,7 @@ export function reenterKnockoutNoteCraft() {
 
 export function syncKnockoutLiveScore() {
     if (!koState.isClassKnockout || !koState.knockoutRoomCode || !window.firebaseDb) return;
+    if (koState.isKnockoutHost && !koState.hostCompeting) return;
     if (knockoutDataCache && knockoutDataCache.tournamentMode === 'namethattune') return;
 
     const { gameStats, localStudentId } = bridge.getState();
@@ -2394,6 +2562,7 @@ export function syncKnockoutLiveScore() {
 
 export async function submitKnockoutRoundFinish() {
     if (!koState.isClassKnockout || !koState.knockoutRoomCode || !window.firebaseDb) return;
+    if (koState.isKnockoutHost && !koState.hostCompeting) return;
     if (knockoutDataCache && knockoutDataCache.tournamentMode === 'namethattune') return;
 
     const { gameStats, localStudentId } = bridge.getState();
@@ -2412,8 +2581,10 @@ export async function submitKnockoutRoundFinish() {
         lastStats: { ...gameStats }
     });
 
-    document.getElementById('ko-student-status').textContent = `✅ Round ${roundNum} Finished (${acc.toFixed(1)}%)! Waiting for remaining classmates...`;
-    document.getElementById('ko-student-pairing-box').textContent = `Pairings for the next round will generate automatically once all matches complete.`;
+    if (!koState.isKnockoutHost) {
+        document.getElementById('ko-student-status').textContent = `✅ Round ${roundNum} Finished (${acc.toFixed(1)}%)! Waiting for remaining classmates...`;
+        document.getElementById('ko-student-pairing-box').textContent = `Pairings for the next round will generate automatically once all matches complete.`;
+    }
     document.getElementById('knockout-modal').classList.add('open');
 }
 
@@ -2501,6 +2672,7 @@ export function leaveClassKnockout() {
     clearKnockoutAutoNextTimer();
     hideNameThatTuneModal();
     cleanupNoteCraftFromKnockout();
+    updateFloatingHostControlsButton(false);
     if (window.exitActiveMiniGame) window.exitActiveMiniGame();
     if (knockoutUnsubscribe) {
         knockoutUnsubscribe();
@@ -2508,10 +2680,12 @@ export function leaveClassKnockout() {
     }
     koState.isClassKnockout = false;
     koState.isKnockoutHost = false;
+    koState.hostCompeting = false;
     bridge.setIsSongBattle(false);
     koState.knockoutRoomCode = "";
     knockoutDataCache = null;
     knockoutNotecraftLaunchedRound = 0;
+    knockoutStudentRoundResultsShown = 0;
     knockoutFinaleShown = false;
     resetKnockoutRoundEffects();
     const tugHud = document.getElementById('tug-of-war-hud');
@@ -2526,6 +2700,7 @@ export function leaveClassKnockout() {
 window.promptKnockoutCalibration = promptKnockoutCalibration;
 window.kickKnockoutPlayer = kickKnockoutPlayer;
 window.selectKnockoutTeam = selectKnockoutTeam;
+window.updateHostTeamPickerVisibility = updateHostTeamPickerVisibility;
 window.dealKnockoutEmoteDeck = dealKnockoutEmoteDeck;
 window.sendKnockoutQuickEmote = sendKnockoutQuickEmote;
 window.reenterKnockoutNoteCraft = reenterKnockoutNoteCraft;
