@@ -1031,7 +1031,7 @@ function gameLoop(now, bridge) {
                 }
             } else {
                 // =============================================================
-                // 3. BIDIRECTIONAL WAVE-FACE SURFING (FORWARD & BACKWARDS INTO TUBE)
+                // 3. BIDIRECTIONAL WAVE-FACE SURFING (2X FASTER REVERSE CUTBACK)
                 // =============================================================
                 if (surfer.carveHoldTimer > 0) {
                     surfer.carveHoldTimer -= dt;
@@ -1066,8 +1066,10 @@ function gameLoop(now, bridge) {
                     targetX = W * 0.24 + ((surfer.speed - 400) / 680) * (W * 0.48);
                 }
 
-                const desiredVx = (targetX - surfer.x) * (surfer.facing === -1 ? 3.4 : 4.0);
-                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 7.5);
+                // 2x faster horizontal cutback when reversing back toward the waveface/tube!
+                const desiredVx = (targetX - surfer.x) * (surfer.facing === -1 ? 6.8 : 4.0);
+                const horizResp = surfer.facing === -1 ? 15.0 : 7.5;
+                surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * horizResp);
                 surfer.x += surfer.vx * dt;
                 surfer.x = Math.max(foamX + 8, Math.min(W * 0.82, surfer.x));
 
