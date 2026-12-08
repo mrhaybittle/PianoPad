@@ -1538,37 +1538,40 @@ function drawCurlingBarrelForeground(ctx, W, H, t, isSurferInside) {
 function drawPowerUps(ctx, list) {
     list.forEach(p => {
         if (p.collected) return;
-        const r = 21 + Math.sin(p.pulse) * 2.5;
+        const boom = BOOMWHACKER_COLORS[p.letter] || { color: p.color, glow: p.glow };
+        const noteColor = boom.color;
+        const r = 22 + Math.sin(p.pulse) * 2.5;
 
         ctx.save();
         ctx.translate(p.x, p.y);
 
-        // Boomwhacker coloured orb fill + crisp white inner contrast ring
-        ctx.shadowColor = p.glow;
+        // Dark high-contrast orb backing so every Boomwhacker letter pops against the ocean
+        ctx.shadowColor = boom.glow;
         ctx.shadowBlur = p.locked ? 24 : 14;
-        ctx.fillStyle = p.color;
+        ctx.fillStyle = '#0f172a';
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = p.locked ? 3.5 : 2.5;
+        // Thick Boomwhacker-coloured border ring
+        ctx.strokeStyle = noteColor;
+        ctx.lineWidth = p.locked ? 4.5 : 3.5;
         ctx.stroke();
 
-        // High-contrast bold Boomwhacker note letter inside orb
+        // Bold Boomwhacker-coloured note letter (C=Red, D=Orange, E=Yellow, F=Lt Green, G=Dk Green, A=Violet, B=Pink)
         ctx.shadowBlur = 0;
-        ctx.fillStyle = p.letter === 'E' ? '#0f172a' : '#ffffff';
-        ctx.font = '900 20px -apple-system, sans-serif';
+        ctx.fillStyle = noteColor;
+        ctx.font = '900 22px -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(p.letter, 0, 1);
 
-        // Mini badge underneath showing power-up reward
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
-        ctx.fillRect(-32, r + 4, 64, 14);
-        ctx.fillStyle = p.color;
-        ctx.font = '900 9px -apple-system, sans-serif';
-        ctx.fillText(p.label, 0, r + 11);
+        // Mini reward pill underneath
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(-34, r + 4, 68, 15);
+        ctx.fillStyle = noteColor;
+        ctx.font = '900 9.5px -apple-system, sans-serif';
+        ctx.fillText(p.label, 0, r + 11.5);
 
         ctx.restore();
     });
