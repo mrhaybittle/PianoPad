@@ -2,7 +2,7 @@ import { initAudio, playErrorClackSound, playTone, audioCtx } from '../../audio.
 import { noteToPitch, getNoteFrequency } from '../../musicTheory.js';
 
 export const gameMeta = {
-    title: 'Barrel Break',
+    title: 'Groove Tube',
     icon: '🏄',
     subtitle: 'Bidirectional barrel surfing, Boomwhacker notes & MIDI keys'
 };
@@ -14,8 +14,8 @@ let gamePhase = 'instructions'; // 'instructions' | 'surfing' | 'wipeout' | 'gam
 // ============================================================================
 // ASSIGNABLE MIDI / KEYBOARD CALIBRATION STATE
 // ============================================================================
-let assignedUpNote = localStorage.getItem('barrelBreak_upNote') || null;
-let assignedDownNote = localStorage.getItem('barrelBreak_downNote') || null;
+let assignedUpNote = localStorage.getItem('grooveTube_upNote') || null;
+let assignedDownNote = localStorage.getItem('grooveTube_downNote') || null;
 let listeningForCalibration = null; // 'up' | 'down' | null
 
 // ============================================================================
@@ -33,7 +33,7 @@ function loadSurferSpriteSheet() {
 
     const tryNext = () => {
         if (idx >= candidates.length) {
-            console.warn('Barrel Break: Could not find sprite image in js/games/barrelBreak/');
+            console.warn('Groove Tube: Could not find sprite image in js/games/barrelBreak/');
             return;
         }
         const img = new Image();
@@ -286,10 +286,10 @@ function captureCalibrationNote(rawNote) {
 
     if (listeningForCalibration === 'up') {
         assignedUpNote = clean;
-        localStorage.setItem('barrelBreak_upNote', clean);
+        localStorage.setItem('grooveTube_upNote', clean);
     } else if (listeningForCalibration === 'down') {
         assignedDownNote = clean;
-        localStorage.setItem('barrelBreak_downNote', clean);
+        localStorage.setItem('grooveTube_downNote', clean);
     }
     listeningForCalibration = null;
     updateCalibrationButtonsUI();
@@ -469,7 +469,7 @@ function playSurfSfx(type) {
     } catch (e) {}
 }
 
-export function stopBarrelBreak() {
+export function stopGrooveTube() {
     if (animFrameId !== null) {
         cancelAnimationFrame(animFrameId);
         animFrameId = null;
@@ -481,7 +481,7 @@ export function stopBarrelBreak() {
     window.removeEventListener('keydown', handleDirectKeyDown, { capture: true });
     window.removeEventListener('keyup', handleDirectKeyUp, { capture: true });
 
-    const popup = document.getElementById('barrel-break-popup');
+    const popup = document.getElementById('groove-tube-popup');
     if (popup) popup.style.display = 'none';
 
     const canvas = document.getElementById('waterfall-canvas');
@@ -490,16 +490,16 @@ export function stopBarrelBreak() {
     }
 }
 
-export function startBarrelBreak(bridge) {
+export function startGrooveTube(bridge) {
     initAudio();
-    stopBarrelBreak();
+    stopGrooveTube();
     bridgeRef = bridge;
 
     bridge.exitActiveMiniGame();
     document.getElementById('game-results-modal')?.classList.remove('open');
     document.getElementById('arcade-hub')?.classList.remove('open');
 
-    bridge.setActiveMiniGame('barrelBreak');
+    bridge.setActiveMiniGame('grooveTube');
     bridge.resetGameStats();
 
     window.addEventListener('keydown', handleDirectKeyDown, { capture: true });
@@ -522,15 +522,15 @@ export function startBarrelBreak(bridge) {
 
     const statusEl = document.getElementById('status');
     if (statusEl) {
-        statusEl.textContent = '🏄 Barrel Break: Assign your UP/DOWN MIDI keys or Paddle Out!';
+        statusEl.textContent = '🏄 Groove Tube: Assign your UP/DOWN MIDI keys or Paddle Out!';
     }
 }
 
 function showInstructionsPopup(bridge) {
-    let popup = document.getElementById('barrel-break-popup');
+    let popup = document.getElementById('groove-tube-popup');
     if (!popup) {
         popup = document.createElement('div');
-        popup.id = 'barrel-break-popup';
+        popup.id = 'groove-tube-popup';
         popup.style.cssText = `
             position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
             background: linear-gradient(145deg, #0c4a6e, #0f172a);
@@ -544,10 +544,10 @@ function showInstructionsPopup(bridge) {
 
     popup.innerHTML = `
         <div style="font-size: 11px; font-weight: 900; letter-spacing: 2px; color: #facc15; text-transform: uppercase;">California Classic Surf</div>
-        <h2 style="margin: 4px 0 10px 0; font-size: 28px; font-weight: 900; color: #38bdf8;">🏄 BARREL BREAK</h2>
+        <h2 style="margin: 4px 0 10px 0; font-size: 28px; font-weight: 900; color: #38bdf8;">🏄 GROOVE TUBE</h2>
         <div style="background: rgba(0,0,0,0.42); padding: 12px 14px; border-radius: 10px; text-align: left; font-size: 13px; line-height: 1.5; margin-bottom: 12px; border: 1px solid rgba(255,255,255,0.12);">
             <div style="margin-bottom: 5px;">🎵 <b>BOOMWHACKER NOTE POWER-UPS:</b> Play the matching note letter (<span style="color:#ef4444;font-weight:900;">C</span> <span style="color:#f97316;font-weight:900;">D</span> <span style="color:#facc15;font-weight:900;">E</span> <span style="color:#4ade80;font-weight:900;">F</span> <span style="color:#0d9488;font-weight:900;">G</span> <span style="color:#8b5cf6;font-weight:900;">A</span> <span style="color:#ec4899;font-weight:900;">B</span>) to glide smoothly toward the power-up!</div>
-            <div style="margin-bottom: 5px;">🔄 <b>SURF BACKWARDS INTO BARREL:</b> Press low keys (or <b>Left Arrow</b>) to turn left into the hollow tube, and high keys (or <b>Right Arrow</b>) to cut back out!</div>
+            <div style="margin-bottom: 5px;">🔄 <b>SURF BACKWARDS INTO TUBE:</b> Press low keys (or <b>Left Arrow</b>) to turn left into the hollow groove tube, and high keys (or <b>Right Arrow</b>) to cut back out!</div>
             <div>🌀 <b>360° AERIALS:</b> Launch off the lip, spin, and land flat or nose-down!</div>
         </div>
 
@@ -569,7 +569,7 @@ function showInstructionsPopup(bridge) {
             </div>
         </div>
 
-        <button id="btn-start-barrel-break" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; border: none; padding: 13px; font-size: 17px; font-weight: 900; border-radius: 10px; cursor: pointer; width: 100%; box-shadow: 0 4px 0 #9a3412; text-transform: uppercase;">
+        <button id="btn-start-groove-tube" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; border: none; padding: 13px; font-size: 17px; font-weight: 900; border-radius: 10px; cursor: pointer; width: 100%; box-shadow: 0 4px 0 #9a3412; text-transform: uppercase;">
             🌊 Paddle Out!
         </button>
     `;
@@ -588,8 +588,8 @@ function showInstructionsPopup(bridge) {
         assignedUpNote = null;
         assignedDownNote = null;
         listeningForCalibration = null;
-        localStorage.removeItem('barrelBreak_upNote');
-        localStorage.removeItem('barrelBreak_downNote');
+        localStorage.removeItem('grooveTube_upNote');
+        localStorage.removeItem('grooveTube_downNote');
         updateCalibrationButtonsUI();
     };
     document.getElementById('btn-toggle-surf-music').onclick = (e) => {
@@ -597,7 +597,7 @@ function showInstructionsPopup(bridge) {
         e.target.textContent = surfMusicMuted ? '🔇 Surf Music: OFF' : '🎸 Surf Music: ON';
     };
 
-    document.getElementById('btn-start-barrel-break').onclick = () => {
+    document.getElementById('btn-start-groove-tube').onclick = () => {
         listeningForCalibration = null;
         popup.style.display = 'none';
         resetSurferRun();
@@ -702,7 +702,7 @@ function tryLockOntoPowerUp(playedLetter) {
     if (best) {
         best.locked = true;
         surfer.dashTarget = best;
-        surfer.dashTimer = 3.6; // Halved again (~205 px/s gentle glide)
+        surfer.dashTimer = 3.6;
         surfer.airborne = false;
         surfer.facing = best.x < surfer.x - 12 ? -1 : 1;
         const freq = getNoteFrequency(`${targetLetter.toLowerCase()}2`);
@@ -766,7 +766,7 @@ function applySteerNormalized(norm) {
     }
 }
 
-export function handleBarrelBreakInput(noteStr, bridge) {
+export function handleGrooveTubeInput(noteStr, bridge) {
     const cleanNote = (noteStr || '').toLowerCase().trim();
 
     if (gamePhase === 'instructions' && listeningForCalibration) {
@@ -820,7 +820,6 @@ export function handleBarrelBreakInput(noteStr, bridge) {
         applySteerNormalized(norm);
     }
 
-    // Highlight piano key in its Boomwhacker colour when matched, or directional colour
     const boomColor = playedLetter && BOOMWHACKER_COLORS[playedLetter] ? BOOMWHACKER_COLORS[playedLetter].color : null;
     const keyColor = matchedPowerUp && boomColor ? boomColor : (norm >= 0.55 ? '#38bdf8' : (norm <= 0.3 ? '#facc15' : '#22c55e'));
     if (bridge?.highlightKey) bridge.highlightKey(noteStr, 220, keyColor);
@@ -884,23 +883,23 @@ function finishHeat(bridge) {
     judgeScores = computeJudgeScores(bestRideScore, 'HEAT COMPLETE!');
 
     setTimeout(() => {
-        if (bridge && bridge.getActiveMiniGame() === 'barrelBreak') {
-            stopBarrelBreak();
+        if (bridge && bridge.getActiveMiniGame() === 'grooveTube') {
+            stopGrooveTube();
             const avgJudge = (judgeScores.reduce((a, b) => a + parseFloat(b), 0) / judgeScores.length).toFixed(1);
             bridge.finishCustomMiniGame(
-                'Barrel Break',
+                'Groove Tube',
                 totalScore,
                 `Total Heat Score: <span style="color:#facc15; font-size:1.45rem; font-weight:900;">${totalScore}</span><br>` +
                 `Best Wave: <span style="color:#38bdf8; font-weight:800;">${bestRideScore} pts</span> • Judges Avg: <span style="color:#22c55e; font-weight:800;">${avgJudge}/10</span>`,
-                () => startBarrelBreak(bridge)
+                () => startGrooveTube(bridge)
             );
         }
     }, 1200);
 }
 
 function gameLoop(now, bridge) {
-    if (bridge.getActiveMiniGame() !== 'barrelBreak') {
-        stopBarrelBreak();
+    if (bridge.getActiveMiniGame() !== 'grooveTube') {
+        stopGrooveTube();
         return;
     }
 
@@ -955,7 +954,7 @@ function gameLoop(now, bridge) {
         const { lipY, troughY } = getWaveGeometry(surfer.x, W, H, wavePhase);
 
         // =====================================================================
-        // 1. HALVED-AGAIN GENTLE GLIDE TO BOOMWHACKER POWER-UP (~205 px/s)
+        // 1. GENTLE GLIDE TO BOOMWHACKER POWER-UP (~205 px/s)
         // =====================================================================
         if (surfer.dashTarget && !surfer.dashTarget.collected && surfer.dashTimer > 0) {
             surfer.dashTimer -= dt;
@@ -975,7 +974,7 @@ function gameLoop(now, bridge) {
                 surfer.y = target.y;
                 collectPowerUp(target);
             } else {
-                const glideSpeed = 205; // Halved again from 410 for slow, readable progression
+                const glideSpeed = 205;
                 const desiredVx = (dx / dist) * glideSpeed;
                 const desiredVy = (dy / dist) * glideSpeed;
                 surfer.vx += (desiredVx - surfer.vx) * Math.min(1, dt * 8);
@@ -1031,7 +1030,7 @@ function gameLoop(now, bridge) {
                 }
             } else {
                 // =============================================================
-                // 3. BIDIRECTIONAL WAVE-FACE SURFING (FORWARD & BACKWARDS INTO BARREL)
+                // 3. BIDIRECTIONAL WAVE-FACE SURFING (FORWARD & BACKWARDS INTO TUBE)
                 // =============================================================
                 if (surfer.carveHoldTimer > 0) {
                     surfer.carveHoldTimer -= dt;
@@ -1107,7 +1106,7 @@ function gameLoop(now, bridge) {
                     currentRideScore += tickPts;
                     if (Math.floor((surfer.barrelTime - dt) * 2.2) < Math.floor(surfer.barrelTime * 2.2)) {
                         playSurfSfx('barrel');
-                        const modeLabel = surfer.facing === -1 ? '🔄 SWITCH BARREL!' : '🌊 TUBE RIDE!';
+                        const modeLabel = surfer.facing === -1 ? '🔄 SWITCH GROOVE TUBE!' : '🌊 GROOVE TUBE RIDE!';
                         addCallout(surfer.x + 15, surfer.y - 24, `${modeLabel} x${surfer.comboMult}`, '#facc15');
                     }
                 } else {
@@ -1237,7 +1236,7 @@ function gameLoop(now, bridge) {
     }
 
     // =========================================================================
-    // RENDER MULTI-LAYERED CURLING BARREL WAVE, POWER-UPS & SURFER
+    // RENDER MULTI-LAYERED CURLING GROOVE TUBE WAVE, POWER-UPS & SURFER
     // =========================================================================
     renderOceanScene(ctx, W, H, wavePhase);
 
@@ -1545,7 +1544,6 @@ function drawPowerUps(ctx, list) {
         ctx.save();
         ctx.translate(p.x, p.y);
 
-        // Dark high-contrast orb backing so every Boomwhacker letter pops against the ocean
         ctx.shadowColor = boom.glow;
         ctx.shadowBlur = p.locked ? 24 : 14;
         ctx.fillStyle = '#0f172a';
@@ -1553,12 +1551,10 @@ function drawPowerUps(ctx, list) {
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.fill();
 
-        // Thick Boomwhacker-coloured border ring
         ctx.strokeStyle = noteColor;
         ctx.lineWidth = p.locked ? 4.5 : 3.5;
         ctx.stroke();
 
-        // Bold Boomwhacker-coloured note letter (C=Red, D=Orange, E=Yellow, F=Lt Green, G=Dk Green, A=Violet, B=Pink)
         ctx.shadowBlur = 0;
         ctx.fillStyle = noteColor;
         ctx.font = '900 22px -apple-system, sans-serif';
@@ -1566,7 +1562,6 @@ function drawPowerUps(ctx, list) {
         ctx.textBaseline = 'middle';
         ctx.fillText(p.letter, 0, 1);
 
-        // Mini reward pill underneath
         ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
         ctx.fillRect(-34, r + 4, 68, 15);
         ctx.fillStyle = noteColor;
@@ -1695,7 +1690,7 @@ function renderSurfHUD(ctx, W, H) {
     ctx.font = '800 11px -apple-system, sans-serif';
     const upLabel = assignedUpNote ? assignedUpNote.toUpperCase() : 'HIGH';
     const downLabel = assignedDownNote ? assignedDownNote.toUpperCase() : 'LOW';
-    ctx.fillText(`BOOMWHACKER NOTES = POWER-UP GLIDE  •  ${upLabel} = UP/FWD  •  ${downLabel} = DOWN/BARREL`, W / 2, H - 10);
+    ctx.fillText(`BOOMWHACKER NOTES = POWER-UP GLIDE  •  ${upLabel} = UP/FWD  •  ${downLabel} = DOWN/TUBE`, W / 2, H - 10);
 
     ctx.restore();
 }
