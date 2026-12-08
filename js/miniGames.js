@@ -160,7 +160,7 @@ async function discoverExtraMiniGames() {
 
             await Promise.all(newFiles.map(async (file) => {
                 try {
-                    const mod = await import(`./games/${file}`);
+                    const mod = await import(`./games/${file}?v=${Date.now()}`);
                     const entry = autoWireNewGameModule(file, mod);
                     if (entry) extraEntries.push(entry);
                 } catch (err) {
