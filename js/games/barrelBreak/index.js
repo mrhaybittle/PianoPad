@@ -316,9 +316,12 @@ function updateCalibrationButtonsUI() {
 }
 
 function handleDirectKeyDown(e) {
+    const isArrow = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+
     if (listeningForCalibration && gamePhase === 'instructions') {
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        if (isArrow) {
             e.preventDefault();
+            e.stopImmediatePropagation();
             captureCalibrationNote(e.key);
             return;
         }
@@ -326,6 +329,7 @@ function handleDirectKeyDown(e) {
         const found = PIANO_KEY_ORDER.find(item => item.key === k);
         if (found) {
             e.preventDefault();
+            e.stopImmediatePropagation();
             captureCalibrationNote(found.note);
             return;
         }
@@ -333,28 +337,29 @@ function handleDirectKeyDown(e) {
 
     if (gamePhase !== 'surfing') return;
 
+    if (isArrow) {
+        e.preventDefault();
+        e.stopImmediatePropagation(); // Prevents main.js from triggering song-mode shortcuts!
+    }
+
     const k = (e.key || '').toLowerCase();
     heldKeys.add(k);
 
     if (e.repeat) return;
 
     if (e.key === 'ArrowUp') {
-        e.preventDefault();
         applySteerNormalized(0.92);
         return;
     }
     if (e.key === 'ArrowDown') {
-        e.preventDefault();
         applySteerNormalized(0.08);
         return;
     }
     if (e.key === 'ArrowLeft') {
-        e.preventDefault();
         turnSurferDirection(-1); // Surf backwards into the barrel!
         return;
     }
     if (e.key === 'ArrowRight') {
-        e.preventDefault();
         turnSurferDirection(1);  // Cut back forward out of the barrel!
         surfer.speed = Math.min(1080, surfer.speed + 55);
         return;
@@ -362,6 +367,8 @@ function handleDirectKeyDown(e) {
 
     const idx = PIANO_KEY_ORDER.findIndex(item => item.key === k);
     if (idx !== -1) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         const entry = PIANO_KEY_ORDER[idx];
         const norm = idx / (PIANO_KEY_ORDER.length - 1);
         if (!tryLockOntoPowerUp(entry.letter)) {
@@ -373,6 +380,10 @@ function handleDirectKeyDown(e) {
 function handleDirectKeyUp(e) {
     const k = (e.key || '').toLowerCase();
     heldKeys.delete(k);
+    if (gamePhase === 'surfing' && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+    }
 }
 
 function playSurfSfx(type) {
