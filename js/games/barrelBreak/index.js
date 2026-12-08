@@ -2,6 +2,8 @@ import { initAudio, playErrorClackSound, playTone, audioCtx } from '../../audio.
 import { noteToPitch, getNoteFrequency } from '../../musicTheory.js';
 
 export const gameMeta = {
+    id: 'grooveTube',
+    aliases: ['barrelBreak'],
     title: 'Groove Tube',
     icon: '🏄',
     subtitle: 'Bidirectional barrel surfing, Boomwhacker notes & MIDI keys'
@@ -111,7 +113,7 @@ const surfer = {
     targetAngle: 0.06,
     angularVel: 0,
     speed: 620,
-    facing: 1,          // 1 = surfing forward (right), -1 = surfing backwards into barrel (left)
+    facing: 1,          // 1 = surfing forward (right), -1 = surfing backwards into tube (left)
     reverseHoldTimer: 0,
     airborne: false,
     airRotation: 0,
@@ -376,10 +378,9 @@ function handleDirectKeyDown(e) {
         return;
     }
 
+    // For QWERTY piano keys: lock onto power-ups / steer immediately AND let PianoPad play the piano note
     const idx = PIANO_KEY_ORDER.findIndex(item => item.key === k);
     if (idx !== -1) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
         const entry = PIANO_KEY_ORDER[idx];
         const norm = idx / (PIANO_KEY_ORDER.length - 1);
         if (!tryLockOntoPowerUp(entry.letter)) {
